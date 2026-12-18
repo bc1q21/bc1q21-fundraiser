@@ -149,11 +149,16 @@ function decodeSnapshot(snapshot, contractScript, network) {
     if(actual.amount!==BigInt(row.value) || hex.encode(actual.script)!==contractScript)
       fail('Funding output amount or contract script mismatch');
     if(parsed.inputsLength===0) fail('Funding transaction has no inputs');
-    // Coinbase outputs need an additional maturity check: v1 excludes them.
     const first=parsed.getInput(0);
-    if(parsed.inputsLength===1 && first.index===0xffffffff && hex.encode(first.txid)==='0'.repeat(64))
-      fail('Direct coinbase payments are not supported by this release engine');
-    listed.push({txid:row.txid,vout:row.vout,value:row.value,confirmed:row.confirmed});
+    const coinbase=parsed.inputsLength===1 && first.index===0xffffffff && hex.encode(first.txid)==='0'.repeat(64);
+    if(row.coinbase!==undefined && row.coinbase!==coinbase) fail('Coinbase status mismatch');
+    if(row.confirmations!==undefined && (!Number.isSafeInteger(row.confirmations)||row.confirmations<0||
+       row.confirmed!==(row.confirmations>0))) fail('Confirmation count mismatch');
+    if(coinbase && (!Number.isSafeInteger(row.confirmations)||row.confirmations<1))
+      fail('Coinbase confirmation count unavailable');
+    const immature=coinbase && row.confirmations<100;
+    listed.push({txid:row.txid,vout:row.vout,value:row.value,confirmed:row.confirmed&&!immature,
+      ...(immature?{pendingReason:'immature-coinbase'}:{})});
     decodedPrevouts.push({txid:row.txid,vout:row.vout,value:row.value,scriptPubKey:contractScript});
   }
   return {listed,decodedPrevouts,parents};

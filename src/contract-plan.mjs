@@ -95,6 +95,7 @@ export function reconcileAddressOutputs({ contractScript, listed, decodedPrevout
     const prevout = decoded.get(key);
     if (!prevout || prevout.value !== row.value) fail('Funding amount or outpoint mismatch');
     const entry = {txid: row.txid, vout: row.vout, value: row.value};
+    if (!row.confirmed && row.pendingReason === 'immature-coinbase') entry.pendingReason = row.pendingReason;
     (row.confirmed ? confirmed : pending).push(entry);
   }
   if (seen.size !== decoded.size) fail('Decoded outputs do not match address snapshot');
