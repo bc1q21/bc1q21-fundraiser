@@ -1,0 +1,24 @@
+// Same-origin regtest transport. Never accepts a private package or campaign.
+export function createNodeClient({fetcher=globalThis.fetch,signal=()=>undefined}={}){
+  async function call(op,body){
+    const controller=new AbortController(),outer=signal();
+    const abort=()=>controller.abort();if(outer?.aborted)abort();else outer?.addEventListener('abort',abort,{once:true});
+    const timer=setTimeout(abort,45000);
+    try{
+      const response=await fetcher('../api/'+op,{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(body),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal});
+      if(!response.ok)throw Error('Node request unavailable');
+      let n=0;const chunks=[],reader=response.body.getReader();
+      try{for(;;){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>128000000)throw Error('Node response exceeds limit');chunks.push(value);}}finally{reader.releaseLock();}
+      const bytes=new Uint8Array(n);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.byteLength;}
+      return JSON.parse(new TextDecoder().decode(bytes));
+    }finally{clearTimeout(timer);outer?.removeEventListener('abort',abort);}
+  }
+  function txBody(tx){return {hex:tx.hex,txid:tx.txid,feeSats:tx.feeSats};}
+  return {
+    async tip(){const data=await call('tip',{});if(data.network!=='regtest'||!Number.isSafeInteger(data.medianTimePast))throw Error('Incorrect network');return data;},
+    async snapshot(address){const data=await call('snapshot',{address});if(data.network!=='regtest'||data.fresh!==true||data.complete!==true)throw Error('Invalid snapshot');return data;},
+    async preflight(tx){const data=await call('preflight',txBody(tx));if(data.allowed!==true||data.txid!==tx.txid||data.feeSats!==tx.feeSats)throw Error('Preflight not accepted');return data;},
+    async broadcast(tx){const data=await call('broadcast',{...txBody(tx),approved:true});if(data.accepted!==true||data.txid!==tx.txid)throw Error('Submission not confirmed');return data;}
+  };
+}

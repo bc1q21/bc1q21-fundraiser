@@ -69,3 +69,5 @@ jobs:
           echo "$RUNNER_TEMP/bitcoin-29.0/bin" >> "$GITHUB_PATH"
       - name: Isolated Bitcoin Core lifecycle
         run: node tests/regtest-lifecycle.mjs
+      - name: Connected browser and isolated Bitcoin Core funding and release
+        run: node tests/connected-regtest.mjs
