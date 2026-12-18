@@ -15,7 +15,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Check pinned cryptographic libraries
-        run: sha256sum --check vendor/SHA256SUMS
+        run: |
+          sha256sum --check vendor/SHA256SUMS
+          sha256sum --check tests/vendor/SHA256SUMS
       - name: Synthetic unit and independent signature tests
         run: |
           node --version

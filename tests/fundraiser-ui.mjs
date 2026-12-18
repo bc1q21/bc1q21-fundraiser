@@ -54,13 +54,48 @@ try{
   ok(d.documentElement.scrollWidth<=frame.clientWidth+2,'mobile poster overflow');
   // Capture real generated Blob URLs, not a mocked exporter. Parent test
   // reads the synthetic files without external requests; test profile dies.
-  const captures={};const orig=w.HTMLAnchorElement.prototype.click;w.HTMLAnchorElement.prototype.click=function(){captures[this.download]=this.href;};
+  const captures={};const orig=w.HTMLAnchorElement.prototype.click;w.HTMLAnchorElement.prototype.click=function(){captures[this.download]=this.href;orig.call(this);};
   click('savePNG');await wait(()=>captures['fundraiser-public-regtest.png'],()=> 'PNG export failed: '+status());
   const png=new Uint8Array(await (await fetch(captures['fundraiser-public-regtest.png'])).arrayBuffer());ok(png[0]===137&&png[1]===80&&png.length>5000,'PNG invalid');
   click('savePDF');await wait(()=>captures['fundraiser-public-regtest.pdf'],()=> 'PDF export failed: '+status());
   const pdfBytes=new Uint8Array(await (await fetch(captures['fundraiser-public-regtest.pdf'])).arrayBuffer());
   const pdf=new TextDecoder().decode(pdfBytes);ok(pdf.startsWith('%PDF-1.4')&&(pdf.match(/\/Subtype \/Link/g)||[]).length===7,'PDF link annotations invalid');
   ok(!pdf.includes(recovery.words)&&!pdf.includes(recovery.redeemScript),'PDF private leak');
+// Independently decode the actual exported PNG and the raster embedded in
+// the generated PDF; jsQR is test-only, never loaded in application pages.
+async function decodePair(blob){
+  const bm=await createImageBitmap(blob);
+  try{
+    const canvas=document.createElement('canvas');canvas.width=bm.width;canvas.height=bm.height;
+    const ctx=canvas.getContext('2d');ctx.drawImage(bm,0,0);
+    const payloads=[];
+    for(let half=0;half<2;half++){
+      const x0=Math.floor(half*canvas.width/2),width=Math.floor(canvas.width/2),h=canvas.height;
+      const pixels=ctx.getImageData(x0,0,width,h),a=pixels.data;
+      // Synthetic poster uses black only for QR modules. Crop their dark
+      // bounding region plus surrounding quiet zone; no encoder metadata.
+      let left=width,top=h,right=-1,bottom=-1;
+      for(let y=0;y<h;y++)for(let x=0;x<width;x++){const i=(y*width+x)*4;if(a[i]<35&&a[i+1]<35&&a[i+2]<35){left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);}}
+      ok(right>=left&&bottom>=top,'QR pixels missing');
+      const pad=24,l=Math.max(0,left-pad),t=Math.max(0,top-pad),r=Math.min(width,right+pad+1),b=Math.min(h,bottom+pad+1);
+      const crop=ctx.getImageData(x0+l,t,r-l,b-t);
+      const qr=globalThis.jsQR(crop.data,crop.width,crop.height,{inversionAttempts:'dontInvert'});
+      ok(!!qr,'Independent QR decode failed');payloads.push(qr.data);
+    }
+    return payloads;
+  }finally{bm.close();}
+}
+const expected=['bitcoin:'+recovery.address,'https://example.invalid/regtest/address/'+recovery.address];
+const actualPNG=await decodePair(new Blob([png],{type:'image/png'}));ok(JSON.stringify(actualPNG)===JSON.stringify(expected),'PNG QR payload mismatch');
+const prefix=new TextEncoder().encode('stream\n');let streamAt=-1;
+for(let n=0;n<pdfBytes.length-prefix.length;n++){if(prefix.every((v,i)=>pdfBytes[n+i]===v)){streamAt=n+prefix.length;break;}}
+ok(streamAt>0,'PDF JPEG stream missing');
+const header=new TextDecoder().decode(pdfBytes.slice(0,streamAt)),match=header.match(/\/Filter \/DCTDecode \/Length (\d+)/);
+ok(!!match,'PDF JPEG length missing');
+const pdfRaster=pdfBytes.slice(streamAt,streamAt+Number(match[1]));
+const actualPDF=await decodePair(new Blob([pdfRaster],{type:'image/jpeg'}));ok(JSON.stringify(actualPDF)===JSON.stringify(expected),'PDF QR payload mismatch');
+for(const url of expected){const hex=Array.from(new TextEncoder().encode(url),v=>v.toString(16).padStart(2,'0')).join('');ok(pdf.includes(hex),'PDF URI missing');}
+
   click('saveText');await wait(()=>captures['fundraiser-public-regtest.txt'],'text export failed');ok((await (await fetch(captures['fundraiser-public-regtest.txt'])).text())===publicText,'text export mismatch');w.HTMLAnchorElement.prototype.click=orig;
   check('savedPublic');click('finish');await wait(()=>!$('details').hidden,'finish failed');
   ok($('poster').width===0&&$('publicText').value===''&&!$('fundExport').hasAttribute('href'),'cleanup failure');ok(w.localStorage.length===0&&w.sessionStorage.length===0,'persistent storage');
@@ -76,5 +111,5 @@ try{
   select('releaseFresh',mature);check('releaseApprove');click('signRelease');await wait(()=>!$('releaseSigned').hidden,()=> 'release signing failed: '+status());
   const claim=await readLink('releaseExport');ok(claim.inputSats===65000&&claim.outputSats+claim.feeSats===65000&&claim.destination===destination,'release accounting');
   check('savedRelease');click('finishRelease');ok($('releaseControls').hidden&&!$('releaseExport').hasAttribute('href')&&$('releaseFile').value==='','release cleanup');
-  result.textContent='PASS: Fundraiser desktop/mobile, private backup gate, local funding, verified public PNG/PDF/text, mature multi-input release, cleanup';
+  result.textContent='PASS: Fundraiser desktop/mobile, private backup gate, local funding, independently decoded PNG/PDF QRs, public text, mature multi-input release, cleanup';
 }catch(e){result.textContent='FAIL: '+phase+' — '+e.message;}

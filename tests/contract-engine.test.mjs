@@ -136,3 +136,10 @@ test('initial funding signs exactly one contract contribution and one configured
   const changed=structuredClone(approvedReview);changed.outputs[1].value=1001;
   assert.throws(()=>signReviewedInitialFunding({recovery,snapshot,approvedReview:changed,configuredFeeAddress:feeAddress}),/changed/);
 });
+test('zero-value confirmed output is explicitly deferred, not allowed to poison valid deposits',()=>{
+  const zero=fixture(91,0),positive=fixture(92,30000);
+  const snapshot=snap([zero,positive]);const approved=review(snapshot);
+  assert.equal(approved.confirmedSats,30000);assert.equal(approved.confirmed.length,2);
+  assert.equal(approved.deferred[0].value,0);assert.equal(approved.deferred[0].reason,'uneconomic-at-selected-rate');
+  const signed=sign(snapshot,approved);assert.equal(signed.inputSats,30000);
+});

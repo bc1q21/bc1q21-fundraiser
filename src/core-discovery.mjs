@@ -8,12 +8,12 @@ const fail=message=>{throw new Error(message);};
 const integer=(n,min,max=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
 function txid(x){if(typeof x!=='string'||!HEX64.test(x))fail('Invalid node transaction ID');return x;}
 function point(x){if(!integer(x?.vout,0,0xfffffffe))fail('Invalid node output index');return txid(x.txid)+':'+x.vout;}
-function sats(x){
-  if(typeof x!=='number'||!Number.isFinite(x)||x<=0||x>21000000||
+function sats(x,minimum=0){
+  if(typeof x!=='number'||!Number.isFinite(x)||x<0||x>21000000||
      Number(x.toFixed(8))!==x)fail('Invalid node Bitcoin amount');
   const [whole,fraction]=x.toFixed(8).split('.');
   const n=Number(BigInt(whole)*100000000n+BigInt(fraction));
-  if(!integer(n,1,MAX_MONEY))fail('Invalid node satoshi amount');return n;
+  if(!integer(n,minimum,MAX_MONEY))fail('Invalid node satoshi amount');return n;
 }
 function bound(x,name,ceiling){if(!integer(x,1,ceiling))fail('Invalid '+name);return x;}
 function compare(a,b){return a.txid.localeCompare(b.txid)||a.vout-b.vout;}
@@ -178,6 +178,6 @@ export async function preflightSignedTransaction({rpc,network,hex,expectedTxid})
   const result=await rpc('testmempoolaccept',[hex]);
   if(!Array.isArray(result)||result.length!==1||result[0]?.txid!==expectedTxid||
      typeof result[0].allowed!=='boolean')fail('Invalid node acceptance response');
-  return result[0].allowed?{allowed:true,txid:expectedTxid,feeSats:sats(result[0].fees?.base)}:
+  return result[0].allowed?{allowed:true,txid:expectedTxid,feeSats:sats(result[0].fees?.base,1)}:
     {allowed:false,txid:expectedTxid,reason:String(result[0]['reject-reason']||'Rejected').slice(0,200)};
 }

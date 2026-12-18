@@ -92,3 +92,12 @@ test('preflight validates transaction ID and never calls sendrawtransaction',asy
   const blocked=await preflightSignedTransaction({rpc:reject.rpc,network:'regtest',hex:raw3,expectedTxid:id3});
   assert.equal(blocked.allowed,false);
 });
+test('zero-value consensus-valid output is discovered (not silently dropped or fatal)',async()=>{
+  const {rpc}=fixture({
+    getrawmempool:()=>({txids:[],mempool_sequence:1}),
+    scantxoutset:()=>({success:true,bestblock:hash,height:123,unspents:[{...confirmed,amount:0}],total_amount:0}),
+    decoderawtransaction:()=>parent(id1,0),
+    gettxout:()=>({bestblock:hash,confirmations:4,value:0,scriptPubKey:{hex:script},coinbase:false})
+  });
+  const s=await createCoreDiscovery({rpc,network:'regtest'}).discover(address);assert.equal(s.utxos[0].value,0);
+});

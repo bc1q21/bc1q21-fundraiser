@@ -81,7 +81,7 @@ export function reconcileAddressOutputs({ contractScript, listed, decodedPrevout
   for (const row of decodedPrevouts) {
     const key = outpoint(row);
     if (decoded.has(key)) fail('Duplicate decoded outpoint');
-    sats(row.value, 'decoded output');
+    sats(row.value, 'decoded output', 0);
     if (row.scriptPubKey !== contractScript) fail('Funding script mismatch');
     decoded.set(key, row);
   }
@@ -90,7 +90,7 @@ export function reconcileAddressOutputs({ contractScript, listed, decodedPrevout
     const key = outpoint(row);
     if (seen.has(key)) fail('Duplicate listed outpoint');
     seen.add(key);
-    sats(row.value, 'listed value');
+    sats(row.value, 'listed value', 0);
     if (typeof row.confirmed !== 'boolean') fail('Unknown confirmation state');
     const prevout = decoded.get(key);
     if (!prevout || prevout.value !== row.value) fail('Funding amount or outpoint mismatch');

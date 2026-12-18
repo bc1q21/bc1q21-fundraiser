@@ -105,7 +105,7 @@ test('reject stale, incomplete, duplicate, mismatched, malformed, or unknown rec
     args([a],{decodedPrevouts:[{...a,scriptPubKey:'a914'+'22'.repeat(20)+'87'}]}),
     args([a],{decodedPrevouts:[{...b,scriptPubKey:contractScript}]}),
     args([a],{decodedPrevouts:[{...a,scriptPubKey:contractScript},{...b,scriptPubKey:contractScript}]}),
-    args([{...a,confirmed:undefined}]),args([{...a,value:0}]),
+    args([{...a,confirmed:undefined}]),args([{...a,value:-1}]),
     args([{...a,value:10.5}]),args([{...a,vout:-1}]),args([{...a,txid:'bad'}]),
   ];
   for(const c of cases) assert.throws(()=>reconcileAddressOutputs(c));

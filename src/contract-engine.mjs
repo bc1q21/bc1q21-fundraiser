@@ -112,8 +112,8 @@ function validTip(tip) {
   return tip && /^[0-9a-f]{64}$/.test(tip.hash) &&
     Number.isSafeInteger(tip.medianTimePast) && tip.medianTimePast>=500000000;
 }
-function amount(n) {
-  if (!Number.isSafeInteger(n) || n<=0 || BigInt(n)>MAX_MONEY) fail('Invalid output value');
+function amount(n,minimum=1) {
+  if (!Number.isSafeInteger(n) || n<minimum || BigInt(n)>MAX_MONEY) fail('Invalid output value');
   return n;
 }
 function outpoint(row) {
@@ -133,7 +133,7 @@ function decodeSnapshot(snapshot, contractScript, network) {
     const id=outpoint(row);
     if(seen.has(id)) fail('Duplicate outpoint');
     seen.add(id);
-    amount(row.value);
+    amount(row.value,0);
     if(row.unspent!==true || typeof row.confirmed!=='boolean') fail('Unverified output status');
     if(typeof row.rawHex!=='string' || row.rawHex.length>MAX_PARENT_BYTES*2 ||
         !/^(?:[0-9a-f]{2})+$/.test(row.rawHex)) fail('Invalid raw funding transaction');
@@ -269,7 +269,8 @@ function constructFundingReview({contract,snapshot,funding,feeAddress,contributi
   const feeScript=destinationScript(feeAddress,c.network);
   if(funding===feeAddress) fail('Fee and funding addresses must differ');
   const decoded=decodeSnapshot(snapshot,fundingScript,c.network);
-  const inputs=decoded.listed.filter(x=>x.confirmed).sort((a,b)=>a.txid.localeCompare(b.txid)||a.vout-b.vout);
+  const zeroValue=decoded.listed.filter(x=>x.confirmed&&x.value===0).sort((a,b)=>a.txid.localeCompare(b.txid)||a.vout-b.vout);
+  const inputs=decoded.listed.filter(x=>x.confirmed&&x.value>0).sort((a,b)=>a.txid.localeCompare(b.txid)||a.vout-b.vout);
   const pending=decoded.listed.filter(x=>!x.confirmed).sort((a,b)=>a.txid.localeCompare(b.txid)||a.vout-b.vout);
   if(!inputs.length||inputs.length>MAX_INPUTS) fail('Unsupported initial funding input count');
   const inputSats=inputs.reduce((n,x)=>amount(n+x.value),0);
@@ -283,7 +284,7 @@ function constructFundingReview({contract,snapshot,funding,feeAddress,contributi
     {script:feeScript,value:terms.setupFeeSats}];
   if(changeSats>0) outputs.push({script:fundingScript,value:changeSats});
   return {review:{network:c.network,contractAddress:c.address,funding,feeAddress,feeRate,maxTotalFeeSats,
-    inputs,pending,inputSats,contributionSats:terms.contributionSats,setupFeeSats:terms.setupFeeSats,
+    inputs,pending,zeroValue,inputSats,contributionSats:terms.contributionSats,setupFeeSats:terms.setupFeeSats,
     minerFeeSats,changeSats,maxVsize,outputs},parents:decoded.parents};
 }
 export function reviewInitialFunding({recovery,snapshot,feeAddress,contributionSats,feeRate,maxTotalFeeSats}) {
