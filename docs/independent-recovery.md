@@ -95,3 +95,36 @@ Require an exact match to the independently recorded original contract address
 (from the private card or public poster) before reviewing deposits. Never enter
 words in a hosted web preview. This is not a recovery from words alone without
 the date/address. Preserve the original JSON and paper backup if possible.
+
+## Temporary funding balance (Phase 5d development)
+
+The original words also derive the native SegWit temporary funding key at
+m/84'/0'/0'/0/0. The contract key remains m/84'/0'/0'/1/0. The temporary
+address is NOT the time-locked campaign address: excess initial funding,
+failed setup funding, or later mistaken payments to that address remain
+spendable before or after the release date by anyone holding the words.
+The organizer should recover any excess intended for themselves before
+handing the original recovery information to anyone else. Do not publish
+the temporary address as the contribution address.
+
+1. In the verified local offline recovery HTML, verify the original recovery
+   JSON or the original words/date/network/public contract address.
+2. Select **Unused temporary funding balance**. The tool reconstructs and
+   displays the distinct funding address. Obtain a fresh trusted public
+   snapshot for that address (not the campaign). Switching recovery mode
+   discards the previous snapshot and approval.
+3. Enter a different native SegWit address that you control, review the
+   confirmed amount, every selected/pending/deferred output, fee cap,
+   mining fee and net amount. A confirmed-only snapshot explicitly omits
+   unconfirmed coverage. The recovery charges no additional service fee.
+4. Obtain a refreshed snapshot, explicitly approve and sign locally.
+   Export the signed funding-change JSON; the offline tool never submits.
+   Test acceptance with your isolated trusted node before separately
+   electing to submit. A failed or uncertain broadcast requires a fresh
+   check. Keep the original private backup for the time-locked beneficiary.
+5. Return with a fresh snapshot to claim later deposits or deferred
+   economic batches. The conservative 1,000-sat minimum *net* recovery
+   output is an app safety policy, not a Bitcoin consensus rule. No fee is
+   paid for an empty or too-small recovery.
+
+No mainnet pilot or public launch is authorized by this development feature.

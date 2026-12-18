@@ -93,6 +93,27 @@ try {
   assert.equal((await snapshot(contract.address)).utxos.reduce((n,r)=>n+r.value,0),10000);
   assert.equal((await snapshot(feeAddress)).utxos.reduce((n,r)=>n+r.value,0),1000);
   console.log('PASS initial locally signed funding, one fee, exact contract contribution');
+  // Restore temporary funding change from the private backup BEFORE the
+  // CLTV date. The contract and service fee outputs must remain untouched.
+  const changeRecipient=walletOf('synthetic-recipients','getnewaddress','','bech32');
+  const changeRecovery=JSON.parse(JSON.stringify(recovery));
+  const changeSnap=await snapshot(funding);
+  assert.equal(changeSnap.utxos.reduce((n,r)=>n+r.value,0),initial.changeSats);
+  assert.ok(changeSnap.tip.medianTimePast<maturity);
+  const changeApproved=engine.reviewFundingChange({recovery:changeRecovery,snapshot:changeSnap,
+    destination:changeRecipient,feeRate:2,maxTotalFeeSats:5000});
+  const changeTx=engine.signReviewedFundingChange({recovery:changeRecovery,snapshot:await snapshot(funding),approvedReview:changeApproved});
+  assert.equal(changeTx.inputSats,initial.changeSats);assert.equal(changeTx.setupFeeSats,0);
+  const changePreflight=await preflightSignedTransaction({rpc,network:'regtest',hex:changeTx.hex,expectedTxid:changeTx.txid});
+  assert.equal(changePreflight.allowed,true);assert.equal(changePreflight.feeSats,changeTx.feeSats);
+  broadcast(changeTx);mine(1);await syncIndex();
+  assert.equal((await snapshot(funding)).utxos.length,0);
+  assert.equal((await snapshot(changeRecipient)).utxos.reduce((n,r)=>n+r.value,0),changeTx.outputSats);
+  assert.equal((await snapshot(contract.address)).utxos.reduce((n,r)=>n+r.value,0),10000);
+  assert.equal((await snapshot(feeAddress)).utxos.reduce((n,r)=>n+r.value,0),1000);
+  assert.throws(()=>engine.signReviewedFundingChange({recovery:changeRecovery,snapshot:changeSnap,approvedReview:{...changeApproved,destination:feeAddress}}),/changed/);
+  console.log('PASS temporary funding change recovered BEFORE maturity: '+changeTx.inputSats+' gross, '+changeTx.feeSats+' mining fee, '+changeTx.outputSats+' recovered; zero remaining, contract and single setup fee untouched');
+
   // Six deposits, last one deliberately pending.
   for(const value of [10726,10458,12543,17048,15377]) {send(contract.address,value);mine(1);}
   await syncIndex();send(contract.address,9147);

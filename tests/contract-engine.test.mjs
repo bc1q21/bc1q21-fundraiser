@@ -159,3 +159,51 @@ test('confirmed-only scope requires explicit offline opt-in, exact contract, and
     {...confirmed,completenessSource:'external-index-unverified'},{...full,completenessSource:'external-index-unverified'}])
     assert.throws(()=>review(bad,{allowConfirmedOnly:true}));
 });
+
+test('temporary funding change is recoverable before maturity, separate key, exact one output and no service fee',async()=>{
+  const {reviewFundingChange,signReviewedFundingChange}=await import('../src/contract-engine.mjs');
+  const funding=fundingAddress(recovery),script=hex.encode(b.OutScript.encode(b.Address(NET).decode(funding)));
+  const snapshot={...snap([fixture(110,18000,true,true,script),fixture(111,7000,false,false,script),fixture(112,0,true,false,script)],contract.locktime-86400),address:funding};
+  const opts={recovery,snapshot,destination,feeRate:2,maxTotalFeeSats:10000};
+  const approvedReview=reviewFundingChange(opts);
+  assert.equal(approvedReview.confirmedSats,18000);assert.equal(approvedReview.pendingSats,7000);
+  assert.equal(approvedReview.deferred[0].value,0);assert.equal(approvedReview.setupFeeSats,0);
+  const signed=signReviewedFundingChange({recovery,snapshot,approvedReview});
+  assert.equal(signed.inputSats,18000);assert.equal(signed.outputSats+signed.feeSats,18000);assert.equal(signed.setupFeeSats,0);
+  const tx=b.Transaction.fromRaw(hex.decode(signed.hex));assert.equal(tx.lockTime,0);assert.equal(tx.outputsLength,1);assert.equal(tx.getOutputAddress(0,NET),destination);
+  assert.equal(tx.inputsLength,1);assert.ok(tx.hasWitnesses);
+  assert.notEqual(hex.encode(tx.getInput(0).finalScriptWitness[1]),contract.publicKey);
+  assert.throws(()=>reviewFundingChange({...opts,destination:funding}),/different/);
+  assert.throws(()=>reviewFundingChange({...opts,destination:contract.address}));
+  assert.throws(()=>reviewFundingChange({...opts,snapshot:{...snapshot,address:contract.address}}));
+  assert.throws(()=>reviewFundingChange({...opts,snapshot:snap([fixture(113,20000)],contract.locktime-86400)}),/script mismatch/);
+  assert.throws(()=>reviewFundingChange({...opts,snapshot:{...snapshot,network:'mainnet'}}));
+  assert.throws(()=>reviewFundingChange({...opts,maxTotalFeeSats:1}),/fee exceeds/);
+  assert.throws(()=>signReviewedFundingChange({recovery,snapshot:{...snapshot,utxos:snapshot.utxos.slice(0,1)},approvedReview}),/changed/);
+  const altered=structuredClone(approvedReview);altered.outputs[0].value--;
+  assert.throws(()=>signReviewedFundingChange({recovery,snapshot,approvedReview:altered}),/changed/);
+  const small=reviewFundingChange({...opts,snapshot:snap([fixture(114,500,true,false,script)])});
+  assert.equal(small.inputs.length,0);assert.equal(small.deferred[0].reason,'below-minimum-net-output');
+  assert.throws(()=>signReviewedFundingChange({recovery,snapshot:snap([fixture(114,500,true,false,script)]),approvedReview:small}),/No eligible/);
+});
+test('temporary change review enforces confirmed-only scope; cannot use omitted or stale external snapshots',async()=>{
+  const {reviewFundingChange,signReviewedFundingChange}=await import('../src/contract-engine.mjs');
+  const funding=fundingAddress(recovery),script=hex.encode(b.OutScript.encode(b.Address(NET).decode(funding)));
+  const full={...snap([{...fixture(115,20000,true,true,script),confirmations:2,coinbase:false}]),address:funding};
+  const snapshot={...full,chainHeight:100,complete:false,confirmedComplete:true,coverage:'confirmed-only',completenessSource:'operator-core-confirmed-scan',pendingCoverage:'not-checked'};
+  const opts={recovery,snapshot,destination,feeRate:2,maxTotalFeeSats:5000};
+  assert.throws(()=>reviewFundingChange(opts));const approvedReview=reviewFundingChange({...opts,allowConfirmedOnly:true});
+  assert.equal(approvedReview.coverage,'confirmed-only');assert.equal(approvedReview.pendingCoverage,'not-checked');
+  assert.throws(()=>signReviewedFundingChange({recovery,snapshot,approvedReview}));
+  assert.equal(signReviewedFundingChange({recovery,snapshot,approvedReview,allowConfirmedOnly:true}).setupFeeSats,0);
+  assert.throws(()=>signReviewedFundingChange({recovery,snapshot:full,approvedReview,allowConfirmedOnly:true}),/changed/);
+  assert.throws(()=>reviewFundingChange({...opts,snapshot:{...snapshot,completenessSource:'external-index-unverified'},allowConfirmedOnly:true}));
+});
+test('temporary funding change defers extra batches explicitly instead of omitting inputs',async()=>{
+  const {reviewFundingChange}=await import('../src/contract-engine.mjs');
+  const funding=fundingAddress(recovery),script=hex.encode(b.OutScript.encode(b.Address(NET).decode(funding)));
+  const rows=Array.from({length:501},(_,i)=>fixture(i+200,10000,true,false,script));
+  const approved=reviewFundingChange({recovery,snapshot:snap(rows),destination,feeRate:1,maxTotalFeeSats:100000});
+  assert.equal(approved.inputs.length,500);assert.equal(approved.deferred.length,1);assert.equal(approved.deferred[0].reason,'later-batch');
+  assert.equal(approved.confirmedSats,approved.inputSats+approved.deferred[0].value);
+});

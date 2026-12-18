@@ -1,5 +1,5 @@
 // Development workflow boundaries shared by the UI and tests.
-import {recoverContract,reconstructContract} from '../src/contract-engine.mjs';
+import {recoverContract,reconstructContract,fundingAddress} from '../src/contract-engine.mjs';
 const b=()=>globalThis.btcSigner;
 const NET=()=>({...b().TEST_NETWORK,bech32:'bcrt'});
 export const TEST_NETWORK='regtest';
@@ -30,8 +30,8 @@ export function privateCard(recovery){
   return ['PRIVATE — REGTEST ONLY — NEVER SHARE PUBLICLY','12 recovery words: '+recovery.words,
     'Contract address: '+recovery.address,'Release date: '+recovery.date+' at 00:00 UTC',
     'Locktime: '+recovery.locktime,'Network: '+recovery.network,'Derivation path: '+recovery.derivationPath,
-    'Redeem script: '+recovery.redeemScript,'Public key: '+recovery.publicKey,'ScriptPubKey: '+recovery.scriptPubKey,
-    'Save the matching recovery JSON and independent recovery tool. Give them securely to the beneficiary. Funding key path: m/84\'/0\'/0\'/0/0. Use trusted Bitcoin Core snapshots, review all inputs and fees, and preflight before broadcast. Recover after maturity; later deposits can also be claimed. Keep this backup even if funding fails.'].join('\n\n');
+    'Redeem script: '+recovery.redeemScript,'Public key: '+recovery.publicKey,'ScriptPubKey: '+recovery.scriptPubKey,'Temporary funding address: '+fundingAddress(recovery),
+    'Save the matching recovery JSON and independent recovery tool. Give them securely to the beneficiary. Funding key path: m/84\'/0\'/0\'/0/0. This separate address is not time-locked. Use the independent recovery tool in temporary funding change mode to reclaim unused funding, before giving the words to another person. Only mining fees apply. Use trusted Bitcoin Core snapshots, review all inputs and fees, and preflight before broadcast. Recover after maturity; later deposits can also be claimed. Keep this backup even if funding fails.'].join('\n\n');
 }
 export function verifyFundingReceipt({contract,signed,snapshot,contribution,feeAddress}){
   const btc=b(),hex=btc.hex;

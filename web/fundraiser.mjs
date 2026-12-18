@@ -48,7 +48,7 @@ function clear(to=active){
   for(const [id,v] of Object.entries({contribution:10000,fundRate:2,fundMax:10000,releaseRate:2,releaseMax:10000}))$(id).value=v;
   for(const id of ['contractAddress','contractDate','fundAddress','fundReview','fundTx','releaseContract','releaseReview','releaseTx'])$(id).textContent='';
   $('publicText').value='';for(const id of [...fundFields,...releaseFields])$(id).disabled=false;
-  invalidateFund();invalidateClaim();for(const id of ['broadcastFund','broadcastRelease'])$(id).disabled=true;for(const id of ['preflightFund','preflightRelease'])$(id).disabled=false;show('fundRelay',false);show('releaseRelay',false);show('fundSigned',false);show('releaseControls',false);show('releaseSigned',false);show('cancel',false);
+  invalidateFund();invalidateClaim();for(const id of ['broadcastFund','broadcastRelease'])$(id).disabled=true;for(const id of ['preflightFund','preflightRelease'])$(id).disabled=false;show('fundRelay',false);show('releaseRelay',false);show('fundSigned',false);show('changeNotice',false);$('changeNotice').textContent='';show('releaseControls',false);show('releaseSigned',false);show('cancel',false);
   active=to;show('creation',to==='creation');show('release',to==='release');$('createTab').classList.toggle('current',to==='creation');$('releaseTab').classList.toggle('current',to==='release');showStep(1);
   $('date').min=new Date(Date.now()+86400000).toISOString().slice(0,10);status('');
 }
@@ -117,6 +117,8 @@ bind('verifyReceipt',async guard=>{
   if(stage!==3||!fundingTx||!fundingReview)throw Error('Funding required');
   const snapshot=await getSnapshot('receipt',contract.address);guard();
   verifyFundingReceipt({contract,signed:fundingTx,snapshot,contribution:fundingReview.contributionSats,feeAddress:fee});
+  const change=fundingTx.changeSats;
+  if(change>0){$('changeNotice').textContent='Initial funding returned '+change.toLocaleString('en-US')+' sats to your unlocked temporary funding address. Verify its current balance and recover any excess using the independent recovery tool before handing over the private words. This is separate from the fundraiser; no additional bc1q21 fee applies.';show('changeNotice',true);}
   $('receipt').value='';revoke('fundExport');fundingTx=null;fundingReview=null;recovery=null;fundChecked=false;
   $('publicText').value=shareText(publicData);showStep(4);status('Initial contribution and one-time fee verified against the supplied confirmed snapshot. Review and save the public materials.');
 },'Initial funding is not confirmed or the exact transaction / fee does not match. Keep your private backup and retry with a fresh trusted snapshot.');

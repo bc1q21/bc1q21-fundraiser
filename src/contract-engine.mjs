@@ -309,34 +309,96 @@ export function signReviewedInitialFunding({recovery,snapshot,approvedReview,con
       feeAddress:configuredFeeAddress,contributionSats:approvedReview?.contributionSats,
       feeRate:approvedReview?.feeRate,maxTotalFeeSats:approvedReview?.maxTotalFeeSats});
     if(!same(review,approvedReview)) fail('Funding snapshot or approved review changed; review again');
-    const tx=new btc.Transaction({version:2,lockTime:0});
-    for(const input of review.inputs) tx.addInput({txid:hex.decode(input.txid),index:input.vout,
-      sequence:INPUT_SEQUENCE,nonWitnessUtxo:hex.decode(parents.get(input.txid)),
-      witnessUtxo:{script:pay.script,amount:BigInt(input.value)},sighashType:1});
-    for(const out of review.outputs) tx.addOutput({script:hex.decode(out.script),amount:BigInt(out.value)});
-    for(let i=0;i<review.inputs.length;i++) if(!tx.signIdx(key.privateKey,i,[1])) fail('Funding signature failed');
-    tx.finalize();
-    const signed=btc.Transaction.fromRaw(tx.extract());
-    if(signed.version!==2 || signed.lockTime!==0 || !signed.hasWitnesses ||
-       signed.inputsLength!==review.inputs.length || signed.outputsLength!==review.outputs.length ||
-       signed.vsize>review.maxVsize) fail('Signed funding shape or size mismatch');
-    const scriptCode=btc.OutScript.encode({type:'pkh',hash:pay.hash});
-    for(let i=0;i<review.inputs.length;i++){
-      const input=signed.getInput(i),expected=review.inputs[i],witness=input.finalScriptWitness;
-      if(hex.encode(input.txid)!==expected.txid || input.index!==expected.vout || input.sequence!==INPUT_SEQUENCE ||
-         witness?.length!==2 || hex.encode(witness[1])!==hex.encode(key.publicKey) ||
-         input.finalScriptSig.length!==0 || !key.verify(signed.preimageWitnessV0(i,scriptCode,1,BigInt(expected.value)),parseCompact(witness[0])))
-        fail('Funding input signature or outpoint mismatch');
-    }
-    let outputSats=0;
-    for(let i=0;i<review.outputs.length;i++){
-      const expected=review.outputs[i],actual=signed.getOutput(i);
-      if(actual.amount!==BigInt(expected.value)||hex.encode(actual.script)!==expected.script) fail('Funding output mismatch');
-      outputSats+=expected.value;
-    }
-    const feeSats=review.inputSats-outputSats;
-    if(feeSats!==review.minerFeeSats||feeSats<signed.vsize*review.feeRate) fail('Funding fee mismatch');
-    return {hex:signed.hex,txid:signed.id,vsize:signed.vsize,inputSats:review.inputSats,
-      outputSats,feeSats,contractSats:review.contributionSats,setupFeeSats:review.setupFeeSats,changeSats:review.changeSats};
+    const result=signFundingKeyTransaction(key,pay,review,parents);
+    return {...result,contractSats:review.contributionSats,setupFeeSats:review.setupFeeSats,changeSats:review.changeSats};
+  });
+}
+
+
+// Shared native SegWit signer; both paths verify every exact prevout,
+// SIGHASH_ALL signature, output, transaction size, and fee before export.
+function signFundingKeyTransaction(key,pay,review,parents) {
+  const tx=new btc.Transaction({version:2,lockTime:0});
+  for(const input of review.inputs) tx.addInput({txid:hex.decode(input.txid),index:input.vout,
+    sequence:INPUT_SEQUENCE,nonWitnessUtxo:hex.decode(parents.get(input.txid)),
+    witnessUtxo:{script:pay.script,amount:BigInt(input.value)},sighashType:1});
+  for(const out of review.outputs) tx.addOutput({script:hex.decode(out.script),amount:BigInt(out.value)});
+  for(let i=0;i<review.inputs.length;i++) if(!tx.signIdx(key.privateKey,i,[1])) fail('Funding signature failed');
+  tx.finalize();
+  const signed=btc.Transaction.fromRaw(tx.extract());
+  if(signed.version!==2 || signed.lockTime!==0 || !signed.hasWitnesses ||
+     signed.inputsLength!==review.inputs.length || signed.outputsLength!==review.outputs.length ||
+     signed.vsize>review.maxVsize) fail('Signed funding shape or size mismatch');
+  const scriptCode=btc.OutScript.encode({type:'pkh',hash:pay.hash});
+  for(let i=0;i<review.inputs.length;i++){
+    const input=signed.getInput(i),expected=review.inputs[i],witness=input.finalScriptWitness;
+    if(hex.encode(input.txid)!==expected.txid || input.index!==expected.vout || input.sequence!==INPUT_SEQUENCE ||
+       witness?.length!==2 || hex.encode(witness[1])!==hex.encode(key.publicKey) ||
+       input.finalScriptSig.length!==0 || !key.verify(signed.preimageWitnessV0(i,scriptCode,1,BigInt(expected.value)),parseCompact(witness[0])))
+      fail('Funding input signature or outpoint mismatch');
+  }
+  let outputSats=0;
+  for(let i=0;i<review.outputs.length;i++){
+    const expected=review.outputs[i],actual=signed.getOutput(i);
+    if(actual.amount!==BigInt(expected.value)||hex.encode(actual.script)!==expected.script) fail('Funding output mismatch');
+    outputSats+=expected.value;
+  }
+  const feeSats=review.inputSats-outputSats;
+  if(feeSats!==review.minerFeeSats||feeSats<signed.vsize*review.feeRate) fail('Funding fee mismatch');
+  return {hex:signed.hex,txid:signed.id,vsize:signed.vsize,inputSats:review.inputSats,
+    outputSats,feeSats};
+}
+
+// Recovery of excess funds sent to the TEMPORARY P2WPKH funding address.
+// This key is separate from the CLTV contract key; no locktime, no creation
+// output, no service fee. It cannot spend any locked campaign output.
+// Only one reviewed batch, with every skipped/unconfirmed row disclosed.
+function constructChangeReview({contract,snapshot,pay,destination,feeRate,maxTotalFeeSats,allowConfirmedOnly=false}) {
+  const c=canonicalPublicContract(contract);
+  if(!Number.isSafeInteger(feeRate)||feeRate<1||feeRate>1000||
+    !Number.isSafeInteger(maxTotalFeeSats)||maxTotalFeeSats<=0||BigInt(maxTotalFeeSats)>MAX_MONEY)fail('Invalid recovery fee limits');
+  const destinationHex=destinationScript(destination,c.network);
+  if(destination===pay.address)fail('Use a different receiving wallet address');
+  if(snapshot?.address!==undefined&&snapshot.address!==pay.address)fail('Wrong funding address snapshot');
+  const decoded=decodeSnapshot(snapshot,hex.encode(pay.script),c.network,{allowConfirmedOnly,contractAddress:pay.address});
+  const order=(a,b)=>a.txid.localeCompare(b.txid)||a.vout-b.vout;
+  const confirmed=decoded.listed.filter(x=>x.confirmed).sort(order),pending=decoded.listed.filter(x=>!x.confirmed).sort(order);
+  const sum=rows=>rows.reduce((n,x)=>amount(n+x.value,0),0);
+  const confirmedSats=sum(confirmed),pendingSats=sum(pending);
+  amount(confirmedSats+pendingSats,0);
+  const economic=confirmed.filter(x=>x.value>75*feeRate).sort((a,b)=>b.value-a.value||order(a,b));
+  const deferred=confirmed.filter(x=>x.value<=75*feeRate).map(x=>({...x,reason:'uneconomic-at-selected-rate'}));
+  let inputs=economic.slice(0,MAX_INPUTS).sort(order),inputSats=sum(inputs),maxVsize=120+75*inputs.length;
+  let minerFeeSats=maxVsize*feeRate,netSats=inputSats-minerFeeSats;
+  for(const x of economic.slice(MAX_INPUTS))deferred.push({...x,reason:'later-batch'});
+  // Conservative output floor; don't burn fees for a dust-sized recovery.
+  if(!inputs.length||netSats<1000){
+    for(const x of inputs)deferred.push({...x,reason:'below-minimum-net-output'});
+    inputs=[];inputSats=0;maxVsize=0;minerFeeSats=0;netSats=0;
+  }
+  if(minerFeeSats>maxTotalFeeSats)fail('Recovery fee exceeds approved maximum');
+  deferred.sort(order);
+  return {review:{purpose:'temporary-funding-change',network:c.network,contractAddress:c.address,
+    funding:pay.address,destination,feeRate,maxTotalFeeSats,
+    ...(decoded.confirmedOnly?{coverage:'confirmed-only',pendingCoverage:'not-checked'}:{}),
+    confirmed,pending,confirmedSats,pendingSats,deferred,inputs,inputSats,maxVsize,minerFeeSats,netSats,
+    setupFeeSats:0,outputs:inputs.length?[{script:destinationHex,value:netSats}]:[]},parents:decoded.parents};
+}
+export function reviewFundingChange({recovery,snapshot,destination,feeRate,maxTotalFeeSats,allowConfirmedOnly=false}) {
+  const c=recoverContract(recovery);
+  return withKey(recovery.words,FUNDING_PATH,key=>constructChangeReview({contract:c,snapshot,
+    pay:btc.p2wpkh(key.publicKey,networkFor(c.network)),destination,feeRate,maxTotalFeeSats,allowConfirmedOnly}).review);
+}
+export function signReviewedFundingChange({recovery,snapshot,approvedReview,allowConfirmedOnly=false}) {
+  const c=recoverContract(recovery);
+  return withKey(recovery.words,FUNDING_PATH,key=>{
+    const pay=btc.p2wpkh(key.publicKey,networkFor(c.network));
+    const {review,parents}=constructChangeReview({contract:c,snapshot,pay,destination:approvedReview?.destination,
+      feeRate:approvedReview?.feeRate,maxTotalFeeSats:approvedReview?.maxTotalFeeSats,allowConfirmedOnly});
+    if(!same(review,approvedReview))fail('Funding change snapshot or approved review changed; review again');
+    if(!review.inputs.length)fail('No eligible funding change');
+    const result=signFundingKeyTransaction(key,pay,review,parents);
+    if(result.outputSats!==review.netSats)fail('Funding change accounting mismatch');
+    return {...result,purpose:review.purpose,setupFeeSats:0};
   });
 }

@@ -27,7 +27,7 @@ const bundle=[
   'const wordlist=(()=>{\n'+wordlist+'\nreturn wordlist;})();',
   'const {DERIVATION_PATH,dateToLocktime,redeemScriptFor,planRelease,creationTerms,INPUT_SEQUENCE}=(()=>{\n'+plan+
     '\nreturn {DERIVATION_PATH,dateToLocktime,redeemScriptFor,planRelease,creationTerms,INPUT_SEQUENCE};})();',
-  'const recoveryEngine=(()=>{\n'+engine+'\nreturn {createContract,reconstructContract,recoverContract,reviewRelease,signReviewedRelease};})();'
+  'const recoveryEngine=(()=>{\n'+engine+'\nreturn {createContract,reconstructContract,recoverContract,fundingAddress,reviewRelease,signReviewedRelease,reviewFundingChange,signReviewedFundingChange};})();'
 ].join('\n');
 const smoke=mode==='--smoke',uiSmoke=mode==='--ui-smoke';
 const exercise=`(()=>{
@@ -74,6 +74,21 @@ const uiExercise=`(async()=>{
        el('review').textContent.includes(recovery.words))throw Error('Offline export failure');
     el('clear').click();
     if(!el('download').hidden||el('download').hasAttribute('href')||el('review').textContent)throw Error('Session clear failed');
+    select('private',recovery);el('load').click();await wait(()=>el('status').textContent.startsWith('Recovery package verified'));
+    el('purpose').value='change';el('purpose').dispatchEvent(new Event('change'));
+    const funding=e.fundingAddress(recovery),net={...b.TEST_NETWORK,bech32:'bcrt'};
+    if(!el('contract').textContent.includes('Selected for recovery: '+funding+' (not time-locked)')||el('snapshot').files.length||el('destination').value||!el('sign').disabled)throw Error('Recovery mode did not reset');
+    const parent=new b.Transaction();parent.addInput({txid:new Uint8Array(32).fill(9),index:0});parent.addOutput({script:b.OutScript.encode(b.Address(net).decode(funding)),amount:25000n});
+    const change={...snapshot,address:funding,tip:{...snapshot.tip,medianTimePast:contract.locktime-1},utxos:[{txid:parent.id,vout:0,value:25000,confirmed:true,confirmations:1,coinbase:false,unspent:true,rawHex:parent.hex}]};
+    el('destination').value=destination;el('destination').dispatchEvent(new Event('input'));
+    select('snapshot',snapshot);el('reviewButton').click();await wait(()=>el('status').textContent.startsWith('Unable to review'));
+    if(!el('sign').disabled)throw Error('Unrelated contract snapshot accepted by change mode');
+    select('snapshot',change);el('reviewButton').click();await wait(()=>el('status').textContent.startsWith('Review destination'));
+    if(!el('review').textContent.includes('"bc1q21FeeSats": 0')||!el('sign').disabled)throw Error('Change review mismatch');
+    select('refreshed',change);el('approve').checked=true;el('approve').dispatchEvent(new Event('change'));el('sign').click();
+    await wait(()=>el('status').textContent.startsWith('Signed locally'));
+    if(el('download').download!=='fundraiser-signed-funding-change.json'||!el('review').textContent.includes('"setupFeeSats": 0')||el('review').textContent.includes(recovery.words))throw Error('Change export mismatch');
+    el('clear').click();if(el('purpose').value!=='contract'||!el('download').hidden||el('contract').textContent)throw Error('Change cleanup failed');
     out.textContent='PASS: standalone offline recovery UI validated, reviewed, signed, and cleared synthetic session';
   }catch(e){out.textContent='FAIL: standalone offline recovery UI '+e.message;}
 })();`;
@@ -94,12 +109,14 @@ const body=smoke?'<h1>TEST ONLY — standalone recovery</h1><pre id="status">PEN
 <label>Network <select id="paperNetwork"><option value="">Choose the original network</option><option value="mainnet">Bitcoin mainnet</option><option value="regtest">Regtest only</option></select></label>
 <label>Original public contract address <input id="paperAddress" type="text" maxlength="90" autocomplete="off" spellcheck="false"></label>
 <button id="loadPaper" type="button">Verify words and contract</button></details>
+<label>What do you want to recover? <select id="purpose"><option value="contract">Time-locked fundraiser deposits (after maturity)</option><option value="change">Unused temporary funding balance (before or after maturity)</option></select></label>
+<p>Temporary funding funds are not the donations. They are controlled by a different key derived from the original recovery words and can be spent without waiting for the release date. Recover any excess intended for the organizer before handing recovery information to another person. No additional bc1q21 fee; mining fees apply. Never send donors to the temporary address.</p>
 <pre id="contract"></pre>
 <label>Public snapshot from your own Bitcoin node <input id="snapshot" type="file" accept=".json,application/json"></label>
 <label>Recipient address (native SegWit, same network) <input id="destination" type="text" spellcheck="false" autocomplete="off"></label>
 <label>Mining fee rate (sat/vB) <input id="rate" type="number" min="1" max="1000" step="1" value="2"></label>
 <label>Maximum total mining fee (sats) <input id="maxfee" type="number" min="1" step="1" value="10000"></label>
-<button id="reviewButton" type="button">Review eligible deposits</button>
+<button id="reviewButton" type="button">Review selected address</button>
 <pre id="review"></pre>
 <label>Refreshed public snapshot <input id="refreshed" type="file" accept=".json,application/json"></label>
 <label><input id="approve" type="checkbox"> I verified the first batch, destination and mining fee. If only confirmed outputs were checked, I understand unconfirmed contributions may remain. I refreshed the snapshot; node preflight is required before broadcast.</label>

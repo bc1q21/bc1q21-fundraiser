@@ -23,7 +23,7 @@ test('unsafe links and invisible direction override rejected; literal hostile ma
 test('private package verified by exact corresponding contract; private card separate and mainnet prohibited',()=>{
   assert.equal(checkPrivatePackage(recovery).address,contract.address);
   assert.equal(verifySavedPackage(JSON.parse(JSON.stringify(recovery)),recovery).address,contract.address);
-  assert.ok(privateCard(recovery).includes(recovery.words));assert.throws(()=>verifySavedPackage({...recovery,date:'2031-01-01'},recovery));
+  assert.ok(privateCard(recovery).includes(recovery.words));assert.ok(privateCard(recovery).includes('Temporary funding address: '+fundingAddress(recovery)));assert.ok(privateCard(recovery).includes('not time-locked'));assert.throws(()=>verifySavedPackage({...recovery,date:'2031-01-01'},recovery));
   assert.throws(()=>checkPrivatePackage({...recovery,network:'mainnet'}));
 });
 test('initial public export gate checks exact transaction, contract output, service fee and confirmation',()=>{

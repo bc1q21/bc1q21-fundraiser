@@ -44,6 +44,7 @@ try{
   select('receipt',snap([{...signedRow,confirmed:false}],recovery.locktime-86400));click('verifyReceipt');await wait(()=>status().startsWith('Initial funding is not confirmed'),'unconfirmed funding not rejected');
   ok($('sharePanel').hidden,'unconfirmed funding allowed export');
   select('receipt',snap([signedRow],recovery.locktime-86400));click('verifyReceipt');await wait(()=>!$('sharePanel').hidden,()=> 'confirmed receipt failed: '+status());
+  ok(!$('changeNotice').hidden&&$('changeNotice').textContent.includes(signed.changeSats.toLocaleString('en-US')+' sats')&&$('changeNotice').textContent.includes('unlocked temporary funding address'),'Missing exact change disclosure');
   phase='public exports';
   const publicText=$('publicText').value;
   ok(publicText.includes('bitcoin')||publicText.includes('Bitcoin'),'public text missing Bitcoin');
@@ -98,7 +99,7 @@ for(const url of expected){const hex=Array.from(new TextEncoder().encode(url),v=
 
   click('saveText');await wait(()=>captures['fundraiser-public-regtest.txt'],'text export failed');ok((await (await fetch(captures['fundraiser-public-regtest.txt'])).text())===publicText,'text export mismatch');w.HTMLAnchorElement.prototype.click=orig;
   check('savedPublic');click('finish');await wait(()=>!$('details').hidden,'finish failed');
-  ok($('poster').width===0&&$('publicText').value===''&&!$('fundExport').hasAttribute('href'),'cleanup failure');ok(w.localStorage.length===0&&w.sessionStorage.length===0,'persistent storage');
+  ok($('poster').width===0&&$('publicText').value===''&&!$('fundExport').hasAttribute('href')&&$('changeNotice').hidden&&!$('changeNotice').textContent,'cleanup failure');ok(w.localStorage.length===0&&w.sessionStorage.length===0,'persistent storage');
   phase='release';
   click('releaseTab');select('releaseFile',recovery);click('loadRelease');await wait(()=>!$('releaseControls').hidden,'release recovery failed');
   const destination=b.p2wpkh(b.hex.decode(recovery.publicKey),net).address;
