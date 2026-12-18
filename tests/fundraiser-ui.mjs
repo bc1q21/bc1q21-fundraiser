@@ -59,7 +59,7 @@ try{
   const png=new Uint8Array(await (await fetch(captures['fundraiser-public-regtest.png'])).arrayBuffer());ok(png[0]===137&&png[1]===80&&png.length>5000,'PNG invalid');
   click('savePDF');await wait(()=>captures['fundraiser-public-regtest.pdf'],'PDF export failed: '+status());
   const pdfBytes=new Uint8Array(await (await fetch(captures['fundraiser-public-regtest.pdf'])).arrayBuffer());
-  const pdf=new TextDecoder().decode(pdfBytes);ok(pdf.startsWith('%PDF-1.4')&&(pdf.match(/\/Subtype \/Link/g)||[]).length===5,'PDF link annotations invalid');
+  const pdf=new TextDecoder().decode(pdfBytes);ok(pdf.startsWith('%PDF-1.4')&&(pdf.match(/\/Subtype \/Link/g)||[]).length===7,'PDF link annotations invalid');
   ok(!pdf.includes(recovery.words)&&!pdf.includes(recovery.redeemScript),'PDF private leak');
   click('saveText');await wait(()=>captures['fundraiser-public-regtest.txt'],'text export failed');ok((await (await fetch(captures['fundraiser-public-regtest.txt'])).text())===publicText,'text export mismatch');w.HTMLAnchorElement.prototype.click=orig;
   check('savedPublic');click('finish');await wait(()=>!$('details').hidden,'finish failed');
