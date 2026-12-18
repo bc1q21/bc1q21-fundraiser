@@ -29,6 +29,26 @@ jobs:
             --allow-file-access-from-files --user-data-dir="$profile" --virtual-time-budget=10000 \
             --dump-dom "file://$PWD/tests/browser-smoke.html" > "$RUNNER_TEMP/fundraiser-browser.html"
           grep -F 'PASS: browser local recovery and signing' "$RUNNER_TEMP/fundraiser-browser.html"
+      - name: Standalone offline recovery browser test
+        run: |
+          node tools/build-offline-recovery.mjs "$RUNNER_TEMP/fundraiser-offline-smoke.html" --smoke
+          browser="$(command -v google-chrome || command -v chromium)"
+          profile="$(mktemp -d)"
+          trap 'rm -rf "$profile"' EXIT
+          "$browser" --headless --no-sandbox --disable-dev-shm-usage --disable-background-networking \
+            --user-data-dir="$profile" --virtual-time-budget=10000 \
+            --dump-dom "file://$RUNNER_TEMP/fundraiser-offline-smoke.html" > "$RUNNER_TEMP/fundraiser-offline-result.html"
+          grep -F 'id="status">PASS: standalone offline recovery bundle signed synthetic deposit' "$RUNNER_TEMP/fundraiser-offline-result.html"
+      - name: Standalone offline recovery interface test
+        run: |
+          node tools/build-offline-recovery.mjs "$RUNNER_TEMP/fundraiser-offline-ui.html" --ui-smoke
+          browser="$(command -v google-chrome || command -v chromium)"
+          profile="$(mktemp -d)"
+          trap 'rm -rf "$profile"' EXIT
+          "$browser" --headless --no-sandbox --disable-dev-shm-usage --disable-background-networking \
+            --user-data-dir="$profile" --virtual-time-budget=15000 \
+            --dump-dom "file://$RUNNER_TEMP/fundraiser-offline-ui.html" > "$RUNNER_TEMP/fundraiser-offline-ui-result.html"
+          grep -F 'id="smoke-result">PASS: standalone offline recovery UI validated, reviewed, signed, and cleared synthetic session' "$RUNNER_TEMP/fundraiser-offline-ui-result.html"
       - name: Install pinned Bitcoin Core for regtest only
         run: |
           set -euo pipefail
