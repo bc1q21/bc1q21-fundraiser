@@ -1,0 +1,328 @@
+// Development-only wallet engine. No transport, storage, DOM or broadcast.
+// Vendor files are byte-identical to the reviewed Retail baseline.
+import '../vendor/btc-signer.js';
+import { HDKey } from '../vendor/bip32.bundle.js';
+import { bip39 } from '../vendor/bip39.bundle.js';
+import { wordlist } from '../vendor/scure.wordlist.english.js';
+import { DERIVATION_PATH, dateToLocktime, redeemScriptFor, planRelease, creationTerms,
+         INPUT_SEQUENCE } from './contract-plan.mjs';
+
+const btc = globalThis.btcSigner;
+const { hex } = btc;
+const REGTEST = Object.freeze({...btc.TEST_NETWORK, bech32:'bcrt'});
+const SCHEMA = 'bc1q21-fundraiser-recovery-v1';
+const MAX_MONEY = 2100000000000000n;
+const MAX_PARENT_BYTES = 1000000;
+const MAX_INPUTS = 500;
+const KEY_PATH = [0x80000054,0x80000000,0x80000000,1,0];
+const FUNDING_PATH = [0x80000054,0x80000000,0x80000000,0,0];
+const fail = message => { throw new Error(message); };
+
+function networkFor(name) {
+  if (name === 'mainnet') return btc.NETWORK;
+  if (name === 'regtest') return REGTEST;
+  fail('Unsupported network');
+}
+function withKey(words, path, fn) {
+  if (typeof words !== 'string' || words.split(' ').length !== 12 ||
+      !bip39.validateMnemonic(words,wordlist)) fail('Invalid 12-word recovery phrase');
+  const seed = bip39.mnemonicToSeedSync(words);
+  const keys = [];
+  try {
+    keys.push(HDKey.fromMasterSeed(seed));
+    for (const index of path) {
+      const key = keys.at(-1).deriveChild(index);
+      keys.push(key);
+      if (key.index !== index || !key.privateKey) fail('Unexpected child derivation');
+    }
+    return fn(keys.at(-1));
+  } finally {
+    seed.fill(0);
+    for (const key of keys.reverse()) key.wipePrivateData();
+  }
+}
+function publicContract(key, date, network) {
+  const locktime = dateToLocktime(date);
+  const publicKey = hex.encode(key.publicKey);
+  const redeemScript = redeemScriptFor(locktime,publicKey);
+  const pay = btc.p2sh({script:hex.decode(redeemScript)},networkFor(network));
+  return {schema:SCHEMA,network,date,locktime,derivationPath:DERIVATION_PATH,
+    publicKey,redeemScript,scriptPubKey:hex.encode(pay.script),address:pay.address};
+}
+// Reconstruct from private recovery words and a date independently of all
+// bc1q21 servers, setup transactions or campaign data.
+export function reconstructContract(words,date,network) {
+  return withKey(words,KEY_PATH,key=>publicContract(key,date,network));
+}
+// Called only in a secure browser context; tests use the Node Web Crypto API.
+// Return the private package separately from the public contract.
+export function createContract({date,network,medianTimePast, nowMs=Date.now()}) {
+  networkFor(network);
+  const locktime = dateToLocktime(date);
+  if (!Number.isSafeInteger(medianTimePast) || medianTimePast < 500000000 ||
+      !Number.isSafeInteger(nowMs) || locktime <= medianTimePast || locktime <= nowMs/1000)
+    fail('Choose a future release date');
+  if (!globalThis.crypto?.getRandomValues) fail('Secure random number generator unavailable');
+  const entropy=new Uint8Array(16);
+  try {
+    globalThis.crypto.getRandomValues(entropy);
+    const words=bip39.entropyToMnemonic(entropy,wordlist);
+    const contract=reconstructContract(words,date,network);
+    return {contract,recovery:{...contract,words}};
+  } finally {entropy.fill(0);}
+}
+const publicFields=['schema','network','date','locktime','derivationPath','publicKey','redeemScript','scriptPubKey','address'];
+function validateRecovery(recovery, key) {
+  if (!recovery || recovery.schema!==SCHEMA) fail('Unsupported recovery package');
+  const expected=publicContract(key,recovery.date,recovery.network);
+  for(const field of publicFields)
+    if(recovery[field]!==expected[field]) fail('Recovery package does not match the contract');
+  return expected;
+}
+export function recoverContract(recovery) {
+  return withKey(recovery?.words,KEY_PATH,key=>validateRecovery(recovery,key));
+}
+export function fundingAddress(recovery) {
+  const c=recoverContract(recovery);
+  return withKey(recovery.words,FUNDING_PATH,key=>btc.p2wpkh(key.publicKey,networkFor(c.network)).address);
+}
+
+function canonicalPublicContract(contract) {
+  if (!contract || contract.schema!==SCHEMA || contract.derivationPath!==DERIVATION_PATH)
+    fail('Invalid contract descriptor');
+  const network=networkFor(contract.network);
+  const locktime=dateToLocktime(contract.date);
+  if (contract.locktime!==locktime) fail('Contract date mismatch');
+  // The library validates the secp256k1 public point.
+  btc.p2wpkh(hex.decode(contract.publicKey),network);
+  const redeemScript=redeemScriptFor(locktime,contract.publicKey);
+  const pay=btc.p2sh({script:hex.decode(redeemScript)},network);
+  if (contract.redeemScript!==redeemScript || contract.address!==pay.address ||
+      contract.scriptPubKey!==hex.encode(pay.script)) fail('Contract script or address mismatch');
+  return contract;
+}
+function destinationScript(address,network, type='wpkh') {
+  if (typeof address!=='string' || address!==address.trim()) fail('Invalid destination address');
+  const codec=btc.Address(networkFor(network));
+  const decoded=codec.decode(address);
+  if (decoded.type!==type || codec.encode(decoded)!==address) fail('Wrong destination address type or network');
+  return hex.encode(btc.OutScript.encode(decoded));
+}
+function validTip(tip) {
+  return tip && /^[0-9a-f]{64}$/.test(tip.hash) &&
+    Number.isSafeInteger(tip.medianTimePast) && tip.medianTimePast>=500000000;
+}
+function amount(n) {
+  if (!Number.isSafeInteger(n) || n<=0 || BigInt(n)>MAX_MONEY) fail('Invalid output value');
+  return n;
+}
+function outpoint(row) {
+  if (!row || typeof row.txid!=='string' || !/^[0-9a-f]{64}$/.test(row.txid) ||
+      !Number.isSafeInteger(row.vout) || row.vout<0 || row.vout>0xfffffffe) fail('Invalid outpoint');
+  return row.txid+':'+row.vout;
+}
+// Each listed row includes the full raw parent and the status from a node
+// snapshot. Reject inconsistent/malformed raw data; this cannot establish
+// completeness/freshness without an authoritative transport adapter.
+function decodeSnapshot(snapshot, contractScript, network) {
+  if (!snapshot || snapshot.network!==network || snapshot.fresh!==true ||
+      snapshot.complete!==true || !validTip(snapshot.tip) || !Array.isArray(snapshot.utxos))
+    fail('Unavailable, stale or wrong-network chain snapshot');
+  const cache=new Map(),seen=new Set(),listed=[],decodedPrevouts=[],parents=new Map();
+  for(const row of snapshot.utxos) {
+    const id=outpoint(row);
+    if(seen.has(id)) fail('Duplicate outpoint');
+    seen.add(id);
+    amount(row.value);
+    if(row.unspent!==true || typeof row.confirmed!=='boolean') fail('Unverified output status');
+    if(typeof row.rawHex!=='string' || row.rawHex.length>MAX_PARENT_BYTES*2 ||
+        !/^(?:[0-9a-f]{2})+$/.test(row.rawHex)) fail('Invalid raw funding transaction');
+    let parsed=cache.get(row.txid);
+    if(!parsed) {
+      try {parsed=btc.Transaction.fromRaw(hex.decode(row.rawHex),{allowUnknownOutputs:true,allowUnknownInputs:true});}
+      catch (_) {fail('Cannot decode funding transaction');}
+      if(parsed.id!==row.txid || parsed.hex!==row.rawHex) fail('Funding transaction ID or serialization mismatch');
+      cache.set(row.txid,parsed); parents.set(row.txid,row.rawHex);
+    } else if(parents.get(row.txid)!==row.rawHex) fail('Conflicting funding transactions');
+    if(row.vout>=parsed.outputsLength) fail('Funding output missing');
+    const actual=parsed.getOutput(row.vout);
+    if(actual.amount!==BigInt(row.value) || hex.encode(actual.script)!==contractScript)
+      fail('Funding output amount or contract script mismatch');
+    if(parsed.inputsLength===0) fail('Funding transaction has no inputs');
+    // Coinbase outputs need an additional maturity check: v1 excludes them.
+    const first=parsed.getInput(0);
+    if(parsed.inputsLength===1 && first.index===0xffffffff && hex.encode(first.txid)==='0'.repeat(64))
+      fail('Direct coinbase payments are not supported by this release engine');
+    listed.push({txid:row.txid,vout:row.vout,value:row.value,confirmed:row.confirmed});
+    decodedPrevouts.push({txid:row.txid,vout:row.vout,value:row.value,scriptPubKey:contractScript});
+  }
+  return {listed,decodedPrevouts,parents};
+}
+function constructReview({contract,snapshot,destination,feeRate,maxTotalFeeSats}) {
+  const c=canonicalPublicContract(contract);
+  const script=destinationScript(destination,c.network);
+  const decoded=decodeSnapshot(snapshot,c.scriptPubKey,c.network);
+  const plan=planRelease({locktime:c.locktime,medianTimePast:snapshot.tip.medianTimePast,
+    contractScript:c.scriptPubKey,listed:decoded.listed,decodedPrevouts:decoded.decodedPrevouts,
+    fresh:true,complete:true,destinationScript:script,feeRate,maxTotalFeeSats});
+  const order=(a,b)=>a.txid.localeCompare(b.txid)||a.vout-b.vout;
+  return {review:{network:c.network,contractAddress:c.address,destination,feeRate,maxTotalFeeSats,
+    confirmed:plan.confirmed.slice().sort(order),pending:plan.pending.slice().sort(order),
+    confirmedSats:plan.confirmedSats,pendingSats:plan.pendingSats,mature:plan.mature,
+    deferred:plan.deferred.slice().sort(order),totalFeeSats:plan.totalFeeSats,
+    netSats:plan.netSats,batches:plan.batches},parents:decoded.parents};
+}
+// Returns only public data. The UI must display the full review and obtain
+// an explicit approval. Approval is bound to the exact inputs, destination
+// and fee; a changed snapshot requires a new review.
+export function reviewRelease(options) { return constructReview(options).review; }
+function parseCompact(sig) {
+  // Parse strict DER returned by the vetted signer for an independent verify
+  // via BIP32's ECDSA verification API. No ECDSA implementation here.
+  if (!(sig instanceof Uint8Array) || sig.length<9 || sig.length>73 ||
+      sig.at(-1)!==1 || sig[0]!==0x30 || sig[1]!==sig.length-3) fail('Invalid SIGHASH_ALL signature');
+  let p=2;const compact=new Uint8Array(64);
+  for(let i=0;i<2;i++) {
+    if(sig[p++]!==2) fail('Invalid DER integer');
+    const n=sig[p++];
+    if(n<1 || n>33 || p+n>sig.length-1 || (sig[p]&0x80) ||
+      (n>1 && sig[p]===0 && !(sig[p+1]&0x80))) fail('Invalid DER integer encoding');
+    const value=sig.subarray(p+(n===33?1:0),p+n);
+    if(value.length>32 || (n===33 && sig[p]!==0)) fail('Invalid DER scalar');
+    compact.set(value,32*i+32-value.length);
+    p+=n;
+  }
+  if(p!==sig.length-1) fail('Invalid DER length');
+  return compact;
+}
+function same(a,b) {return JSON.stringify(a)===JSON.stringify(b);}
+function signedRelease(key,c,b,parents,feeRate) {
+  if(!b.inputs.length || b.inputs.length>MAX_INPUTS || b.sequence!==INPUT_SEQUENCE ||
+      b.locktime!==c.locktime) fail('Invalid release batch');
+  const redeem=hex.decode(c.redeemScript);
+  const tx=new btc.Transaction({version:2,lockTime:c.locktime,allowUnknownInputs:true});
+  for(const input of b.inputs) {
+    tx.addInput({txid:hex.decode(input.txid),index:input.vout,sequence:INPUT_SEQUENCE,
+      nonWitnessUtxo:hex.decode(parents.get(input.txid)),redeemScript:redeem,sighashType:1});
+  }
+  tx.addOutput({script:hex.decode(b.destinationScript),amount:BigInt(b.outputSats)});
+  const raw=btc.RawTx.decode(tx.unsignedTx);
+  for(let i=0;i<b.inputs.length;i++) {
+    if(!tx.signIdx(key.privateKey,i,[1])) fail('Input signing failed');
+    const partial=tx.getInput(i).partialSig;
+    if(partial.length!==1 || hex.encode(partial[0][0])!==c.publicKey) fail('Wrong signing key');
+    const signature=partial[0][1];
+    if(!key.verify(tx.preimageLegacy(i,redeem,1),parseCompact(signature))) fail('Signature verification failed');
+    raw.inputs[i].finalScriptSig=btc.Script.encode([signature,redeem]);
+  }
+  const bytes=btc.RawTx.encode(raw);
+  const signed=btc.Transaction.fromRaw(bytes,{allowUnknownInputs:true});
+  if(signed.hex!==hex.encode(bytes) || signed.version!==2 || signed.lockTime!==c.locktime ||
+    signed.hasWitnesses || signed.inputsLength!==b.inputs.length || signed.outputsLength!==1 ||
+    signed.vsize>b.maximumVbytes || signed.vsize>=100000) fail('Signed transaction shape or size mismatch');
+  for(let i=0;i<b.inputs.length;i++) {
+    const actual=signed.getInput(i),expected=b.inputs[i];
+    const pushes=btc.Script.decode(actual.finalScriptSig);
+    if(hex.encode(actual.txid)!==expected.txid || actual.index!==expected.vout ||
+       actual.sequence!==INPUT_SEQUENCE || pushes.length!==2 || hex.encode(pushes[1])!==c.redeemScript ||
+       !key.verify(signed.preimageLegacy(i,redeem,1),parseCompact(pushes[0]))) fail('Signed input verification failed');
+  }
+  const output=signed.getOutput(0);
+  const total=b.inputs.reduce((s,x)=>s+x.value,0);
+  const fee=total-Number(output.amount);
+  if(total!==b.inputSats || output.amount!==BigInt(b.outputSats) ||
+     hex.encode(output.script)!==b.destinationScript || fee!==b.feeSats ||
+     fee<signed.vsize*feeRate) fail('Signed output or fee mismatch');
+  return {hex:signed.hex,txid:signed.id,vsize:signed.vsize,inputSats:total,
+    outputSats:Number(output.amount),feeSats:fee};
+}
+// Only one batch per approval. Refresh and re-review before the next batch.
+// The engine never broadcasts; the authoritative transport must test
+// mempool acceptance and revalidate status before any broadcast.
+export function signReviewedRelease({recovery,snapshot,approvedReview,batchIndex=0}) {
+  return withKey(recovery?.words,KEY_PATH,key=>{
+    const c=validateRecovery(recovery,key);
+    const {review,parents}=constructReview({contract:c,snapshot,
+      destination:approvedReview?.destination,feeRate:approvedReview?.feeRate,
+      maxTotalFeeSats:approvedReview?.maxTotalFeeSats});
+    if(!same(review,approvedReview)) fail('Blockchain snapshot or approved review changed; review again');
+    if(!review.mature || !Number.isSafeInteger(batchIndex) || batchIndex<0 ||
+       batchIndex>=review.batches.length) fail('No approved mature batch');
+    return signedRelease(key,c,review.batches[batchIndex],parents,review.feeRate);
+  });
+}
+
+// Funding is deliberately separate from claiming. This draft accepts an
+// explicit configured fee address, not a production address embedded in code.
+// The production interface must pin and verify its approved fee address.
+function constructFundingReview({contract,snapshot,funding,feeAddress,contributionSats,
+                                  feeRate,maxTotalFeeSats}) {
+  const c=canonicalPublicContract(contract);
+  if(!Number.isSafeInteger(feeRate)||feeRate<1||feeRate>1000||
+     !Number.isSafeInteger(maxTotalFeeSats)||maxTotalFeeSats<=0) fail('Invalid funding fee limits');
+  const fundingScript=destinationScript(funding,c.network);
+  const feeScript=destinationScript(feeAddress,c.network);
+  if(funding===feeAddress) fail('Fee and funding addresses must differ');
+  const decoded=decodeSnapshot(snapshot,fundingScript,c.network);
+  const inputs=decoded.listed.filter(x=>x.confirmed).sort((a,b)=>a.txid.localeCompare(b.txid)||a.vout-b.vout);
+  const pending=decoded.listed.filter(x=>!x.confirmed).sort((a,b)=>a.txid.localeCompare(b.txid)||a.vout-b.vout);
+  if(!inputs.length||inputs.length>MAX_INPUTS) fail('Unsupported initial funding input count');
+  const inputSats=inputs.reduce((n,x)=>amount(n+x.value),0);
+  // Conservative P2WPKH size bound includes all three possible outputs.
+  const maxVsize=120+75*inputs.length, minerFeeSats=maxVsize*feeRate;
+  if(minerFeeSats>maxTotalFeeSats) fail('Funding fee exceeds approved maximum');
+  const terms=creationTerms(c.date,snapshot.tip.medianTimePast,minerFeeSats,contributionSats);
+  const changeSats=inputSats-terms.requiredSats;
+  if(changeSats<0 || (changeSats>0&&changeSats<1000)) fail('Insufficient funds or uneconomic funding change; revise amount');
+  const outputs=[{script:c.scriptPubKey,value:terms.contributionSats},
+    {script:feeScript,value:terms.setupFeeSats}];
+  if(changeSats>0) outputs.push({script:fundingScript,value:changeSats});
+  return {review:{network:c.network,contractAddress:c.address,funding,feeAddress,feeRate,maxTotalFeeSats,
+    inputs,pending,inputSats,contributionSats:terms.contributionSats,setupFeeSats:terms.setupFeeSats,
+    minerFeeSats,changeSats,maxVsize,outputs},parents:decoded.parents};
+}
+export function reviewInitialFunding({recovery,snapshot,feeAddress,contributionSats,feeRate,maxTotalFeeSats}) {
+  const contract=recoverContract(recovery);
+  return constructFundingReview({contract,snapshot,funding:fundingAddress(recovery),
+    feeAddress,contributionSats,feeRate,maxTotalFeeSats}).review;
+}
+export function signReviewedInitialFunding({recovery,snapshot,approvedReview,configuredFeeAddress}) {
+  const c=recoverContract(recovery);
+  return withKey(recovery.words,FUNDING_PATH,key=>{
+    const pay=btc.p2wpkh(key.publicKey,networkFor(c.network));
+    if(approvedReview?.feeAddress!==configuredFeeAddress) fail('Configured fee address mismatch');
+    const {review,parents}=constructFundingReview({contract:c,snapshot,funding:pay.address,
+      feeAddress:configuredFeeAddress,contributionSats:approvedReview?.contributionSats,
+      feeRate:approvedReview?.feeRate,maxTotalFeeSats:approvedReview?.maxTotalFeeSats});
+    if(!same(review,approvedReview)) fail('Funding snapshot or approved review changed; review again');
+    const tx=new btc.Transaction({version:2,lockTime:0});
+    for(const input of review.inputs) tx.addInput({txid:hex.decode(input.txid),index:input.vout,
+      sequence:INPUT_SEQUENCE,nonWitnessUtxo:hex.decode(parents.get(input.txid)),
+      witnessUtxo:{script:pay.script,amount:BigInt(input.value)},sighashType:1});
+    for(const out of review.outputs) tx.addOutput({script:hex.decode(out.script),amount:BigInt(out.value)});
+    for(let i=0;i<review.inputs.length;i++) if(!tx.signIdx(key.privateKey,i,[1])) fail('Funding signature failed');
+    tx.finalize();
+    const signed=btc.Transaction.fromRaw(tx.extract());
+    if(signed.version!==2 || signed.lockTime!==0 || !signed.hasWitnesses ||
+       signed.inputsLength!==review.inputs.length || signed.outputsLength!==review.outputs.length ||
+       signed.vsize>review.maxVsize) fail('Signed funding shape or size mismatch');
+    const scriptCode=btc.OutScript.encode({type:'pkh',hash:pay.hash});
+    for(let i=0;i<review.inputs.length;i++){
+      const input=signed.getInput(i),expected=review.inputs[i],witness=input.finalScriptWitness;
+      if(hex.encode(input.txid)!==expected.txid || input.index!==expected.vout || input.sequence!==INPUT_SEQUENCE ||
+         witness?.length!==2 || hex.encode(witness[1])!==hex.encode(key.publicKey) ||
+         input.finalScriptSig.length!==0 || !key.verify(signed.preimageWitnessV0(i,scriptCode,1,BigInt(expected.value)),parseCompact(witness[0])))
+        fail('Funding input signature or outpoint mismatch');
+    }
+    let outputSats=0;
+    for(let i=0;i<review.outputs.length;i++){
+      const expected=review.outputs[i],actual=signed.getOutput(i);
+      if(actual.amount!==BigInt(expected.value)||hex.encode(actual.script)!==expected.script) fail('Funding output mismatch');
+      outputSats+=expected.value;
+    }
+    const feeSats=review.inputSats-outputSats;
+    if(feeSats!==review.minerFeeSats||feeSats<signed.vsize*review.feeRate) fail('Funding fee mismatch');
+    return {hex:signed.hex,txid:signed.id,vsize:signed.vsize,inputSats:review.inputSats,
+      outputSats,feeSats,contractSats:review.contributionSats,setupFeeSats:review.setupFeeSats,changeSats:review.changeSats};
+  });
+}

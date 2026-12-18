@@ -1,0 +1,182 @@
+// Automated isolated Bitcoin Core regtest, never mainnet. No production RPC,
+// no existing wallet, no credentials or real Bitcoin. No seed in logs/files.
+import assert from 'node:assert/strict';
+import {execFileSync,spawnSync} from 'node:child_process';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createServer} from 'node:net';
+globalThis.window=globalThis;
+const engine=await import('../src/contract-engine.mjs');
+const btc=globalThis.btcSigner;
+const daemon=process.env.BITCOIND||'bitcoind';
+const cli=process.env.BITCOIN_CLI||'bitcoin-cli';
+for(const tool of [daemon,cli]) {
+  const check=spawnSync(tool,['--version'],{stdio:'ignore'});
+  if(check.error||check.status!==0) throw Error('Bitcoin Core binaries missing; install verified bitcoind and bitcoin-cli');
+}
+const port=await new Promise((resolve,reject)=>{
+  const s=createServer();s.once('error',reject);s.listen(0,'127.0.0.1',()=>{
+    const p=s.address().port;s.close(()=>resolve(p));
+  });
+});
+const datadir=mkdtempSync(join(tmpdir(),'fundraiser-regtest-'));
+const base=['-regtest','-datadir='+datadir,'-rpcport='+port];
+let started=false;
+function rpc(method,...args) {
+  let out;
+  try {out=execFileSync(cli,[...base,method,...args.map(x=>typeof x==='string'?x:JSON.stringify(x))],
+    {encoding:'utf8',timeout:60000,maxBuffer:20*1024*1024,stdio:['ignore','pipe','pipe']}).trim();}
+  catch(e){throw Error('Regtest RPC failed: '+method+' '+String(e.stderr||'').slice(0,300));}
+  if(!out) return null;
+  try{return JSON.parse(out);}catch(_){return out;}
+}
+function wallet(method,...args) {
+  const out=execFileSync(cli,[...base,'-rpcwallet=synthetic-funder',method,
+    ...args.map(x=>typeof x==='string'?x:JSON.stringify(x))],{encoding:'utf8',timeout:60000,stdio:['ignore','pipe','pipe']}).trim();
+  if(!out)return null;try{return JSON.parse(out);}catch(_){return out;}
+}
+function sats(n) {
+  const v=Math.round(Number(n)*1e8);assert.ok(Number.isSafeInteger(v)&&v>=0);return v;
+}
+function send(address,n){return wallet('sendtoaddress',address,(n/1e8).toFixed(8));}
+function stamp(){const tip=rpc('getblockchaininfo');assert.equal(tip.chain,'regtest');return {hash:tip.bestblockhash,medianTimePast:tip.mediantime};}
+function snapshot(address) {
+  const tip=stamp();
+  const scan=rpc('scantxoutset','start',['addr('+address+')']);
+  assert.equal(scan.success,true);assert.equal(scan.bestblock,tip.hash);
+  const rows=new Map();
+  function add(txid,vout,rawHex) {
+    const status=rpc('gettxout',txid,vout,true);
+    if(!status)return; // Already spent, including by a mempool transaction.
+    if(status.bestblock!==tip.hash) throw Error('Chain tip changed during discovery');
+    if(status.scriptPubKey.address!==address) return;
+    rows.set(txid+':'+vout,{txid,vout,value:sats(status.value),
+      confirmed:status.confirmations>0,unspent:true,rawHex});
+  }
+  for(const u of scan.unspents) add(u.txid,u.vout,rpc('getrawtransaction',u.txid,false));
+  // The UTXO scan omits mempool deposits. Inspect mempool parents separately.
+  for(const txid of rpc('getrawmempool')) {
+    const raw=rpc('getrawtransaction',txid,false);
+    const decoded=rpc('decoderawtransaction',raw);
+    for(const output of decoded.vout) if(output.scriptPubKey.address===address) add(txid,output.n,raw);
+  }
+  assert.deepEqual(stamp(),tip);
+  return {network:'regtest',fresh:true,complete:true,tip,utxos:[...rows.values()]};
+}
+let miner;
+function mine(n){rpc('generatetoaddress',n,miner);}
+// Core learns confirmed parent txids via txindex. In regtest indexing is
+// asynchronous, so wait until its indexed height reaches the current tip.
+async function syncIndex(){
+  for(let attempt=0;attempt<100;attempt++){
+    const info=rpc('getindexinfo').txindex;
+    if(info?.synced&&info.best_block_height===rpc('getblockcount'))return;
+    await new Promise(r=>setTimeout(r,100));
+  }
+  throw Error('Regtest txindex did not catch up');
+}
+function accepted(tx){const [r]=rpc('testmempoolaccept',[tx.hex]);assert.equal(r.allowed,true,JSON.stringify(r));assert.equal(r.txid,tx.txid);return r;}
+function broadcast(tx){accepted(tx);assert.equal(rpc('sendrawtransaction',tx.hex),tx.txid);}
+try {
+  execFileSync(daemon,[...base,'-daemonwait','-server=1','-txindex=1','-listen=0','-connect=0',
+    '-dnsseed=0','-discover=0','-rpcbind=127.0.0.1','-fallbackfee=0.00002',
+    '-persistmempool=0'],{timeout:60000,stdio:['ignore','pipe','pipe']});
+  started=true;
+  assert.equal(rpc('getblockchaininfo').chain,'regtest');
+  rpc('createwallet','synthetic-funder');
+  miner=wallet('getnewaddress','','bech32');
+  const recipient=wallet('getnewaddress','','bech32');
+  const feeAddress=wallet('getnewaddress','','bech32');
+  const date='2030-01-01';
+  const maturity=Date.parse(date+'T00:00:00Z')/1000;
+  rpc('setmocktime',maturity-86400);
+  mine(101);await syncIndex();
+  const {contract,recovery}=engine.createContract({date,network:'regtest',
+    medianTimePast:stamp().medianTimePast,nowMs:(maturity-86400)*1000});
+  assert.equal(rpc('validateaddress',contract.address).isvalid,true);
+  assert.equal(rpc('validateaddress',contract.address).scriptPubKey,contract.scriptPubKey);
+  const funding=engine.fundingAddress(recovery);
+  send(funding,30000);mine(1);await syncIndex();
+  const firstSnapshot=snapshot(funding);
+  const approved=engine.reviewInitialFunding({recovery,snapshot:firstSnapshot,
+    feeAddress,contributionSats:10000,feeRate:2,maxTotalFeeSats:5000});
+  const initial=engine.signReviewedInitialFunding({recovery,snapshot:snapshot(funding),
+    approvedReview:approved,configuredFeeAddress:feeAddress});
+  assert.equal(initial.setupFeeSats,1000);assert.equal(initial.contractSats,10000);
+  broadcast(initial);mine(1);await syncIndex();
+  assert.equal(snapshot(contract.address).utxos.reduce((n,r)=>n+r.value,0),10000);
+  assert.equal(snapshot(feeAddress).utxos.reduce((n,r)=>n+r.value,0),1000);
+  console.log('PASS initial locally signed funding, one fee, exact contract contribution');
+  // Six deposits, last one deliberately pending.
+  for(const value of [10726,10458,12543,17048,15377]) {send(contract.address,value);mine(1);}
+  await syncIndex();send(contract.address,9147);
+  let c=snapshot(contract.address);
+  const review=(s)=>engine.reviewRelease({contract,snapshot:s,destination:recipient,feeRate:2,maxTotalFeeSats:10000});
+  assert.equal(review(c).pendingSats,9147);
+  assert.equal(review(c).confirmedSats,76152);
+  assert.equal(review(c).mature,false);
+  assert.throws(()=>engine.signReviewedRelease({recovery,snapshot:c,approvedReview:review(c)}),/mature/);
+  mine(1);await syncIndex();
+  c=snapshot(contract.address);
+  assert.equal(review(c).confirmedSats,85299);
+  assert.equal(review(c).pendingSats,0);
+  // Deliberately supply a simulated mature chain time to the test engine;
+  // DO NOT broadcast this early transaction. Core must reject by consensus.
+  const fakeMature={...c,tip:{...c.tip,medianTimePast:maturity+1}};
+  const premature=engine.signReviewedRelease({recovery,snapshot:fakeMature,approvedReview:review(fakeMature)});
+  const [early]=rpc('testmempoolaccept',[premature.hex]);
+  assert.equal(early.allowed,false);
+  assert.match(early['reject-reason']||'unknown',/non-final|locktime/i);
+  console.log('PASS pending detection, local maturity gate and actual Core early-spend rejection');
+  rpc('setmocktime',maturity+7200);
+  mine(12);await syncIndex();
+  c=snapshot(contract.address);
+  assert.ok(c.tip.medianTimePast>maturity);
+  // Recover using only the serialized private package, no original txid or
+  // setup records. Full seven-input sweep signed independently.
+  const imported=JSON.parse(JSON.stringify(recovery));
+  const recovered=engine.recoverContract(imported);
+  assert.deepEqual(recovered,contract);
+  const finalReview=review(c);
+  const release=engine.signReviewedRelease({recovery:imported,snapshot:snapshot(contract.address),approvedReview:finalReview});
+  assert.equal(release.inputSats,85299);
+  assert.equal(release.inputSats,release.outputSats+release.feeSats);
+  const acceptance=accepted(release);
+  assert.equal(sats(acceptance.fees.base),release.feeSats);
+  broadcast(release);mine(1);await syncIndex();
+  assert.equal(snapshot(contract.address).utxos.length,0);
+  assert.equal(snapshot(recipient).utxos.reduce((n,r)=>n+r.value,0),release.outputSats);
+  console.log('PASS mature seven-input sweep, exact fees and independently reconstructed recovery');
+  // New payments at same address after initial funding and all prior
+  // contributions have been spent. No fee paid again.
+  send(contract.address,20000);mine(1);await syncIndex();
+  c=snapshot(contract.address);
+  const second=engine.signReviewedRelease({recovery:imported,snapshot:c,approvedReview:review(c)});
+  assert.equal(second.inputSats,20000);
+  broadcast(second);mine(1);await syncIndex();
+  assert.equal(snapshot(contract.address).utxos.length,0);
+  assert.equal(snapshot(feeAddress).utxos.reduce((n,r)=>n+r.value,0),1000);
+  // Invalidate the latest block and verify spent status stays conservative
+  // if the second release is pending in the mempool, then reconfirm.
+  const tip=stamp().hash;rpc('invalidateblock',tip);
+  assert.equal(snapshot(contract.address).utxos.length,0);
+  rpc('reconsiderblock',tip);await syncIndex();
+  assert.equal(snapshot(contract.address).utxos.length,0);
+  console.log('PASS post-maturity repeat release, no second service fee, reorg/retry status');
+  console.log('PASS isolated Bitcoin Core regtest lifecycle');
+} finally {
+  // Do not delete an active node's data directory. Only remove directory
+  // after confirmed shutdown (or a failed launch).
+  if(started) {
+    try {rpc('stop');}
+    catch(_) {console.error('Isolated regtest stop failed; temporary directory retained');process.exitCode=1;started=false; }
+    if(started) {
+      const {existsSync}=await import('node:fs');
+      const pid=join(datadir,'regtest','bitcoind.pid');
+      for(let i=0;i<100&&existsSync(pid);i++) await new Promise(r=>setTimeout(r,100));
+      if(!existsSync(pid)) rmSync(datadir,{recursive:true,force:true});
+      else {console.error('Regtest shutdown not confirmed; temporary directory retained');process.exitCode=1;}
+    }
+  } else {rmSync(datadir,{recursive:true,force:true});}
+}
