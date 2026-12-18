@@ -1,0 +1,41 @@
+// Development workflow boundaries shared by the UI and tests.
+import {recoverContract} from '../src/contract-engine.mjs';
+const b=()=>globalThis.btcSigner;
+const NET=()=>({...b().TEST_NETWORK,bech32:'bcrt'});
+export const TEST_NETWORK='regtest';
+export function testFeeAddress(){
+  // Public synthetic secp256k1 generator point. Regtest ONLY.
+  return b().p2wpkh(b().hex.decode('0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798'),NET()).address;
+}
+export function checkPrivatePackage(candidate){
+  if(candidate?.network!==TEST_NETWORK)throw Error('Only regtest recovery packages are accepted.');
+  return recoverContract(candidate);
+}
+export function verifySavedPackage(candidate,original){
+  const c=checkPrivatePackage(candidate);
+  if(candidate.words!==original.words||c.address!==original.address||c.date!==original.date)throw Error('Backup mismatch');
+  return c;
+}
+export function privateCard(recovery){
+  checkPrivatePackage(recovery);
+  return ['PRIVATE — REGTEST ONLY — NEVER SHARE PUBLICLY','12 recovery words: '+recovery.words,
+    'Contract address: '+recovery.address,'Release date: '+recovery.date+' at 00:00 UTC',
+    'Locktime: '+recovery.locktime,'Network: '+recovery.network,'Derivation path: '+recovery.derivationPath,
+    'Redeem script: '+recovery.redeemScript,'Public key: '+recovery.publicKey,'ScriptPubKey: '+recovery.scriptPubKey,
+    'Save the matching recovery JSON and independent recovery tool. Give them securely to the beneficiary. Funding key path: m/84\'/0\'/0\'/0/0. Use trusted Bitcoin Core snapshots, review all inputs and fees, and preflight before broadcast. Recover after maturity; later deposits can also be claimed. Keep this backup even if funding fails.'].join('\n\n');
+}
+export function verifyFundingReceipt({contract,signed,snapshot,contribution,feeAddress}){
+  const btc=b(),hex=btc.hex;
+  if(contract?.network!==TEST_NETWORK||snapshot?.network!==TEST_NETWORK||snapshot.complete!==true||snapshot.fresh!==true||
+    !/^[0-9a-f]{64}$/.test(snapshot.tip?.hash||'')||!Number.isSafeInteger(snapshot.tip?.medianTimePast)||snapshot.tip.medianTimePast<500000000||!Array.isArray(snapshot.utxos))throw Error('Invalid node snapshot');
+  if(feeAddress!==testFeeAddress()||signed?.contractSats!==contribution||signed.setupFeeSats!==1000)throw Error('Funding review mismatch');
+  const tx=btc.Transaction.fromRaw(hex.decode(signed.hex));
+  if(tx.id!==signed.txid||tx.hex!==signed.hex||tx.outputsLength<2||tx.outputsLength>3||
+     hex.encode(tx.getOutput(0).script)!==contract.scriptPubKey||tx.getOutput(0).amount!==BigInt(contribution)||
+     tx.getOutputAddress(1,NET())!==feeAddress||tx.getOutput(1).amount!==1000n)throw Error('Contract or fee output differs');
+  const matches=snapshot.utxos.filter(r=>r.txid===tx.id&&r.vout===0);
+  if(matches.length!==1)throw Error('Initial output not found');
+  const row=matches[0];
+  if(row.rawHex!==signed.hex||row.value!==contribution||row.confirmed!==true||row.unspent!==true||!Number.isSafeInteger(row.confirmations)||row.confirmations<1)throw Error('Funding not confirmed and unspent');
+  return {txid:tx.id,contributionSats:contribution,setupFeeSats:1000};
+}

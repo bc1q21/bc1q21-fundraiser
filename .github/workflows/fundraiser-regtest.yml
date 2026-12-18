@@ -49,6 +49,20 @@ jobs:
             --user-data-dir="$profile" --virtual-time-budget=15000 \
             --dump-dom "file://$RUNNER_TEMP/fundraiser-offline-ui.html" > "$RUNNER_TEMP/fundraiser-offline-ui-result.html"
           grep -F 'id="smoke-result">PASS: standalone offline recovery UI validated, reviewed, signed, and cleared synthetic session' "$RUNNER_TEMP/fundraiser-offline-ui-result.html"
+      - name: Fundraiser creation, export and release browser workflow
+        run: |
+          set -euo pipefail
+          node tools/serve-development.mjs > "$RUNNER_TEMP/fundraiser-dev.log" 2>&1 &
+          server=$!
+          profile="$(mktemp -d)"
+          trap 'kill "$server" 2>/dev/null || true; rm -rf "$profile"' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8765/web/index.html >/dev/null && break; sleep 1; done
+          browser="$(command -v google-chrome || command -v chromium)"
+          "$browser" --headless --no-sandbox --disable-dev-shm-usage --disable-background-networking \
+            --user-data-dir="$profile" --virtual-time-budget=40000 \
+            --dump-dom http://127.0.0.1:8765/tests/fundraiser-ui.html > "$RUNNER_TEMP/fundraiser-ui-result.html"
+          cat "$RUNNER_TEMP/fundraiser-ui-result.html" | grep -E '<pre id="result">|FAIL:'
+          grep -F 'id="result">PASS: Fundraiser desktop/mobile, private backup gate, local funding, verified public PNG/PDF/text, mature multi-input release, cleanup' "$RUNNER_TEMP/fundraiser-ui-result.html"
       - name: Install pinned Bitcoin Core for regtest only
         run: |
           set -euo pipefail

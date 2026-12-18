@@ -1,0 +1,80 @@
+// Runs actual application in a fresh synthetic browser session. All key
+// material is generated in-memory; never printed or transmitted.
+import {fundingAddress} from '../src/contract-engine.mjs';
+const result=document.getElementById('result'),frame=document.getElementById('app');
+let phase='load';
+const ok=(v,m)=>{if(!v)throw Error(m);};
+const wait=async (fn,m)=>{for(let i=0;i<160;i++){if(fn())return;await new Promise(r=>setTimeout(r,50));}throw Error(m);};
+const net={...globalThis.btcSigner.TEST_NETWORK,bech32:'bcrt'},b=globalThis.btcSigner;
+try{
+  await wait(()=>frame.contentDocument?.getElementById('generate')&&frame.contentDocument.getElementById('date').min,'app not initialized');
+  const w=frame.contentWindow,d=frame.contentDocument,$=id=>d.getElementById(id);
+  const set=(id,value)=>{$(id).value=value;$(id).dispatchEvent(new w.Event('input'));};
+  const check=id=>{$(id).checked=true;$(id).dispatchEvent(new w.Event('change'));};
+  const select=(id,data,type='application/json')=>{
+    const dt=new w.DataTransfer();dt.items.add(new w.File([type==='application/json'?JSON.stringify(data):data],id+(type==='application/json'?'.json':'.png'),{type}));
+    $(id).files=dt.files;$(id).dispatchEvent(new w.Event('change'));
+  };
+  const status=()=> $('status').textContent;
+  const click=id=>$(id).click();
+  const readLink=async id=>await (await fetch($(id).href)).json();
+  const txFor=(address,n,value)=>{const tx=new b.Transaction();tx.addInput({txid:new Uint8Array(32).fill(n),index:n});tx.addOutput({script:b.OutScript.encode(b.Address(net).decode(address)),amount:BigInt(value)});return {txid:tx.id,vout:0,value,rawHex:tx.hex,confirmed:true,confirmations:1,unspent:true};};
+  const snap=(rows,mtp)=>({network:'regtest',fresh:true,complete:true,tip:{hash:'11'.repeat(32),medianTimePast:mtp},utxos:rows});
+  phase='responsive initial view';
+  ok(d.documentElement.scrollWidth<=frame.clientWidth+2,'desktop overflow');frame.width=390;await new Promise(r=>setTimeout(r,100));ok(d.documentElement.scrollWidth<=frame.clientWidth+2,'mobile overflow');
+  phase='campaign creation';
+  set('title','Synthetic appeal');set('beneficiary','Synthetic beneficiary');set('story','Test story <script>literal text</script>.');set('date','2030-01-01');
+  set('target','120000');set('beneficiaryLink','https://example.com/beneficiary');set('reference1','https://example.org/first');set('reference2','https://example.net/second');
+  const picture=d.createElement('canvas');picture.width=80;picture.height=40;picture.getContext('2d').fillStyle='orange';picture.getContext('2d').fillRect(0,0,80,40);
+  const image=await new Promise(r=>picture.toBlob(r,'image/png'));select('photo',image,'image/png');
+  check('permission');click('generate');await wait(()=>!$('backupPanel').hidden,'creation failed: '+status());
+  const recovery=await readLink('backupDownload');ok(recovery.network==='regtest'&&recovery.words.split(' ').length===12,'private backup');
+  ok($('sharePanel').hidden,'public export available before funding');ok($('title').value===''&&!$('photo').files.length,'original story inputs not cleared');
+  phase='backup gate';
+  select('backupCheck',{...recovery,locktime:recovery.locktime-1});check('savedPrivate');click('verifyBackup');await wait(()=>status().startsWith('Backup did not match'),'bad backup not rejected');
+  ok($('fundPanel').hidden,'funding allowed without backup');select('backupCheck',recovery);click('verifyBackup');await wait(()=>!$('fundPanel').hidden,'valid backup failed');
+  ok(!$('backupDownload').hasAttribute('href'),'private Blob URL not revoked');
+  phase='initial funding';
+  const funding=fundingAddress(recovery), initial=snap([txFor(funding,5,30000)],recovery.locktime-86400);ok($('fundAddress').textContent===funding,'funding address mismatch');
+  select('fundSnapshot',initial);click('reviewFund');await wait(()=>status().startsWith('Review all amounts'),'funding review failed: '+status());
+  ok($('signFund').disabled,'initial signing enabled without approval');
+  select('fundFresh',initial);check('fundApprove');ok(!$('signFund').disabled,'initial signing not enabled');click('signFund');await wait(()=>!$('fundSigned').hidden,'initial signing failed: '+status());
+  const signed=await readLink('fundExport');ok(signed.setupFeeSats===1000&&signed.contractSats===10000,'incorrect funding terms');
+  const signedRow={txid:signed.txid,vout:0,value:10000,rawHex:signed.hex,confirmed:true,confirmations:1,unspent:true};
+  select('receipt',snap([{...signedRow,confirmed:false}],recovery.locktime-86400));click('verifyReceipt');await wait(()=>status().startsWith('Initial funding is not confirmed'),'unconfirmed funding not rejected');
+  ok($('sharePanel').hidden,'unconfirmed funding allowed export');
+  select('receipt',snap([signedRow],recovery.locktime-86400));click('verifyReceipt');await wait(()=>!$('sharePanel').hidden,'confirmed receipt failed: '+status());
+  phase='public exports';
+  const publicText=$('publicText').value;
+  ok(publicText.includes('bitcoin')||publicText.includes('Bitcoin'),'public text missing Bitcoin');
+  ok(publicText.includes(recovery.address)&&publicText.includes('https://example.invalid/regtest/address/'+recovery.address),'address and tracking mismatch');
+  ok(!publicText.includes(recovery.words)&&!publicText.includes(recovery.redeemScript),'private material leaked');
+  ok(publicText.includes('<script>literal text</script>'),'story not rendered literally');
+  ok($('poster').width===1240&&$('poster').height>900,'poster dimensions');
+  ok(d.documentElement.scrollWidth<=frame.clientWidth+2,'mobile poster overflow');
+  // Capture real generated Blob URLs, not a mocked exporter. Parent test
+  // reads the synthetic files without external requests; test profile dies.
+  const captures={};const orig=w.HTMLAnchorElement.prototype.click;w.HTMLAnchorElement.prototype.click=function(){captures[this.download]=this.href;};
+  click('savePNG');await wait(()=>captures['fundraiser-public-regtest.png'],'PNG export failed: '+status());
+  const png=new Uint8Array(await (await fetch(captures['fundraiser-public-regtest.png'])).arrayBuffer());ok(png[0]===137&&png[1]===80&&png.length>5000,'PNG invalid');
+  click('savePDF');await wait(()=>captures['fundraiser-public-regtest.pdf'],'PDF export failed: '+status());
+  const pdfBytes=new Uint8Array(await (await fetch(captures['fundraiser-public-regtest.pdf'])).arrayBuffer());
+  const pdf=new TextDecoder().decode(pdfBytes);ok(pdf.startsWith('%PDF-1.4')&&(pdf.match(/\/Subtype \/Link/g)||[]).length===5,'PDF link annotations invalid');
+  ok(!pdf.includes(recovery.words)&&!pdf.includes(recovery.redeemScript),'PDF private leak');
+  click('saveText');await wait(()=>captures['fundraiser-public-regtest.txt'],'text export failed');ok((await (await fetch(captures['fundraiser-public-regtest.txt'])).text())===publicText,'text export mismatch');w.HTMLAnchorElement.prototype.click=orig;
+  check('savedPublic');click('finish');await wait(()=>!$('details').hidden,'finish failed');
+  ok($('poster').width===0&&$('publicText').value===''&&!$('fundExport').hasAttribute('href'),'cleanup failure');ok(w.localStorage.length===0&&w.sessionStorage.length===0,'persistent storage');
+  phase='release';
+  click('releaseTab');select('releaseFile',recovery);click('loadRelease');await wait(()=>!$('releaseControls').hidden,'release recovery failed');
+  const destination=b.p2wpkh(b.hex.decode(recovery.publicKey),net).address;
+  set('destination',destination);
+  const deposits=[signedRow,txFor(recovery.address,6,25000),txFor(recovery.address,7,30000)];
+  const early=snap(deposits,recovery.locktime);
+  select('releaseSnapshot',early);click('reviewRelease');await wait(()=>status().startsWith('Not mature'),'premature review not rejected');
+  select('releaseFresh',early);check('releaseApprove');ok($('signRelease').disabled,'premature signing enabled');
+  const mature=snap(deposits,recovery.locktime+1);select('releaseSnapshot',mature);click('reviewRelease');await wait(()=>status().startsWith('Review exact destination'),'mature review failed: '+status());
+  select('releaseFresh',mature);check('releaseApprove');click('signRelease');await wait(()=>!$('releaseSigned').hidden,'release signing failed: '+status());
+  const claim=await readLink('releaseExport');ok(claim.inputSats===65000&&claim.outputSats+claim.feeSats===65000&&claim.destination===destination,'release accounting');
+  check('savedRelease');click('finishRelease');ok($('releaseControls').hidden&&!$('releaseExport').hasAttribute('href')&&$('releaseFile').value==='','release cleanup');
+  result.textContent='PASS: Fundraiser desktop/mobile, private backup gate, local funding, verified public PNG/PDF/text, mature multi-input release, cleanup';
+}catch(e){result.textContent='FAIL: '+phase+' — '+e.message;}

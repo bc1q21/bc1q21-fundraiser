@@ -21,3 +21,9 @@ dependency updates are included. Separate independent dependency review
 and integrity controls are required for browser production integration.
 
 Verify locally from the repository root: sha256sum --check vendor/SHA256SUMS.
+
+Phase 4: qrcode.min.js is the unmodified Retail QRCode.js blob
+993e88f396640f881b69f98db7a4d17401ef83ca from the same pinned commit.
+Upstream MIT notice: licenses/qrcodejs.txt (davidshimjs/qrcodejs).
+No remote QR service. The local renderer draws the matrix with an
+integer module size and a four-module quiet zone.
