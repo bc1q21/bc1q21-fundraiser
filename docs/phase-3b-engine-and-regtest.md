@@ -114,3 +114,36 @@ CI test binary and not a production node recommendation.
 
 Run evidence will be added after CI. A successful harness does not
 close the broader production acceptance checklist.
+
+## Verified CI results — 2026-12-18
+
+Tested commit: b0f0933c8e631a0c1d338fa5a162c79a1c6d57f2.
+The local runtime limitations described above were overcome using the
+separate GitHub-hosted test runner. Both the pull-request run
+[50360525196](https://github.com/bc1q21/bc1q21-fundraiser/actions/runs/50360525196)
+and push run
+[50360524813](https://github.com/bc1q21/bc1q21-fundraiser/actions/runs/50360524813)
+completed with GitHub conclusion **success** on this exact commit.
+
+Verified pull-request job 155361086404 log:
+- All four vendored dependency checksum checks: OK.
+- 20 tests, 20 passed, 0 failed (including independent OpenSSL verification).
+- Actual headless browser smoke: PASS local creation, recovery, and three
+  signed synthetic inputs. This is not yet a full network/persistence
+  privacy audit or mobile-browser test.
+- Pinned Core binary checksum: OK.
+- Bitcoin Core isolated regtest: PASS locally signed initial 10,000-sat
+  contract funding and single 1,000-sat fee; pending deposit and early
+  rejection in Core; mature seven-input sweep, exact fee, independent
+  reconstructed package; late/repeat claim, no second service fee, and
+  one-block reorg with mempool-spent state retained, then reconfirmed.
+
+All tested code and workflow files were verified against the committed
+Git tree. No mainnet transaction was sent. This records closure of the
+Phase 3b development increment; it does not authorize a merge or launch.
+Phase 3 still needs the authoritative production snapshot/transport
+adapter, standalone recovery UX and additional edge-case, privacy and
+security review. In particular large-campaign planning was tested with
+1,201 synthetic inputs; large-batch signed transaction acceptance in
+actual Core is still outstanding. No automatic production deployment
+exists. Owner approval remains required.
