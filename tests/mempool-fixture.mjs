@@ -27,6 +27,10 @@ export function createMempoolFixture(rpc){
       const route=/^\/api\/address\/([A-Za-z0-9]{14,90})(\/utxo)?$/.exec(u.pathname);
       assert.ok(route);const address=route[1],wantRows=Boolean(route[2]);
       const chain=blank(),mempool=blank(),chainTx=new Set(),mempoolTx=new Set(),funded=new Map();
+      // Include newly broadcast synthetic mempool transactions before the
+      // browser tests its unconfirmed receipt gate, even before the test
+      // orchestrator captures/mines that transaction.
+      for(const id of rpc('getrawmempool'))known.add(id);
       const txs=[...known].filter(id=>id!==omitted).map(id=>rpc('getrawtransaction',id,true));
       function bucket(t){return t.confirmations>0?[chain,chainTx]:[mempool,mempoolTx];}
       for(const t of txs){
