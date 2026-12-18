@@ -116,7 +116,13 @@ export function renderPoster(canvas,m,photo){
   text('Claim eligibility depends on Bitcoin consensus.','400 23px system-ui');gap(10);
   if(m.target){text('Target: '+m.target.toLocaleString('en-US')+' sats','600 30px system-ui');gap(16);}
   const qrTop=y+20,qrSize=326,left=P+48,right=W/2+48;
-  operations.push(ctx=>{drawQR(ctx,m.funding,left,qrTop,qrSize);drawQR(ctx,m.tracking,right,qrTop,qrSize);ctx.fillStyle='#264b5c';ctx.font='700 28px system-ui';ctx.textBaseline='top';ctx.fillText('Contribute Bitcoin',left,qrTop+qrSize+10);ctx.fillText('Track deposits',right,qrTop+qrSize+10);});
+  operations.push(ctx=>{
+    drawQR(ctx,m.funding,left,qrTop,qrSize);drawQR(ctx,m.tracking,right,qrTop,qrSize);
+    ctx.save();ctx.fillStyle='#264b5c';ctx.font='700 28px system-ui';ctx.textBaseline='top';ctx.textAlign='center';
+    ctx.fillText('Contribute Bitcoin',left+qrSize/2,qrTop+qrSize+10);
+    ctx.fillText('Track deposits',right+qrSize/2,qrTop+qrSize+10);
+    ctx.restore();
+  });
   links.push({url:m.funding,x:left,y:qrTop,w:qrSize,h:qrSize+46},{url:m.tracking,x:right,y:qrTop,w:qrSize,h:qrSize+46});
   y=qrTop+qrSize+60;
   text('Funding address: '+m.address,'500 25px system-ui','#264b5c',1.35,available,P,m.funding);gap(10);

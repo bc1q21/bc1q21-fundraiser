@@ -104,3 +104,24 @@ synthetic artifact separately. Test fixture is deliberately marked REGTEST.
 References: https://mempool.space/docs/api/rest ;
 https://bitcoincore.org/en/doc/29.0.0/rpc/blockchain/scantxoutset/ ;
 https://bitcoincore.org/en/doc/29.0.0/rpc/blockchain/gettxout/ .
+
+## Owner's physical export QA — 18 December 2026
+
+The owner opened the two PDF and two PNG copies supplied for the synthetic
+regtest poster and confirmed they opened and looked good. Physical iPhone
+scanning of the contribution QR handed off to Blink; no payment was attempted
+or verified. The tracking QR opened the deliberately non-resolving
+example.invalid regtest URL (expected; the physical scan/link recognition
+passed). The owner noted that the Track deposits caption was off-center.
+Center both captions in their own QR rectangles in the shared canvas
+renderer, with a scoped canvas alignment save/restore and a regression
+asserting centering against the exact link rectangles. Both export formats
+use this renderer. No destination, QR payload, contract, fee, security
+policy, or production changes. This validates physical poster viewing and
+QR recognition on the tested iPhone, not the full mobile creation/release
+workflow, Android devices, mainnet wallet payment, or a live tracking click.
+The real mainnet tracking URL is generated from the exact contract address;
+the publicly hosted tracking service still requires actual mainnet pilot
+validation. Mainnet staging/performance, separate independent review,
+temporary funding change recovery, public launch architecture and owner
+approval remain outstanding.

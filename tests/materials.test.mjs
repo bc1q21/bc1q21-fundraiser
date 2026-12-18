@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {campaignData,publicMaterial,shareText,safeLink,rasterPDF} from '../web/materials.mjs';
+import {campaignData,publicMaterial,shareText,safeLink,rasterPDF,renderPoster} from '../web/materials.mjs';
 globalThis.window=globalThis;
 const {createContract,reviewInitialFunding,signReviewedInitialFunding,fundingAddress}=await import('../src/contract-engine.mjs');
 const {checkPrivatePackage,verifySavedPackage,privateCard,verifyFundingReceipt,testFeeAddress,recoverPaper}=await import('../web/workflow.mjs');
@@ -53,4 +53,37 @@ test('paper backup restores exact original address; wrong date or address fails 
   assert.deepEqual(restored,recovery);
   assert.throws(()=>recoverPaper({words:recovery.words,date:'2031-01-01',address:recovery.address}));
   assert.throws(()=>recoverPaper({words:recovery.words,date:recovery.date,address:'2WrongAddress'}));
+});
+
+// Assert alignment against the actual QR/link rectangles with a recording
+// canvas; the real browser suite also independently decodes both exports.
+test('both QR captions are centered within their own code rectangles; subsequent text remains left-aligned',()=>{
+  const calls=[],stack=[];
+  const ctx={textAlign:'start',font:'',textBaseline:'alphabetic',
+    measureText:text=>({width:text.length*14}),fillRect(){},
+    fillText(text,x,y){calls.push({text,x,y,align:this.textAlign});},
+    save(){stack.push({textAlign:this.textAlign,font:this.font,textBaseline:this.textBaseline,fillStyle:this.fillStyle});},
+    restore(){Object.assign(this,stack.pop());}
+  };
+  const canvas={getContext:()=>ctx};
+  const oldDoc=globalThis.document,oldQR=globalThis.QRCode;
+  globalThis.document={createElement:()=>({replaceChildren(){}})};
+  globalThis.QRCode=class{
+    static CorrectLevel={M:0};
+    constructor(){this._oQRCode={getModuleCount:()=>21,isDark:()=>false};}
+    clear(){}
+  };
+  try{
+    const m=publicMaterial(c,contract),links=renderPoster(canvas,m,null);
+    for(const [i,label] of ['Contribute Bitcoin','Track deposits'].entries()){
+      const r=links[i],t=calls.find(x=>x.text===label);
+      assert.equal(t.align,'center');assert.equal(t.x,r.x+r.w/2);
+      assert.equal(t.y,r.y+326+10);
+    }
+    assert.equal(calls.find(x=>x.text.startsWith('Funding address:')).align,'start');
+    assert.equal(stack.length,0);
+  }finally{
+    if(oldDoc===undefined)delete globalThis.document;else globalThis.document=oldDoc;
+    if(oldQR===undefined)delete globalThis.QRCode;else globalThis.QRCode=oldQR;
+  }
 });
