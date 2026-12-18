@@ -97,3 +97,14 @@ independent security review. Production integration, index choice,
 staging and owner-approved mainnet pilot remain unapproved/outstanding.
 Owner alone approves any production deployment. Do not create a live
 deployment workflow or enable production from this branch.
+
+Paper recovery and funding UX follow-up: the regtest release interface and
+standalone local recovery tool now accept original 12 words plus UTC date and
+network (regtest fixed in connected app), require an exact match against the
+recorded public contract address, clear word fields immediately, and preserve
+JSON import. Actual connected browser regression uses this paper path. Temporary
+initial funding QR independently decoded. Change to the temporary funding
+address is explicitly disclosed and private card records its derivation path;
+production user-friendly excess funding/change recovery remains a launch gate.
+Independent Poppler PDF parsing/rasterization tested if available on CI;
+physical phone wallet/reader compatibility still requires owner/device checks.

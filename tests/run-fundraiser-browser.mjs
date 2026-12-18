@@ -1,6 +1,6 @@
 // Real-time Chrome DevTools test driver. Isolated profile; no browser state
 // or secret-bearing DOM dumps or logs. Never connects to a user's browser.
-import {spawn} from 'node:child_process';
+import {spawn,spawnSync} from 'node:child_process';
 import {mkdtemp,rm,readFile,mkdir} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -61,6 +61,14 @@ try{
     for(let i=0;i<40;i++){try{contents=await Promise.all(files.map(f=>readFile(join(downloadDir,f))));if(contents.every(b=>b.length>100))break;}catch{}await delay(250);}
     if(!contents||contents[0][0]!==137||contents[1].subarray(0,8).toString()!=='%PDF-1.4'||!contents[2].toString().includes('REGTEST DEMONSTRATION'))throw Error('Real public file downloads failed');
     console.log('PASS: actual desktop browser saved public PNG, PDF and text files');
+    const pdf=join(downloadDir,files[1]),info=spawnSync('pdfinfo',[pdf],{encoding:'utf8'});
+    const raster=spawnSync('pdftoppm',['-f','1','-l','1','-r','150','-png','-singlefile',pdf,join(downloadDir,'pdf-render')],{encoding:'utf8',timeout:20000});
+    if(info.error?.code==='ENOENT'||raster.error?.code==='ENOENT')console.log('SKIP: independent Poppler PDF tools unavailable on runner');
+    else{
+      if(info.status!==0||!/^Pages:\s+1\s*$/m.test(info.stdout)||raster.status!==0)throw Error('Independent PDF viewer rejected document');
+      const rendered=await readFile(join(downloadDir,'pdf-render.png'));if(rendered[0]!==137||rendered.length<5000)throw Error('Independent PDF render failed');
+      console.log('PASS: independent Poppler PDF parser and rendered page');
+    }
   }
   console.log(result);
 }finally{

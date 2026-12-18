@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {campaignData,publicMaterial,shareText,safeLink,rasterPDF} from '../web/materials.mjs';
 globalThis.window=globalThis;
 const {createContract,reviewInitialFunding,signReviewedInitialFunding,fundingAddress}=await import('../src/contract-engine.mjs');
-const {checkPrivatePackage,verifySavedPackage,privateCard,verifyFundingReceipt,testFeeAddress}=await import('../web/workflow.mjs');
+const {checkPrivatePackage,verifySavedPackage,privateCard,verifyFundingReceipt,testFeeAddress,recoverPaper}=await import('../web/workflow.mjs');
 const raw={title:'A synthetic campaign',story:'Test story',beneficiary:'Test beneficiary',date:'2030-01-01',target:'100000',beneficiaryLink:'https://example.com/beneficiary',reference1:'https://example.org/reference'};
 const c=campaignData(raw);
 const {contract,recovery}=createContract({date:c.date,network:'regtest',medianTimePast:1800000000,nowMs:1800000000000});
@@ -46,4 +46,11 @@ test('PDF binary container and hex-encoded clickable URI annotation',async()=>{
   assert.ok(s.startsWith('%PDF-1.4'));assert.ok(s.includes('/Subtype /Link'));assert.ok(s.includes(Buffer.from(url).toString('hex')));assert.ok(!s.includes(url));
   const start=Number(s.match(/startxref\n(\d+)/)[1]);const bytes=new Uint8Array(await pdf.arrayBuffer());assert.equal(new TextDecoder().decode(bytes.slice(start,start+4)),'xref');
   assert.throws(()=>rasterPDF(jpeg,100,100,[{url:'javascript:alert(1)',x:10,y:10,w:20,h:20}]));
+});
+
+test('paper backup restores exact original address; wrong date or address fails closed',()=>{
+  const restored=recoverPaper({words:' '+recovery.words.replaceAll(' ','  ')+' ',date:recovery.date,address:recovery.address});
+  assert.deepEqual(restored,recovery);
+  assert.throws(()=>recoverPaper({words:recovery.words,date:'2031-01-01',address:recovery.address}));
+  assert.throws(()=>recoverPaper({words:recovery.words,date:recovery.date,address:'2WrongAddress'}));
 });

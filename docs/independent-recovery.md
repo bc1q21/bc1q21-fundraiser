@@ -87,3 +87,11 @@ Mainnet use would explicitly require the `mainnet` network and a matching
 mainnet recovery file, recipient and node. No mainnet testing is authorized
 by Phase 3c. The ordinary retail app will instead handle this lifecycle
 in its browser interface, using the separately approved transport.
+
+## Paper backup alternative (Phase 5a)
+If the original JSON is unavailable, the standalone local HTML can reconstruct
+the contract from the original 12 words, exact UTC release date and network.
+Require an exact match to the independently recorded original contract address
+(from the private card or public poster) before reviewing deposits. Never enter
+words in a hosted web preview. This is not a recovery from words alone without
+the date/address. Preserve the original JSON and paper backup if possible.

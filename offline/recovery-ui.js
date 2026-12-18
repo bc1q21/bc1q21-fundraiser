@@ -1,5 +1,5 @@
 // Deliberately isolated browser UI, no transport or persistence.
-// The only private input is a user-selected local recovery JSON file.
+// Private input is local JSON or original words + known public date/address.
 (() => {
 'use strict';
 const el=id=>document.getElementById(id);
@@ -7,7 +7,8 @@ let recovery=null,contract=null,approved=null,signed=null,epoch=0,downloadUrl=nu
 const status=message=>{el('status').textContent=message;};
 function revoke(){if(downloadUrl){URL.revokeObjectURL(downloadUrl);downloadUrl=null;}el('download').hidden=true;el('download').removeAttribute('href');}
 function resetApproval(){epoch++;approved=null;signed=null;revoke();el('review').textContent='';el('approve').checked=false;el('sign').disabled=true;el('refreshed').value='';}
-function clear(){resetApproval();recovery=null;contract=null;el('private').value='';el('snapshot').value='';el('destination').value='';el('contract').textContent='';status('Local session cleared. Keep your original private backup.');}
+function clearPaper(){for(const id of ['paperWords','paperDate','paperNetwork','paperAddress'])el(id).value='';}
+function clear(){resetApproval();recovery=null;contract=null;clearPaper();el('private').value='';el('snapshot').value='';el('destination').value='';el('contract').textContent='';status('Local session cleared. Keep your original private backup.');}
 async function read(file,max){
   if(!file||file.size>max)throw Error('Missing or oversized file');
   const parsed=JSON.parse(await file.text());
@@ -23,13 +24,27 @@ el('load').addEventListener('click',async()=>{
     const candidate=await read(file,65536);
     const descriptor=recoveryEngine.recoverContract(candidate);
     if(at!==epoch)return;
-    recovery=candidate;contract=descriptor;el('private').value='';
+    recovery=candidate;contract=descriptor;el('private').value='';clearPaper();
     el('contract').textContent='Network: '+contract.network+'\nAddress: '+contract.address+'\nRelease date: '+contract.date+' UTC';
     status('Recovery package verified locally. Obtain a fresh public snapshot for this exact address.');
   }catch(_){if(at===epoch){recovery=null;contract=null;el('private').value='';status('Recovery package invalid or unavailable. No signing occurred.');}}
 });
 function clearLoaded(){resetApproval();recovery=null;contract=null;el('contract').textContent='';}
 el('private').addEventListener('change',clearLoaded);
+el('loadPaper').addEventListener('click',()=>{
+  clearLoaded();
+  try{
+    const words=el('paperWords').value.trim().split(/\s+/).join(' '),date=el('paperDate').value,network=el('paperNetwork').value,address=el('paperAddress').value.trim();
+    clearPaper();el('private').value='';
+    const descriptor=recoveryEngine.reconstructContract(words,date,network);
+    if(descriptor.address!==address)throw Error('Wrong address');
+    recovery={...descriptor,words};contract=descriptor;
+    el('contract').textContent='Network: '+contract.network+'\nAddress: '+contract.address+'\nRelease date: '+contract.date+' UTC';
+    status('Recovery package verified locally. Obtain a fresh public snapshot for this exact address.');
+  }catch(_){clearPaper();status('Recovery words, release date, network or address do not match. No signing occurred.');}
+});
+for(const id of ['paperWords','paperDate','paperNetwork','paperAddress'])el(id).addEventListener('input',clearLoaded);
+
 el('snapshot').addEventListener('change',resetApproval);
 for(const id of ['destination','rate','maxfee'])el(id).addEventListener('input',resetApproval);
 el('reviewButton').addEventListener('click',async()=>{
@@ -69,7 +84,7 @@ el('sign').addEventListener('click',async()=>{
     downloadUrl=URL.createObjectURL(new Blob([JSON.stringify(signed,null,2)],{type:'application/json'}));
     el('download').href=downloadUrl;el('download').download='fundraiser-signed-transaction.json';el('download').hidden=false;
     el('review').textContent=JSON.stringify({...packageOut,hex:'[included only in downloaded signed transaction file]'},null,2);
-    recovery=null;contract=null;approved=null;el('private').value='';el('snapshot').value='';el('refreshed').value='';el('approve').checked=false;
+    recovery=null;contract=null;approved=null;clearPaper();el('private').value='';el('snapshot').value='';el('refreshed').value='';el('approve').checked=false;
     status('Signed locally, NOT broadcast. Download the signed JSON; check it with your node before separately choosing to broadcast. Reload the private package and a fresh snapshot for any remaining batches.');
   }catch(_){if(at===epoch){resetApproval();status('Snapshot changed or signing verification failed. Review again. No transaction was broadcast.');}}
 });

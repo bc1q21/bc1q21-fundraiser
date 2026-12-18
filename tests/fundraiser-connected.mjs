@@ -43,7 +43,8 @@ try{
   w.HTMLAnchorElement.prototype.click=orig;check('savedPublic');click('finish');await ready('Fundraiser session cleared');
   phase='additional donations';
   await nodeAction('donate',recovery.address);
-  click('releaseTab');select('releaseFile',recovery);click('loadRelease');await ready('Regtest recovery verified.');
+  click('releaseTab');$('paperWords').closest('details').open=true;set('paperWords',recovery.words);set('paperDate',recovery.date);set('paperAddress',recovery.address);
+  click('loadPaper');await ready('Regtest recovery verified.');ok(!$('paperWords').value,'Private words field not cleared');
   ok(result.dataset.recipient,'Test recipient unavailable');set('destination',result.dataset.recipient);
   click('reviewRelease');await ready('Not mature');check('releaseApprove');ok($('signRelease').disabled,'Early signing enabled');
   await nodeAction('mature',recovery.address);

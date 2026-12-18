@@ -27,7 +27,7 @@ const bundle=[
   'const wordlist=(()=>{\n'+wordlist+'\nreturn wordlist;})();',
   'const {DERIVATION_PATH,dateToLocktime,redeemScriptFor,planRelease,creationTerms,INPUT_SEQUENCE}=(()=>{\n'+plan+
     '\nreturn {DERIVATION_PATH,dateToLocktime,redeemScriptFor,planRelease,creationTerms,INPUT_SEQUENCE};})();',
-  'const recoveryEngine=(()=>{\n'+engine+'\nreturn {createContract,recoverContract,reviewRelease,signReviewedRelease};})();'
+  'const recoveryEngine=(()=>{\n'+engine+'\nreturn {createContract,reconstructContract,recoverContract,reviewRelease,signReviewedRelease};})();'
 ].join('\n');
 const smoke=mode==='--smoke',uiSmoke=mode==='--ui-smoke';
 const exercise=`(()=>{
@@ -60,6 +60,10 @@ const uiExercise=`(async()=>{
     const tx=new b.Transaction();tx.addInput({txid:new Uint8Array(32).fill(8),index:0});tx.addOutput({script:b.hex.decode(contract.scriptPubKey),amount:20000n});
     const snapshot={network:'regtest',fresh:true,complete:true,tip:{hash:'11'.repeat(32),medianTimePast:contract.locktime+1},utxos:[{txid:tx.id,vout:0,value:20000,confirmed:true,unspent:true,rawHex:tx.hex}]};
     select('private',recovery);el('load').click();await wait(()=>el('status').textContent.startsWith('Recovery package verified'));
+    el('paperWords').value=recovery.words;el('paperDate').value=contract.date;el('paperNetwork').value='regtest';el('paperAddress').value='wrong';
+    el('loadPaper').click();if(!el('status').textContent.startsWith('Recovery words')||el('paperWords').value)throw Error('Wrong paper address not rejected');
+    el('paperWords').value=recovery.words;el('paperDate').value=contract.date;el('paperNetwork').value='regtest';el('paperAddress').value=contract.address;el('loadPaper').click();
+    if(!el('status').textContent.startsWith('Recovery package verified')||el('paperWords').value)throw Error('Paper recovery failed');
     el('destination').value=destination;el('destination').dispatchEvent(new Event('input'));
     select('snapshot',snapshot);el('reviewButton').click();await wait(()=>el('status').textContent.startsWith('Review destination'));
     if(!el('sign').disabled)throw Error('Approval not required');
@@ -84,6 +88,12 @@ const body=smoke?'<h1>TEST ONLY — standalone recovery</h1><pre id="status">PEN
 <p>Open this file offline. No account or bc1q21 service is required. Only use a verified copy. Your recovery file remains private. This tool does not broadcast transactions.</p>
 <label>Private recovery JSON <input id="private" type="file" accept=".json,application/json"></label>
 <button id="load" type="button">Verify private recovery package</button>
+<details><summary>Recover using the original 12 words instead</summary><p>Enter the exact UTC date, network and original public contract address from your paper backup or public poster. Never enter words in a web-hosted preview.</p>
+<label>12 recovery words (private) <input id="paperWords" type="password" maxlength="256" autocomplete="off" spellcheck="false"></label>
+<label>Original release date (UTC) <input id="paperDate" type="date" max="2038-01-18" autocomplete="off"></label>
+<label>Network <select id="paperNetwork"><option value="">Choose the original network</option><option value="mainnet">Bitcoin mainnet</option><option value="regtest">Regtest only</option></select></label>
+<label>Original public contract address <input id="paperAddress" type="text" maxlength="90" autocomplete="off" spellcheck="false"></label>
+<button id="loadPaper" type="button">Verify words and contract</button></details>
 <pre id="contract"></pre>
 <label>Public snapshot from your own Bitcoin node <input id="snapshot" type="file" accept=".json,application/json"></label>
 <label>Recipient address (native SegWit, same network) <input id="destination" type="text" spellcheck="false" autocomplete="off"></label>

@@ -35,7 +35,7 @@ try{
   ok($('fundPanel').hidden,'funding allowed without backup');select('backupCheck',recovery);click('verifyBackup');await wait(()=>!$('fundPanel').hidden,'valid backup failed');
   ok(!$('backupDownload').hasAttribute('href'),'private Blob URL not revoked');
   phase='initial funding';
-  const funding=fundingAddress(recovery), initial=snap([txFor(funding,5,30000)],recovery.locktime-86400);ok($('fundAddress').textContent===funding,'funding address mismatch');
+  const funding=fundingAddress(recovery), initial=snap([txFor(funding,5,30000)],recovery.locktime-86400);ok($('fundAddress').textContent===funding,'funding address mismatch');const fundingQR=$('initialQR'),pixels=fundingQR.getContext('2d').getImageData(0,0,fundingQR.width,fundingQR.height);const decodedFunding=globalThis.jsQR(pixels.data,pixels.width,pixels.height,{inversionAttempts:'dontInvert'});ok(decodedFunding?.data==='bitcoin:'+funding,'Initial funding QR mismatch');
   select('fundSnapshot',initial);click('reviewFund');await wait(()=>status().startsWith('Review all amounts'),()=> 'funding review failed: '+status());
   ok($('signFund').disabled,'initial signing enabled without approval');
   select('fundFresh',initial);check('fundApprove');ok(!$('signFund').disabled,'initial signing not enabled');click('signFund');await wait(()=>!$('fundSigned').hidden,()=> 'initial signing failed: '+status());

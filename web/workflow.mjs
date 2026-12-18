@@ -1,5 +1,5 @@
 // Development workflow boundaries shared by the UI and tests.
-import {recoverContract} from '../src/contract-engine.mjs';
+import {recoverContract,reconstructContract} from '../src/contract-engine.mjs';
 const b=()=>globalThis.btcSigner;
 const NET=()=>({...b().TEST_NETWORK,bech32:'bcrt'});
 export const TEST_NETWORK='regtest';
@@ -10,6 +10,15 @@ export function testFeeAddress(){
 export function checkPrivatePackage(candidate){
   if(candidate?.network!==TEST_NETWORK)throw Error('Only regtest recovery packages are accepted.');
   return recoverContract(candidate);
+}
+// The original words plus UTC date are sufficient to reconstruct the
+// contract; require comparison with the independently recorded address.
+export function recoverPaper({words,date,address}){
+  if(typeof words!=='string'||words.length>256||typeof address!=='string')throw Error('Invalid paper backup');
+  const phrase=words.trim().split(/\s+/).join(' ');
+  const c=reconstructContract(phrase,date,TEST_NETWORK);
+  if(c.address!==address.trim())throw Error('Recovery address mismatch');
+  return {...c,words:phrase};
 }
 export function verifySavedPackage(candidate,original){
   const c=checkPrivatePackage(candidate);

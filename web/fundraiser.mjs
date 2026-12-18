@@ -1,6 +1,6 @@
 import {createContract,fundingAddress,reviewInitialFunding,signReviewedInitialFunding,reviewRelease,signReviewedRelease} from '../src/contract-engine.mjs';
-import {campaignData,publicMaterial,shareText,sanitizePhoto,renderPoster,rasterPDF} from './materials.mjs';
-import {TEST_NETWORK,testFeeAddress,checkPrivatePackage,verifySavedPackage,privateCard,verifyFundingReceipt} from './workflow.mjs';
+import {campaignData,publicMaterial,shareText,sanitizePhoto,renderPoster,rasterPDF,drawQR} from './materials.mjs';
+import {TEST_NETWORK,testFeeAddress,checkPrivatePackage,verifySavedPackage,privateCard,verifyFundingReceipt,recoverPaper} from './workflow.mjs';
 
 const $=id=>document.getElementById(id),value=id=>$(id).value;
 const show=(id,on)=>{$(id).hidden=!on;};
@@ -22,9 +22,9 @@ if(connected){
 let epoch=0,busy=false,active='creation',stage=1,recovery=null,contract=null,campaign=null,photo=null;
 let fundingReview=null,fundingTx=null,claimReview=null,posterLinks=[],publicData=null;
 let exportsSaved=new Set();const urls=new Map();
-const inputs=['title','beneficiary','story','date','target','photo','beneficiaryLink','reference1','reference2','permission','backupCheck','savedPrivate','contribution','fundRate','fundMax','fundSnapshot','fundFresh','fundApprove','receipt','savedPublic','releaseFile','destination','releaseRate','releaseMax','releaseSnapshot','releaseFresh','releaseApprove','savedRelease'];
+const inputs=['title','beneficiary','story','date','target','photo','beneficiaryLink','reference1','reference2','permission','backupCheck','savedPrivate','contribution','fundRate','fundMax','fundSnapshot','fundFresh','fundApprove','receipt','savedPublic','releaseFile','paperWords','paperDate','paperAddress','destination','releaseRate','releaseMax','releaseSnapshot','releaseFresh','releaseApprove','savedRelease'];
 const fundFields=['contribution','fundRate','fundMax','fundSnapshot','reviewFund','fundFresh','fundApprove'];
-const releaseFields=['releaseFile','loadRelease','destination','releaseRate','releaseMax','releaseSnapshot','reviewRelease','releaseFresh','releaseApprove'];
+const releaseFields=['releaseFile','loadRelease','paperWords','paperDate','paperAddress','loadPaper','destination','releaseRate','releaseMax','releaseSnapshot','reviewRelease','releaseFresh','releaseApprove'];
 function revoke(id){const url=urls.get(id);if(url)URL.revokeObjectURL(url);urls.delete(id);if($(id))$(id).removeAttribute('href');}
 function urlFor(id,blob){revoke(id);const u=URL.createObjectURL(blob);urls.set(id,u);return u;}
 function makeLink(id,blob){$(id).href=urlFor(id,blob);}
@@ -43,7 +43,7 @@ function clear(to=active){
   for(const id of [...urls.keys()])revoke(id);
   recovery=null;contract=null;campaign=null;fundingReview=null;fundingTx=null;claimReview=null;releaseTx=null;fundChecked=false;releaseChecked=false;posterLinks=[];publicData=null;exportsSaved.clear();
   if(photo){photo.width=0;photo.height=0;photo=null;}
-  $('poster').width=0;$('poster').height=0;
+  $('poster').width=0;$('poster').height=0;$('initialQR').width=0;$('initialQR').height=0;
   for(const id of inputs){const e=$(id);if(e.type==='checkbox')e.checked=false;else e.value='';}
   for(const [id,v] of Object.entries({contribution:10000,fundRate:2,fundMax:10000,releaseRate:2,releaseMax:10000}))$(id).value=v;
   for(const id of ['contractAddress','contractDate','fundAddress','fundReview','fundTx','releaseContract','releaseReview','releaseTx'])$(id).textContent='';
@@ -52,7 +52,7 @@ function clear(to=active){
   active=to;show('creation',to==='creation');show('release',to==='release');$('createTab').classList.toggle('current',to==='creation');$('releaseTab').classList.toggle('current',to==='release');showStep(1);
   $('date').min=new Date(Date.now()+86400000).toISOString().slice(0,10);status('');
 }
-function hasSession(){return recovery||contract||campaign||photo||fundingTx||claimReview||inputs.some(id=>['title','beneficiary','story','photo','releaseFile'].includes(id)&&$(id).value);}
+function hasSession(){return recovery||contract||campaign||photo||fundingTx||claimReview||inputs.some(id=>['title','beneficiary','story','photo','releaseFile','paperWords'].includes(id)&&$(id).value);}
 function switchTo(to){if(busy)return;if(to===active)return;if(hasSession()&&!confirm('Clear this session? Confirm you have saved any recovery material and signed transactions.'))return;clear(to);}
 $('createTab').onclick=()=>switchTo('creation');$('releaseTab').onclick=()=>switchTo('release');
 $('cancel').onclick=()=>{if(confirm('Clear this session? Unsaved campaign and recovery data will be lost. Keep any private backup, especially if funds were sent.')){clear();status('Session cleared. Keep any original private recovery files.');}};
@@ -91,7 +91,7 @@ bind('generate',async guard=>{
 bind('verifyBackup',async guard=>{
   if(stage!==2||!recovery||!$('savedPrivate').checked)throw Error('Backup confirmation needed');
   const candidate=await readFile('backupCheck',65536);guard();verifySavedPackage(candidate,recovery);
-  $('backupCheck').value='';revoke('backupDownload');revoke('cardDownload');$('fundAddress').textContent=fundingAddress(recovery);
+  $('backupCheck').value='';revoke('backupDownload');revoke('cardDownload');$('fundAddress').textContent=fundingAddress(recovery);$('initialQR').width=246;$('initialQR').height=246;drawQR($('initialQR').getContext('2d'),'bitcoin:'+fundingAddress(recovery),0,0,246);
   showStep(3);status('Private backup verified. Use only test Bitcoin from your isolated regtest node.');
 },'Backup did not match, or confirmation is missing. Retain the original private recovery information.');
 for(const id of ['contribution','fundRate','fundMax','fundSnapshot'])$(id).addEventListener(id==='fundSnapshot'?'change':'input',invalidateFund);
@@ -129,11 +129,22 @@ bind('saveText',async guard=>{if(stage!==4)throw Error('Not funded');guard();lau
 $('copyText').onclick=async()=>{if(stage!==4||busy)return;const token=epoch;try{await navigator.clipboard.writeText(shareText(publicData));if(token===epoch){exportsSaved.add('text');status('Public text copied. No private information was copied.');}}catch{if(token===epoch){$('publicText').select();status('Copy the selected public text manually, or save the text file.');}}};
 $('finish').onclick=()=>{if(stage!==4||!$('savedPublic').checked||!exportsSaved.size){status('Save and check at least one public export, then confirm your backup is retained.');return;}clear('creation');status('Fundraiser session cleared. Your downloaded files remain under your control.');};
 
+function loadPrivate(candidate){
+  const c=checkPrivatePackage(candidate);invalidateClaim();recovery=candidate;contract=c;
+  $('releaseFile').value='';for(const id of ['paperWords','paperDate','paperAddress'])$(id).value='';
+  $('releaseContract').textContent=c.address+' · '+c.date+' UTC';show('releaseControls',true);show('cancel',true);
+  status(connected?'Regtest recovery verified. Review current deposits from the node.':'Regtest recovery verified. Import current public contract data.');
+}
+function discardPrivate(){invalidateClaim();recovery=null;contract=null;show('releaseControls',false);}
 bind('loadRelease',async guard=>{
-  checkLive();const candidate=await readFile('releaseFile',65536);guard();const c=checkPrivatePackage(candidate);
-  invalidateClaim();recovery=candidate;contract=c;$('releaseFile').value='';$('releaseContract').textContent=c.address+' · '+c.date+' UTC';show('releaseControls',true);show('cancel',true);status('Regtest recovery verified. Import current public contract data.');
+  checkLive();discardPrivate();const candidate=await readFile('releaseFile',65536);guard();loadPrivate(candidate);
 },'Invalid recovery package or wrong network. Only regtest is accepted here.');
-$('releaseFile').addEventListener('change',()=>{invalidateClaim();recovery=null;contract=null;show('releaseControls',false);});
+bind('loadPaper',async guard=>{
+  checkLive();discardPrivate();const words=value('paperWords');$('paperWords').value='';
+  const candidate=recoverPaper({words,date:value('paperDate'),address:value('paperAddress')});guard();loadPrivate(candidate);
+},'Recovery words, UTC date or original contract address do not match. No signing occurred.');
+$('releaseFile').addEventListener('change',discardPrivate);
+for(const id of ['paperWords','paperDate','paperAddress'])$(id).addEventListener('input',discardPrivate);
 for(const id of ['destination','releaseRate','releaseMax','releaseSnapshot'])$(id).addEventListener(id==='releaseSnapshot'?'change':'input',invalidateClaim);
 const releaseEnable=()=>{$('signRelease').disabled=!(claimReview?.mature&&claimReview.batches.length&&recovery&&$('releaseApprove').checked&&(connected||$('releaseFresh').files[0]));};
 $('releaseApprove').onchange=releaseEnable;$('releaseFresh').onchange=releaseEnable;
@@ -151,7 +162,7 @@ bind('signRelease',async guard=>{
   const tx=signReviewedRelease({recovery,snapshot:snap,approvedReview:claimReview,batchIndex:0});releaseTx=tx;
   makeLink('releaseExport',makeJson({network:TEST_NETWORK,...tx,destination:claimReview.destination}));
   $('releaseTx').textContent=json({...tx,destination:claimReview.destination,hex:'[in signed JSON file]'});
-  recovery=null;contract=null;claimReview=null;$('releaseFile').value='';$('releaseFresh').value='';$('releaseSnapshot').value='';$('releaseApprove').checked=false;$('signRelease').disabled=true;
+  recovery=null;contract=null;claimReview=null;$('releaseFile').value='';$('paperWords').value='';$('releaseFresh').value='';$('releaseSnapshot').value='';$('releaseApprove').checked=false;$('signRelease').disabled=true;
   for(const id of releaseFields)$(id).disabled=true;
   show('releaseSigned',true);show('releaseRelay',connected);status(connected?'Signed locally, not broadcast. Check the transaction and separately approve broadcast.':'Signed locally, not broadcast. Save and preflight using your node. Reload the private package for any remaining deposits.');
 },'Release signing failed. Recheck the latest snapshot and review again.');
