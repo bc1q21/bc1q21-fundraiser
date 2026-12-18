@@ -77,3 +77,11 @@ test('browser client sends only whitelisted public fields, rejects bad receipt',
   assert.ok(requests.every(x=>x[2]==='omit'&&x[3]==='no-store'));assert.ok(!JSON.stringify(requests).includes('SENTINEL'));
   invalid=true;await assert.rejects(()=>client.broadcast(publicTx));
 });
+test('provisional external snapshot cannot pass existing relay or browser gates; test injection forbidden normally',async()=>{
+  const {rpc}=fakeRpc(),snapshot={network:'regtest',fresh:true,complete:false,completenessSource:'external-index-unverified',utxos:[]};
+  const discovery={discover:async()=>snapshot};
+  assert.throws(()=>createRegtestRelay({rpc,testDiscovery:discovery}),/Test-only/);
+  await assert.rejects(()=>executePublic({rpc,discovery,op:'snapshot',data:{address:'bcrt1'+'a'.repeat(35)}}),/Incomplete/);
+  const client=createNodeClient({fetcher:async()=>new Response(JSON.stringify(snapshot))});
+  await assert.rejects(()=>client.snapshot('bcrt1'+'a'.repeat(35)),/Invalid snapshot/);
+});

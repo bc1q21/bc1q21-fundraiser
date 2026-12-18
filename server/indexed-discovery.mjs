@@ -31,8 +31,8 @@ function normalize(address,raw,stats,maxUtxos){
   if(total!==expectedAmount)fail('Index UTXO amounts do not reconcile');
   return {rows,chain,mempool};
 }
-export function createIndexedDiscovery({rpc,index,network,operatorApprovedIndex=false,maxUtxos=10000,maxMempool=100000,maxRawBytes=64000000,now=()=>Date.now()}){
-  if(typeof rpc!=='function'||!index||!['mainnet','regtest'].includes(network)||operatorApprovedIndex!==true||
+export function createIndexedDiscovery({rpc,index,network,operatorApprovedIndex=false,externalIndex=false,maxUtxos=10000,maxMempool=100000,maxRawBytes=64000000,now=()=>Date.now()}){
+  if(typeof rpc!=='function'||!index||!['mainnet','regtest'].includes(network)||operatorApprovedIndex!==true||typeof externalIndex!=='boolean'||
     !['tip','utxos','stats','raw'].every(k=>typeof index[k]==='function')||
     !integer(maxUtxos,1,100000)||!integer(maxMempool,1,250000)||!integer(maxRawBytes,1,128000000))fail('Approved bounded index configuration required');
   let running=false;
@@ -41,10 +41,18 @@ export function createIndexedDiscovery({rpc,index,network,operatorApprovedIndex=
     if(b?.chain!==(network==='mainnet'?'main':'regtest')||b.initialblockdownload!==false||!integer(b.blocks,0,0xffffffff)||b.headers!==b.blocks||
       !ID.test(b.bestblockhash||'')||!integer(b.mediantime,500000000,0xffffffff))fail('Core not synchronized');
     if(network==='mainnet'&&(now()/1000-b.mediantime>21600||b.mediantime>now()/1000+7200))fail('Stale Core tip');
-    const m=await rpc('getrawmempool',false,true);
-    if(!Array.isArray(m?.txids)||m.txids.length>maxMempool||!Number.isSafeInteger(m.mempool_sequence)||m.mempool_sequence<0)fail('Mempool anchor unavailable');
+    // A third-party mempool cannot share our node's global mempool sequence.
+    // Mainnet unrelated traffic must not trigger whole-mempool enumeration.
+    // The external path is only provisional: stable per-address results and
+    // verified returned rows are NOT an independent completeness proof.
+    let sequence;
+    if(!externalIndex){
+      const m=await rpc('getrawmempool',false,true);
+      if(!Array.isArray(m?.txids)||m.txids.length>maxMempool||!Number.isSafeInteger(m.mempool_sequence)||m.mempool_sequence<0)fail('Mempool anchor unavailable');
+      sequence=m.mempool_sequence;
+    }
     if(await index.tip()!==b.bestblockhash)fail('Index and Core tips differ');
-    return {hash:b.bestblockhash,height:b.blocks,medianTimePast:b.mediantime,sequence:m.mempool_sequence};
+    return {hash:b.bestblockhash,height:b.blocks,medianTimePast:b.mediantime,...(externalIndex?{}:{sequence})};
   }
   async function view(address){return normalize(address,await index.utxos(address),await index.stats(address),maxUtxos);}
   return {async discover(address){
@@ -79,8 +87,11 @@ export function createIndexedDiscovery({rpc,index,network,operatorApprovedIndex=
       }
       const after=await view(address),end=await anchor();
       if(!same(before,after)||!same(start,end))fail('Index or Core changed during discovery');
-      return {network,fresh:true,complete:true,completenessSource:'operator-approved-index',coreVerifiedReturnedOutputs:true,
-        tip:{hash:start.hash,medianTimePast:start.medianTimePast},chainHeight:start.height,mempoolSequence:start.sequence,utxos};
+      return {network,fresh:true,complete:!externalIndex,
+        completenessSource:externalIndex?'external-index-unverified':'operator-approved-index',
+        coreVerifiedReturnedOutputs:true,
+        tip:{hash:start.hash,medianTimePast:start.medianTimePast},chainHeight:start.height,
+        ...(externalIndex?{}:{mempoolSequence:start.sequence}),utxos};
     }finally{running=false;}
   }};
 }

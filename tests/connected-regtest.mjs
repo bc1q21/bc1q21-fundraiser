@@ -8,9 +8,12 @@ import {createServer} from 'node:net';
 import {createRegtestRpc} from '../server/regtest-rpc.mjs';
 import {createRegtestRelay} from '../server/relay.mjs';
 import {createCoreDiscovery} from '../src/core-discovery.mjs';
+import {createHybridDiscovery} from '../server/hybrid-discovery.mjs';
+import {createMempoolFixture} from './mempool-fixture.mjs';
 import {runFundraiserBrowser} from './run-fundraiser-browser.mjs';
 globalThis.window=globalThis;await import('../src/contract-engine.mjs');
 const {testFeeAddress}=await import('../web/workflow.mjs');
+const hybridMode=process.argv.includes('--hybrid-fixture');
 const daemon=process.env.BITCOIND||'bitcoind',cli=process.env.BITCOIN_CLI||'bitcoin-cli';
 for(const t of [daemon,cli])assert.equal(spawnSync(t,['--version'],{stdio:'ignore'}).status,0);
 const port=await new Promise((resolve,reject)=>{const s=createServer();s.once('error',reject);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p));});});
@@ -30,7 +33,10 @@ try{
   rpc('setmocktime',maturity-86400);rpc('generatetoaddress',101,miner);
   const relayRpc=await createRegtestRpc({port,cookieFile:join(datadir,'regtest','.cookie')});
   const discovery=createCoreDiscovery({rpc:relayRpc,network:'regtest'});
-  server=createRegtestRelay({rpc:relayRpc,allowTestFixtures:true});
+  const fixture=hybridMode?createMempoolFixture(rpc):null;
+  const hybrid=fixture?createHybridDiscovery({rpc:relayRpc,network:'regtest',operatorApprovedIndex:true,
+    fetcher:fixture.fetcher,verifyRegtestWithCore:true}):null;
+  server=createRegtestRelay({rpc:relayRpc,allowTestFixtures:true,...(hybrid?{testDiscovery:hybrid}:{})});
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
   const state=new Set();let contractAddress;
   const read=async (cdp,expression)=>(await cdp('Runtime.evaluate',{expression,returnByValue:true})).result?.value;
@@ -38,26 +44,43 @@ try{
     if(!status.startsWith('WAIT: '))return;const marker=status.slice(6);if(state.has(marker))return;state.add(marker);
     const address=await read(cdp,"document.getElementById('result').dataset.address");
     assert.ok(rpc('validateaddress',address).isvalid);
-    if(marker==='fund'){donor('sendtoaddress',address,'0.00030000');rpc('generatetoaddress',1,miner);}
+    if(marker==='fund'){const id=donor('sendtoaddress',address,'0.00030000');fixture?.add(id);rpc('generatetoaddress',1,miner);}
     else if(marker==='confirm-funding'){
-      contractAddress=address;rpc('generatetoaddress',1,miner);
+      contractAddress=address;fixture?.capture();rpc('generatetoaddress',1,miner);
       const snap=await discovery.discover(address);assert.equal(snap.utxos.length,1);assert.equal(snap.utxos[0].value,10000);
       const fee=await discovery.discover(testFeeAddress());assert.equal(fee.utxos.reduce((n,x)=>n+x.value,0),1000);
     }else if(marker==='donate'){
-      assert.equal(address,contractAddress);donor('sendtoaddress',address,'0.00025000');donor('sendtoaddress',address,'0.00030000');rpc('generatetoaddress',1,miner);
+      assert.equal(address,contractAddress);
+      const first=donor('sendtoaddress',address,'0.00025000');fixture?.add(first);
+      const last=donor('sendtoaddress',address,'0.00030000');fixture?.add(last);
+      if(hybrid){
+        const pending=await hybrid.discover(address);assert.equal(pending.utxos.filter(x=>!x.confirmed).length,2);
+      }
+      rpc('generatetoaddress',1,miner);
+      if(hybrid){
+        fixture.omit(last);
+        try{await assert.rejects(()=>hybrid.discover(address),/disagrees/);}finally{fixture.omit(null);}
+        fixture.unavailable(true);
+        try{await assert.rejects(()=>hybrid.discover(address),/unavailable/);}finally{fixture.unavailable(false);}
+        const verified=await hybrid.discover(address);assert.equal(verified.utxos.length,3);
+        assert.equal(verified.utxos.reduce((n,x)=>n+x.value,0),65000);
+        console.log('PASS external-style fixture omitted donation and outage blocked by independent regtest Core; pending/confirmed rows reconciled');
+      }
     }else if(marker==='mature'){
       rpc('setmocktime',maturity+7200);rpc('generatetoaddress',12,miner);
     }else if(marker==='confirm-release'){
       const amount=Number(await read(cdp,"document.getElementById('result').dataset.receipt"));
-      assert.ok(Number.isSafeInteger(amount)&&amount>0);rpc('generatetoaddress',1,miner);
+      assert.ok(Number.isSafeInteger(amount)&&amount>0);fixture?.capture();rpc('generatetoaddress',1,miner);
       assert.equal((await discovery.discover(contractAddress)).utxos.length,0);
       assert.equal((await discovery.discover(recipient)).utxos.reduce((n,x)=>n+x.value,0),amount);
       assert.equal((await discovery.discover(testFeeAddress())).utxos.reduce((n,x)=>n+x.value,0),1000);
       assert.equal(sat(command('recipient','getbalance')),amount);
+      if(hybrid){const remaining=await hybrid.discover(contractAddress);assert.equal(remaining.utxos.length,0);assert.equal(remaining.complete,true);}
     }else throw Error('Unexpected connected test phase');
     await read(cdp,"document.getElementById('result').dataset.recipient="+JSON.stringify(recipient)+";document.getElementById('result').dataset.ready="+JSON.stringify(marker));
   }});
   assert.deepEqual([...state],['fund','confirm-funding','donate','mature','confirm-release']);
+  if(hybrid){assert.ok(fixture.count()>0);console.log('PASS hybrid browser loopback, external HTTPS-shaped fixture, independently verified Core lifecycle; no external traffic');}
   console.log('PASS real isolated Core confirmed funding and one fee, 65,000-sat multi-input release, beneficiary receipt and zero remaining');
 }finally{
   if(server)await new Promise(r=>server.close(r));

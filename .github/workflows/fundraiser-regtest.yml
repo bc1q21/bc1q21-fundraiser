@@ -73,3 +73,5 @@ jobs:
         run: node tests/regtest-lifecycle.mjs
       - name: Connected browser and isolated Bitcoin Core funding and release
         run: node tests/connected-regtest.mjs
+      - name: Hybrid discovery browser and isolated Bitcoin Core (external API fixture only)
+        run: node tests/connected-regtest.mjs --hybrid-fixture
