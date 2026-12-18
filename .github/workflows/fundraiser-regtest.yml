@@ -1,0 +1,43 @@
+name: Fundraiser isolated regression tests
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [development/phase-3a-contract-plan]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Check pinned cryptographic libraries
+        run: sha256sum --check vendor/SHA256SUMS
+      - name: Synthetic unit and independent signature tests
+        run: |
+          node --version
+          node --test tests/*.test.mjs
+      - name: Browser-local signing smoke test
+        run: |
+          browser="$(command -v google-chrome || command -v chromium)"
+          profile="$(mktemp -d)"
+          trap 'rm -rf "$profile"' EXIT
+          "$browser" --headless --no-sandbox --disable-dev-shm-usage --disable-background-networking \
+            --allow-file-access-from-files --user-data-dir="$profile" --virtual-time-budget=10000 \
+            --dump-dom "file://$PWD/tests/browser-smoke.html" > "$RUNNER_TEMP/fundraiser-browser.html"
+          grep -F 'PASS: browser local recovery and signing' "$RUNNER_TEMP/fundraiser-browser.html"
+      - name: Install pinned Bitcoin Core for regtest only
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --show-error --silent --location --proto '=https' --tlsv1.2 \
+            https://bitcoincore.org/bin/bitcoin-core-29.0/bitcoin-29.0-x86_64-linux-gnu.tar.gz \
+            -o bitcoin-29.0-x86_64-linux-gnu.tar.gz
+          printf '%s  %s\n' 'a681e4f6ce524c338a105f214613605bac6c33d58c31dc5135bbc02bc458bb6c' 'bitcoin-29.0-x86_64-linux-gnu.tar.gz' | sha256sum --check -
+          tar -xzf bitcoin-29.0-x86_64-linux-gnu.tar.gz bitcoin-29.0/bin/bitcoind bitcoin-29.0/bin/bitcoin-cli
+          echo "$RUNNER_TEMP/bitcoin-29.0/bin" >> "$GITHUB_PATH"
+      - name: Isolated Bitcoin Core lifecycle
+        run: node tests/regtest-lifecycle.mjs
