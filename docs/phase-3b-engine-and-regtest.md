@@ -147,3 +147,17 @@ security review. In particular large-campaign planning was tested with
 1,201 synthetic inputs; large-batch signed transaction acceptance in
 actual Core is still outstanding. No automatic production deployment
 exists. Owner approval remains required.
+
+### Repeatability correction
+
+The subsequent documentation-only rerun 50360827444 failed a test
+asserting the service-fee address still held 1,000 sats. Its companion
+run 50360820988 succeeded. The failed run passed initial funding, early
+rejection, and the mature sweep. Investigation showed the same test
+wallet owned the donor funds, fee address and recipient; its later
+coin selection could spend its own received fee output. This was a
+test-harness ownership mistake, not evidence of a second service
+charge. Corrected the fixture to use a separate synthetic receiver
+wallet, preventing donor coin selection from spending fee/beneficiary
+outputs. Re-run the automated workflow on the corrected harness before
+treating the repeatability issue as resolved.

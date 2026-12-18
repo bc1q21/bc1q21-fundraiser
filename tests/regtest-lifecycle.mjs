@@ -31,11 +31,12 @@ function rpc(method,...args) {
   if(!out) return null;
   try{return JSON.parse(out);}catch(_){return out;}
 }
-function wallet(method,...args) {
-  const out=execFileSync(cli,[...base,'-rpcwallet=synthetic-funder',method,
+function walletOf(name,method,...args) {
+  const out=execFileSync(cli,[...base,'-rpcwallet='+name,method,
     ...args.map(x=>typeof x==='string'?x:JSON.stringify(x))],{encoding:'utf8',timeout:60000,stdio:['ignore','pipe','pipe']}).trim();
   if(!out)return null;try{return JSON.parse(out);}catch(_){return out;}
 }
+function wallet(method,...args){return walletOf('synthetic-funder',method,...args);}
 function sats(n) {
   const v=Math.round(Number(n)*1e8);assert.ok(Number.isSafeInteger(v)&&v>=0);return v;
 }
@@ -85,9 +86,12 @@ try {
   started=true;
   assert.equal(rpc('getblockchaininfo').chain,'regtest');
   rpc('createwallet','synthetic-funder');
+  rpc('createwallet','synthetic-recipients');
   miner=wallet('getnewaddress','','bech32');
-  const recipient=wallet('getnewaddress','','bech32');
-  const feeAddress=wallet('getnewaddress','','bech32');
+  // Separate wallet: donor coin selection must never consume beneficiary
+  // or service fee outputs. This makes the balance assertions repeatable.
+  const recipient=walletOf('synthetic-recipients','getnewaddress','','bech32');
+  const feeAddress=walletOf('synthetic-recipients','getnewaddress','','bech32');
   const date='2030-01-01';
   const maturity=Date.parse(date+'T00:00:00Z')/1000;
   rpc('setmocktime',maturity-86400);
