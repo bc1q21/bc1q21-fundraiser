@@ -60,7 +60,7 @@ test('paper backup restores exact original address; wrong date or address fails 
 test('both QR captions are centered within their own code rectangles; subsequent text remains left-aligned',()=>{
   const calls=[],stack=[];
   const ctx={textAlign:'start',font:'',textBaseline:'alphabetic',
-    measureText:text=>({width:text.length*14}),fillRect(){},
+    measureText:text=>({width:text.length*14}),fillRect(){},drawImage(image,x,y,w,h){calls.push({image,x,y,w,h});},
     fillText(text,x,y){calls.push({text,x,y,align:this.textAlign});},
     save(){stack.push({textAlign:this.textAlign,font:this.font,textBaseline:this.textBaseline,fillStyle:this.fillStyle});},
     restore(){Object.assign(this,stack.pop());}
@@ -74,13 +74,16 @@ test('both QR captions are centered within their own code rectangles; subsequent
     clear(){}
   };
   try{
-    const m=publicMaterial(c,contract),links=renderPoster(canvas,m,null);
+    const m=publicMaterial(c,contract),brand={naturalWidth:375,naturalHeight:211},links=renderPoster(canvas,m,null,brand);
+    assert.equal(links[0].url,"https://bc1q21.com");assert.deepEqual(calls.find(x=>x.image===brand),{image:brand,x:68,y:60,w:375,h:211});
+    assert.equal(calls.find(x=>x.text==="Fundraiser").align,"right");
+    assert.throws(()=>renderPoster(canvas,m,null,null),/branding image/);
     for(const [i,label] of ['Contribute Bitcoin','Track deposits'].entries()){
-      const r=links[i],t=calls.find(x=>x.text===label);
+      const r=links[i+1],t=calls.find(x=>x.text===label);
       assert.equal(t.align,'center');assert.equal(t.x,r.x+r.w/2);
       assert.equal(t.y,r.y+326+10);
     }
-    assert.equal(calls.find(x=>x.text.startsWith('Funding address:')).align,'start');
+    assert.equal(calls.find(x=>x.text?.startsWith('Funding address:')).align,'start');
     assert.equal(stack.length,0);
   }finally{
     if(oldDoc===undefined)delete globalThis.document;else globalThis.document=oldDoc;

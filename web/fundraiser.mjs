@@ -76,6 +76,9 @@ function checkLive(){if(!globalThis.isSecureContext)throw Error('Secure local co
 bind('generate',async guard=>{
   checkLive();if(!$('permission').checked)throw Error('Consent needed');
   const c=campaignData(Object.fromEntries(['title','beneficiary','story','date','target','beneficiaryLink','reference1','reference2'].map(id=>[id,value(id)])));
+  const brand=$('retailLogo');
+  await brand.decode();guard();
+  if(brand.naturalWidth!==375||brand.naturalHeight!==211)throw Error('Official brand image unavailable');
   const incoming=await sanitizePhoto($('photo').files[0]);try{guard();}catch(e){if(incoming){incoming.width=0;incoming.height=0;}throw e;}
   // Wall clock is provisional only; funding snapshot supplies chain MTP.
   const now=Date.now();let created;try{const mtp=connected?(await node.tip()).medianTimePast:Math.floor(now/1000);guard();created=createContract({date:c.date,network:TEST_NETWORK,medianTimePast:mtp,nowMs:now});}catch(e){if(incoming){incoming.width=0;incoming.height=0;}throw e;}
@@ -83,7 +86,7 @@ bind('generate',async guard=>{
   $('photo').value='';$('contractAddress').textContent=contract.address;$('contractDate').textContent=contract.date+' · 00:00 UTC';
   makeLink('backupDownload',makeJson(recovery));makeLink('cardDownload',makeText(privateCard(recovery)));
   // Validate generation of the exact public poster before any funding.
-  publicData=publicMaterial(campaign,contract);posterLinks=renderPoster($('poster'),publicData,photo);
+  publicData=publicMaterial(campaign,contract);posterLinks=renderPoster($('poster'),publicData,photo,brand);
   // Details are held only in the local session; clear original form fields.
   for(const id of ['title','beneficiary','story','date','target','beneficiaryLink','reference1','reference2'])$(id).value='';
   $('permission').checked=false;showStep(2);show('cancel',true);status('Contract created locally. Save and verify the private recovery files before funding.');

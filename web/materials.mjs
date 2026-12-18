@@ -92,7 +92,8 @@ function lines(ctx,text,width){
 }
 // Single canvas is the exact preview and PNG source; PDF embeds the same
 // raster with clickable link rectangles. Layout measures before rendering.
-export function renderPoster(canvas,m,photo){
+export function renderPoster(canvas,m,photo,brand){
+  if(brand?.naturalWidth!==375||brand?.naturalHeight!==211)fail('Official branding image unavailable');
   const W=1240,P=68,available=W-2*P;canvas.width=W;
   const operations=[],links=[];let y=60;
   const text=(value,font,color='#264b5c',spacing=1.3,maxWidth=available,x=P,link='')=>{
@@ -103,7 +104,18 @@ export function renderPoster(canvas,m,photo){
     if(link)links.push({url:link,x,y:top,w:maxWidth,h:y-top});
   };
   const gap=n=>{y+=n;};
-  text('Fundraiser  ·  powered by bc1q21','600 28px system-ui');gap(16);
+  // Use the unmodified reviewed Retail logo and its official website QR.
+  // One additional PDF annotation, fixed destination (not organizer input).
+  const logoTop=y,logoW=375,logoH=211;
+  operations.push(ctx=>{
+    ctx.drawImage(brand,P,logoTop,logoW,logoH);
+    ctx.save();ctx.font='800 50px system-ui,-apple-system,"Segoe UI",sans-serif';
+    ctx.fillStyle='#375b6e';ctx.textBaseline='middle';ctx.textAlign='right';
+    ctx.fillText('Fundraiser',W-P,logoTop+logoH/2);ctx.restore();
+    ctx.fillStyle='#e5e7eb';ctx.fillRect(P,logoTop+logoH+22,available,4);
+  });
+  links.push({url:'https://bc1q21.com',x:P,y:logoTop,w:logoW,h:logoH});
+  gap(logoH+52);
   if(m.test){text('REGTEST DEMONSTRATION — DO NOT DONATE REAL BITCOIN','700 26px system-ui','#a13e13');gap(20);}
   text(m.title,'700 58px system-ui','#264b5c',1.12);gap(14);
   text('Beneficiary: '+m.beneficiary,'600 32px system-ui');gap(22);
@@ -132,7 +144,7 @@ export function renderPoster(canvas,m,photo){
   gap(20);text(DISCLOSURE,'400 22px system-ui','#425963',1.35);gap(24);text('Bitcoin Layer 1 · Non-custodial','600 24px system-ui');gap(55);
   if(y>3800)fail('Poster is too long. Shorten your story or links.');
   canvas.height=Math.ceil(y);const ctx=canvas.getContext('2d');
-  ctx.fillStyle='#fff';ctx.fillRect(0,0,W,canvas.height);ctx.fillStyle='#ffa500';ctx.fillRect(0,0,W,13);
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,W,canvas.height);
   operations.forEach(draw=>draw(ctx));
   return links;
 }

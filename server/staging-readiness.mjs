@@ -19,10 +19,16 @@ export async function checkStagingReadiness({rpc,datadir,port,marker,now=()=>Dat
     !/^[0-9a-f]{64}$/.test(b.bestblockhash||'')||b.mediantime<nowSeconds-21600||b.mediantime>nowSeconds+7200||
     b.pruned!==true||!Number.isSafeInteger(b.size_on_disk)||b.size_on_disk<1||
     !Number.isSafeInteger(b.pruneheight)||b.pruneheight<1||b.pruneheight>b.blocks)fail();
+  // An AssumeUTXO snapshot may report IBD false before background
+  // validation finishes. Require one fully independently validated chain.
+  const states=await rpc('getchainstates');
+  const active=states?.chainstates?.[0];
+  if(states?.headers!==b.headers||!Array.isArray(states.chainstates)||states.chainstates.length!==1||
+    active?.validated!==true||active.blocks!==b.blocks||active.bestblockhash!==b.bestblockhash)fail();
   const wallets=await rpc('listwallets');if(!Array.isArray(wallets)||wallets.length)fail();
   // Status ONLY: never starts or aborts a scan. No concurrent scans.
   if(await rpc('scantxoutset','status')!==null)fail();
   return {chain:'main',blocks:b.blocks,headers:b.headers,pruned:true,pruneheight:b.pruneheight,
     sizeOnDiskBytes:b.size_on_disk,tipAgeSeconds:Math.round(nowSeconds-b.mediantime),
-    loadedWalletCount:0,scanIdle:true};
+    fullyValidated:true,loadedWalletCount:0,scanIdle:true};
 }

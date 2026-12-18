@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {readFileSync,realpathSync,statSync} from 'node:fs';
 import {isAbsolute,resolve,join} from 'node:path';
 import {checkStagingReadiness} from '../server/staging-readiness.mjs';
-const methods=new Set(['getrpcinfo','getblockchaininfo','listwallets','validateaddress','scantxoutset','getblockhash','getrawtransaction','decoderawtransaction','gettxout']);
+const methods=new Set(['getrpcinfo','getblockchaininfo','getchainstates','listwallets','validateaddress','scantxoutset','getblockhash','getrawtransaction','decoderawtransaction','gettxout']);
 export async function connectPrivateStaging(datadir,portString){
   const port=Number(portString);
   if(!datadir||!isAbsolute(datadir)||realpathSync(datadir)!==resolve(datadir)||

@@ -76,6 +76,8 @@ jobs:
             ${{ runner.temp }}/fundraiser-public-device-qa/fundraiser-public-regtest.png
             ${{ runner.temp }}/fundraiser-public-device-qa/fundraiser-public-regtest.pdf
             ${{ runner.temp }}/fundraiser-public-device-qa/fundraiser-public-regtest.txt
+            ${{ runner.temp }}/fundraiser-public-device-qa/fundraiser-header-desktop.png
+            ${{ runner.temp }}/fundraiser-public-device-qa/fundraiser-header-mobile.png
           if-no-files-found: error
           retention-days: 7
       - name: Install pinned Bitcoin Core for regtest only

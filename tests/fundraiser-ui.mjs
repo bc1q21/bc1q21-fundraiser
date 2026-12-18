@@ -21,7 +21,12 @@ try{
   const txFor=(address,n,value)=>{const tx=new b.Transaction();tx.addInput({txid:new Uint8Array(32).fill(n),index:n});tx.addOutput({script:b.OutScript.encode(b.Address(net).decode(address)),amount:BigInt(value)});return {txid:tx.id,vout:0,value,rawHex:tx.hex,confirmed:true,confirmations:1,unspent:true};};
   const snap=(rows,mtp)=>({network:'regtest',fresh:true,complete:true,tip:{hash:'11'.repeat(32),medianTimePast:mtp},utxos:rows});
   phase='responsive initial view';
-  ok(d.documentElement.scrollWidth<=frame.clientWidth+2,'desktop overflow');frame.width=390;await new Promise(r=>setTimeout(r,100));ok(d.documentElement.scrollWidth<=frame.clientWidth+2,'mobile overflow');
+  await $('retailLogo').decode();
+  const logo=$('retailLogo'),headerTitle=d.querySelector('header.brand h1,header .brand h1');
+  ok(logo.naturalWidth===375&&logo.naturalHeight===211&&headerTitle?.textContent==='Fundraiser','official header missing');
+  ok(w.getComputedStyle(headerTitle).color==='rgb(55, 91, 110)'&&w.getComputedStyle(headerTitle).fontWeight==='800','Retail header typography changed');
+  const fits=()=>{const a=logo.getBoundingClientRect(),b=headerTitle.getBoundingClientRect();return a.width>0&&b.width>0&&a.right<=b.left&&b.right<=frame.clientWidth;};
+  ok(fits(),'desktop header layout');ok(d.documentElement.scrollWidth<=frame.clientWidth+2,'desktop overflow');frame.width=390;await new Promise(r=>setTimeout(r,100));ok(d.documentElement.scrollWidth<=frame.clientWidth+2,'mobile overflow');ok(fits(),'mobile header layout');
   phase='campaign creation';
   set('title','Synthetic appeal');set('beneficiary','Synthetic beneficiary');set('story','Test story <script>literal text</script>.');set('date','2030-01-01');
   set('target','120000');set('beneficiaryLink','https://example.com/beneficiary');set('reference1','https://example.org/first');set('reference2','https://example.net/second');
@@ -60,7 +65,8 @@ try{
   const png=new Uint8Array(await (await fetch(captures['fundraiser-public-regtest.png'])).arrayBuffer());ok(png[0]===137&&png[1]===80&&png.length>5000,'PNG invalid');
   click('savePDF');await wait(()=>captures['fundraiser-public-regtest.pdf'],()=> 'PDF export failed: '+status());
   const pdfBytes=new Uint8Array(await (await fetch(captures['fundraiser-public-regtest.pdf'])).arrayBuffer());
-  const pdf=new TextDecoder().decode(pdfBytes);ok(pdf.startsWith('%PDF-1.4')&&(pdf.match(/\/Subtype \/Link/g)||[]).length===7,'PDF link annotations invalid');
+  const pdf=new TextDecoder().decode(pdfBytes);ok(pdf.startsWith('%PDF-1.4')&&(pdf.match(/\/Subtype \/Link/g)||[]).length===8,'PDF link annotations invalid');
+  ok(pdf.includes(Array.from(new TextEncoder().encode('https://bc1q21.com'),b=>b.toString(16).padStart(2,'0')).join('')),'fixed brand link missing');
   ok(!pdf.includes(recovery.words)&&!pdf.includes(recovery.redeemScript),'PDF private leak');
 // Independently decode the actual exported PNG and the raster embedded in
 // the generated PDF; jsQR is test-only, never loaded in application pages.
@@ -69,14 +75,19 @@ async function decodePair(blob){
   try{
     const canvas=document.createElement('canvas');canvas.width=bm.width;canvas.height=bm.height;
     const ctx=canvas.getContext('2d');ctx.drawImage(bm,0,0);
+    const logoCanvas=document.createElement('canvas');logoCanvas.width=400;logoCanvas.height=360;
+    const logoCtx=logoCanvas.getContext('2d');logoCtx.imageSmoothingEnabled=false;logoCtx.drawImage(canvas,68+295,60,80,72,0,0,400,360);
+    const pixels=logoCtx.getImageData(0,0,400,360);
+    ok(globalThis.jsQR(pixels.data,pixels.width,pixels.height,{inversionAttempts:'dontInvert'})?.data==='https://bc1q21.com','official website QR mismatch');
     const payloads=[];
     for(let half=0;half<2;half++){
       const x0=Math.floor(half*canvas.width/2),width=Math.floor(canvas.width/2),h=canvas.height;
       const pixels=ctx.getImageData(x0,0,width,h),a=pixels.data;
-      // Synthetic poster uses black only for QR modules. Crop their dark
+      // Exclude the official branding header (including its separate QR).
+      // Synthetic poster uses black only for funding/tracking QR modules. Crop their dark
       // bounding region plus surrounding quiet zone; no encoder metadata.
       let left=width,top=h,right=-1,bottom=-1;
-      for(let y=0;y<h;y++)for(let x=0;x<width;x++){const i=(y*width+x)*4;if(a[i]<35&&a[i+1]<35&&a[i+2]<35){left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);}}
+      for(let y=323;y<h;y++)for(let x=0;x<width;x++){const i=(y*width+x)*4;if(a[i]<35&&a[i+1]<35&&a[i+2]<35){left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);}}
       ok(right>=left&&bottom>=top,'QR pixels missing');
       const pad=24,l=Math.max(0,left-pad),t=Math.max(0,top-pad),r=Math.min(width,right+pad+1),b=Math.min(h,bottom+pad+1);
       const crop=ctx.getImageData(x0+l,t,r-l,b-t);

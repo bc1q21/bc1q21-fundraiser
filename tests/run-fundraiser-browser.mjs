@@ -67,6 +67,25 @@ try{
       const out=resolve(process.env.PUBLIC_TEST_EXPORT_DIR);
       await mkdir(out,{recursive:true});
       for(let i=0;i<files.length;i++)await writeFile(join(out,files[i]),contents[i],{flag:'wx',mode:0o600});
+      // Fresh blank application, never capture test/session private data.
+      // The fixture's original synthetic downloads are already in memory.
+      for(const [name,width,height,top,mobile] of [['desktop',1280,800,244,false],['mobile',390,844,224,true]]){
+        await command('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile});
+        await command('Page.navigate',{url:origin+'/web/index.html'});
+        let ready=false;
+        for(let i=0;i<100;i++){
+          await delay(100);
+          try{
+            const r=await command('Runtime.evaluate',{expression:"location.pathname==='/web/index.html' && document.getElementById('retailLogo')?.complete && document.getElementById('retailLogo')?.naturalWidth===375 && document.getElementById('date')?.min && !document.getElementById('details').hidden && document.getElementById('title').value===''",returnByValue:true});
+            if(r.result?.value){ready=true;break;}
+          }catch{}
+        }
+        if(!ready)throw Error('Blank brand screenshot page did not load');
+        const shot=await command('Page.captureScreenshot',{format:'png',clip:{x:0,y:0,width,height:top,scale:1}});
+        await writeFile(join(out,'fundraiser-header-'+name+'.png'),Buffer.from(shot.data,'base64'),{flag:'wx',mode:0o600});
+      }
+      await command('Emulation.clearDeviceMetricsOverride');
+      console.log('PASS: fresh desktop and smartphone header previews (blank public form only)');
     }
     const pdf=join(downloadDir,files[1]),info=spawnSync('pdfinfo',[pdf],{encoding:'utf8'});
     const raster=spawnSync('pdftoppm',['-f','1','-l','1','-r','150','-png','-singlefile',pdf,join(downloadDir,'pdf-render')],{encoding:'utf8',timeout:20000});

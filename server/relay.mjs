@@ -6,11 +6,11 @@ import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createCoreDiscovery,preflightSignedTransaction} from '../src/core-discovery.mjs';
 const root=dirname(dirname(fileURLToPath(import.meta.url)));
-const routes=new Set(['web/index.html','web/fundraiser.css','web/fundraiser.mjs','web/materials.mjs','web/workflow.mjs','web/node-client.mjs',
+const routes=new Set(['web/index.html','web/bc1q21-logo.png','web/fundraiser.css','web/fundraiser.mjs','web/materials.mjs','web/workflow.mjs','web/node-client.mjs',
   'src/contract-engine.mjs','src/contract-plan.mjs','vendor/qrcode.min.js','vendor/btc-signer.js','vendor/bip32.bundle.js',
   'vendor/bip39.bundle.js','vendor/scure.wordlist.english.js']);
 const fixtureRoutes=new Set(['tests/fundraiser-connected.html','tests/fundraiser-connected.mjs']);
-const mime={html:'text/html; charset=utf-8',css:'text/css; charset=utf-8',js:'text/javascript; charset=utf-8',mjs:'text/javascript; charset=utf-8'};
+const mime={html:'text/html; charset=utf-8',css:'text/css; charset=utf-8',js:'text/javascript; charset=utf-8',mjs:'text/javascript; charset=utf-8',png:'image/png'};
 const MAX_REQUEST=210000,MAX_RESPONSE=128000000,MAX_FEE_SATS=1000000;
 const CSP="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'self'";
 const fail=()=>{throw Error('Invalid request');};

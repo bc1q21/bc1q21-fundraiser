@@ -21,3 +21,13 @@ test('reviewed application sources avoid persistence and DOM HTML injection sink
   const relay=read('server/relay.mjs'),dev=read('tools/serve-development.mjs');
   for(const source of [relay,dev])assert.doesNotMatch(source,/operator-confirmed-discovery|operator-hybrid-snapshot|probe-mempool-public/);
 });
+
+test('official unmodified Retail logo is pinned and the only new static asset route',()=>{
+  const file=new URL('../web/bc1q21-logo.png',import.meta.url);
+  assert.equal(createHash('sha256').update(readFileSync(file)).digest('hex'),'d8c415a2c21da09fb2b68e747136a78c942693913886d2226afa444d49864e24');
+  const html=read('web/index.html');assert.match(html,/<img id="retailLogo" src="\.\/bc1q21-logo\.png"/);
+  assert.match(html,/<h1>Fundraiser<\/h1>/);assert.match(html,/href="https:\/\/bc1q21\.com" target="_blank" rel="noopener noreferrer"/);
+  for(const p of ['server/relay.mjs','tools/serve-development.mjs']){
+    const source=read(p);assert.match(source,/'web\/bc1q21-logo\.png'/);assert.match(source,/png:'image\/png'/);
+  }
+});
