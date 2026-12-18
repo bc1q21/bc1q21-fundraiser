@@ -58,7 +58,7 @@ const uiExercise=`(async()=>{
     const {contract,recovery}=e.createContract({date:'2030-01-01',network:'regtest',medianTimePast:1800000000,nowMs:1800000000000});
     const destination=b.p2wpkh(b.hex.decode(contract.publicKey),{...b.TEST_NETWORK,bech32:'bcrt'}).address;
     const tx=new b.Transaction();tx.addInput({txid:new Uint8Array(32).fill(8),index:0});tx.addOutput({script:b.hex.decode(contract.scriptPubKey),amount:20000n});
-    const snapshot={network:'regtest',fresh:true,complete:true,tip:{hash:'11'.repeat(32),medianTimePast:contract.locktime+1},utxos:[{txid:tx.id,vout:0,value:20000,confirmed:true,unspent:true,rawHex:tx.hex}]};
+    const snapshot={network:'regtest',address:contract.address,chainHeight:100,fresh:true,complete:false,confirmedComplete:true,coverage:'confirmed-only',completenessSource:'operator-core-confirmed-scan',pendingCoverage:'not-checked',tip:{hash:'11'.repeat(32),medianTimePast:contract.locktime+1},utxos:[{txid:tx.id,vout:0,value:20000,confirmed:true,confirmations:1,coinbase:false,unspent:true,rawHex:tx.hex}]};
     select('private',recovery);el('load').click();await wait(()=>el('status').textContent.startsWith('Recovery package verified'));
     el('paperWords').value=recovery.words;el('paperDate').value=contract.date;el('paperNetwork').value='regtest';el('paperAddress').value='wrong';
     el('loadPaper').click();if(!el('status').textContent.startsWith('Recovery words')||el('paperWords').value)throw Error('Wrong paper address not rejected');
@@ -66,7 +66,7 @@ const uiExercise=`(async()=>{
     if(!el('status').textContent.startsWith('Recovery package verified')||el('paperWords').value)throw Error('Paper recovery failed');
     el('destination').value=destination;el('destination').dispatchEvent(new Event('input'));
     select('snapshot',snapshot);el('reviewButton').click();await wait(()=>el('status').textContent.startsWith('Review destination'));
-    if(!el('sign').disabled)throw Error('Approval not required');
+    if(!el('sign').disabled||!el('review').textContent.includes('Unconfirmed balance unknown'))throw Error('Approval/scope disclosure not enforced');
     select('refreshed',snapshot);el('approve').checked=true;el('approve').dispatchEvent(new Event('change'));
     if(el('sign').disabled)throw Error('Approval did not enable signing');
     el('sign').click();await wait(()=>el('status').textContent.startsWith('Signed locally'));
@@ -102,12 +102,12 @@ const body=smoke?'<h1>TEST ONLY — standalone recovery</h1><pre id="status">PEN
 <button id="reviewButton" type="button">Review eligible deposits</button>
 <pre id="review"></pre>
 <label>Refreshed public snapshot <input id="refreshed" type="file" accept=".json,application/json"></label>
-<label><input id="approve" type="checkbox"> I verified the first batch, destination and mining fee. I refreshed the snapshot and understand that node preflight is required before broadcast.</label>
+<label><input id="approve" type="checkbox"> I verified the first batch, destination and mining fee. If only confirmed outputs were checked, I understand unconfirmed contributions may remain. I refreshed the snapshot; node preflight is required before broadcast.</label>
 <button id="sign" type="button" disabled>Sign first reviewed batch locally</button>
 <p><a id="download" hidden>Save signed transaction JSON</a></p>
 <button id="clear" type="button">Clear session</button>
 <p role="status" id="status">Load your private recovery file.</p>
-<p>Do not share the private file. Imported snapshots are not proof of current blockchain state unless obtained from a trusted node. The signed transaction is public data, can be broadcast by anyone, and contains no recovery words. Keep your original backup for future claims.</p>`;
+<p>Do not share the private file. Imported snapshots are not proof of current blockchain state unless obtained from a trusted node. A confirmed-only operator snapshot excludes all unconfirmed contributions. Return after they confirm. The signed transaction is public data, can be broadcast by anyone, and contains no recovery words. Keep your original backup for future claims.</p>`;
 const licenses=['scure-bip32','scure-bip39','scure-btc-signer','noble-hashes','noble-curves','scure-base','micro-packed'].map(x=>x+'\n'+read('vendor/licenses/'+x+'.txt')).join('\n');
 const html='<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="'+csp+'"><title>bc1q21 independent recovery</title><style>'+style+'</style></head><body>'+body+'<script>'+script+'</script><!--\n'+licenses+'\n--></body></html>\n';
 writeFileSync(output,html,{flag:'wx',mode:0o600});

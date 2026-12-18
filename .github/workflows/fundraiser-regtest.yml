@@ -51,7 +51,16 @@ jobs:
             --user-data-dir="$profile" --virtual-time-budget=15000 \
             --dump-dom "file://$RUNNER_TEMP/fundraiser-offline-ui.html" > "$RUNNER_TEMP/fundraiser-offline-ui-result.html"
           grep -F 'id="smoke-result">PASS: standalone offline recovery UI validated, reviewed, signed, and cleared synthetic session' "$RUNNER_TEMP/fundraiser-offline-ui-result.html"
+      - name: Prepare independent PDF test tools on disposable runner
+        continue-on-error: true
+        run: |
+          if ! command -v pdfinfo >/dev/null || ! command -v pdftoppm >/dev/null; then
+            timeout 70 sudo apt-get update -qq
+            timeout 70 sudo apt-get install -y --no-install-recommends poppler-utils
+          fi
       - name: Fundraiser creation, export and release browser workflow
+        env:
+          PUBLIC_TEST_EXPORT_DIR: ${{ runner.temp }}/fundraiser-public-device-qa
         run: |
           set -euo pipefail
           node tools/serve-development.mjs > "$RUNNER_TEMP/fundraiser-dev.log" 2>&1 &
@@ -59,6 +68,16 @@ jobs:
           trap 'kill "$server" 2>/dev/null || true' EXIT
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8765/web/index.html >/dev/null && break; sleep 1; done
           node tests/run-fundraiser-browser.mjs
+      - name: Publish only synthetic public device QA files
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: fundraiser-regtest-public-device-qa
+          path: |
+            ${{ runner.temp }}/fundraiser-public-device-qa/fundraiser-public-regtest.png
+            ${{ runner.temp }}/fundraiser-public-device-qa/fundraiser-public-regtest.pdf
+            ${{ runner.temp }}/fundraiser-public-device-qa/fundraiser-public-regtest.txt
+          if-no-files-found: error
+          retention-days: 7
       - name: Install pinned Bitcoin Core for regtest only
         run: |
           set -euo pipefail
@@ -75,3 +94,7 @@ jobs:
         run: node tests/connected-regtest.mjs
       - name: Hybrid discovery browser and isolated Bitcoin Core (external API fixture only)
         run: node tests/connected-regtest.mjs --hybrid-fixture
+      - name: Live Mempool HTTPS compatibility probe (public fixtures ONLY)
+        if: github.event_name == 'push'
+        continue-on-error: true
+        run: node tools/probe-mempool-public.mjs --public-test-data-only

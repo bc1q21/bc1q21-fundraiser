@@ -8,6 +8,7 @@ import {createServer} from 'node:net';
 import {createRegtestRpc} from '../server/regtest-rpc.mjs';
 import {createRegtestRelay} from '../server/relay.mjs';
 import {createCoreDiscovery} from '../src/core-discovery.mjs';
+import {createOperatorConfirmedDiscovery} from '../server/operator-confirmed-discovery.mjs';
 import {createHybridDiscovery} from '../server/hybrid-discovery.mjs';
 import {createMempoolFixture} from './mempool-fixture.mjs';
 import {runFundraiserBrowser} from './run-fundraiser-browser.mjs';
@@ -36,6 +37,8 @@ try{
   const fixture=hybridMode?createMempoolFixture(rpc):null;
   const hybrid=fixture?createHybridDiscovery({rpc:relayRpc,network:'regtest',operatorApprovedIndex:true,
     fetcher:fixture.fetcher,verifyRegtestWithCore:true}):null;
+  const operator=fixture?createOperatorConfirmedDiscovery({rpc:relayRpc,network:'regtest',operatorApprovedIndex:true,
+    operatorApprovedScan:true,fetcher:fixture.fetcher}):null;
   server=createRegtestRelay({rpc:relayRpc,allowTestFixtures:true,...(hybrid?{testDiscovery:hybrid}:{})});
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
   const state=new Set();let contractAddress;
@@ -55,15 +58,20 @@ try{
       const last=donor('sendtoaddress',address,'0.00030000');fixture?.add(last);
       if(hybrid){
         const pending=await hybrid.discover(address);assert.equal(pending.utxos.filter(x=>!x.confirmed).length,2);
+        const only=await operator.discover(address);assert.equal(only.confirmedComplete,true);assert.equal(only.complete,false);
+        assert.equal(only.pendingCoverage,'not-checked');assert.equal(only.utxos.reduce((n,x)=>n+x.value,0),10000);
       }
       rpc('generatetoaddress',1,miner);
       if(hybrid){
         fixture.omit(last);
-        try{await assert.rejects(()=>hybrid.discover(address),/disagrees/);}finally{fixture.omit(null);}
+        try{await assert.rejects(()=>hybrid.discover(address),/disagrees/);await assert.rejects(()=>operator.discover(address),/omission/);}finally{fixture.omit(null);}
         fixture.unavailable(true);
         try{await assert.rejects(()=>hybrid.discover(address),/unavailable/);}finally{fixture.unavailable(false);}
         const verified=await hybrid.discover(address);assert.equal(verified.utxos.length,3);
         assert.equal(verified.utxos.reduce((n,x)=>n+x.value,0),65000);
+        const only=await operator.discover(address);assert.equal(only.utxos.length,3);
+        assert.equal(only.utxos.reduce((n,x)=>n+x.value,0),65000);
+        console.log('PASS private operator confirmed-only policy: pending excluded, coherent confirmed omission rejected; confirmed 65,000 sats independently reconciled');
         console.log('PASS external-style fixture omitted donation and outage blocked by independent regtest Core; pending/confirmed rows reconciled');
       }
     }else if(marker==='mature'){

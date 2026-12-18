@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createMempoolIndex} from '../server/mempool-index.mjs';
+import {createOperatorConfirmedDiscovery} from '../server/operator-confirmed-discovery.mjs';
 import {createHybridDiscovery} from '../server/hybrid-discovery.mjs';
 const id='11'.repeat(32),tip='aa'.repeat(32),block='bb'.repeat(32),script='a914'+'cc'.repeat(20)+'87';
 const address='2SyntheticIndexAddress';
@@ -125,4 +126,24 @@ test('1,201 external candidates are checked individually with one raw fallback p
   assert.equal(f.calls.filter(x=>x[0]==='gettxout').length,count);
   assert.ok(!f.calls.some(x=>['getrawmempool','scantxoutset'].includes(x[0])));
   await assert.rejects(()=>hybrid(f,{maxUtxos:1200}).discover(address),/Incomplete/);
+});
+
+const operator=(f,opts={})=>createOperatorConfirmedDiscovery({rpc:f.rpc,network:f.network,fetcher:f.fetcher,operatorApprovedIndex:true,operatorApprovedScan:true,...opts});
+test('private operator mainnet policy independently enumerates confirmed outputs; never attests to pending coverage',async()=>{
+  const f=fixture({network:'mainnet',pruned:true}),snap=await operator(f).discover(address);
+  assert.equal(snap.complete,false);assert.equal(snap.confirmedComplete,true);assert.equal(snap.coverage,'confirmed-only');
+  assert.equal(snap.pendingCoverage,'not-checked');assert.equal(snap.address,address);assert.equal(snap.utxos[0].value,10000);
+  assert.equal(f.calls.filter(x=>x[0]==='scantxoutset').length,1);
+  assert.ok(!f.calls.some(x=>x[0]==='getrawmempool'));
+  assert.throws(()=>operator(f,{operatorApprovedScan:false}));assert.throws(()=>operator(f,{operatorApprovedIndex:false}));
+});
+test('operator scan refuses coherent omission, incomplete scan, wrong totals, changed tip and mempool-spent confirmed output',async()=>{
+  const omitted=fixture({rows:[],indexStats:{address,chain_stats:empty,mempool_stats:empty}});
+  for(const f of [omitted,fixture({overrides:{scantxoutset:()=>({success:false})}}),
+    fixture({overrides:{scantxoutset:()=>({success:true,bestblock:tip,height:101,total_amount:0,unspents:[{txid:id,vout:0,height:100,scriptPubKey:script,amount:.0001}]})}}),
+    fixture({overrides:{gettxout:()=>null}})])await assert.rejects(()=>operator(f).discover(address));
+  let n=0;const changed=fixture({overrides:{getblockchaininfo:()=>++n===1?info:{...info,bestblockhash:block}}});
+  await assert.rejects(()=>operator(changed).discover(address),/changed/);
+  let reads=0;const pendingSpend=fixture({overrides:{gettxout:()=>++reads===1?{bestblock:tip,confirmations:2,value:.0001,scriptPubKey:{hex:script},coinbase:false}:null}});
+  await assert.rejects(()=>operator(pendingSpend).discover(address),/changed or has a pending spend/);
 });

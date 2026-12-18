@@ -124,9 +124,14 @@ function outpoint(row) {
 // Each listed row includes the full raw parent and the status from a node
 // snapshot. Reject inconsistent/malformed raw data; this cannot establish
 // completeness/freshness without an authoritative transport adapter.
-function decodeSnapshot(snapshot, contractScript, network) {
+function decodeSnapshot(snapshot, contractScript, network, {allowConfirmedOnly=false,contractAddress}={}) {
+  const confirmedOnly=allowConfirmedOnly===true&&snapshot?.complete===false&&snapshot.confirmedComplete===true&&
+    snapshot.coverage==='confirmed-only'&&snapshot.completenessSource==='operator-core-confirmed-scan'&&
+    snapshot.pendingCoverage==='not-checked'&&snapshot.address===contractAddress&&
+    Number.isSafeInteger(snapshot.chainHeight)&&snapshot.chainHeight>=0;
   if (!snapshot || snapshot.network!==network || snapshot.fresh!==true ||
-      snapshot.complete!==true || !validTip(snapshot.tip) || !Array.isArray(snapshot.utxos))
+      (snapshot.complete!==true&&!confirmedOnly) || (snapshot.complete===true&&(snapshot.coverage==='confirmed-only'||['external-index-unverified','operator-core-confirmed-scan'].includes(snapshot.completenessSource))) ||
+      !validTip(snapshot.tip) || !Array.isArray(snapshot.utxos))
     fail('Unavailable, stale or wrong-network chain snapshot');
   const cache=new Map(),seen=new Set(),listed=[],decodedPrevouts=[],parents=new Map();
   for(const row of snapshot.utxos) {
@@ -135,6 +140,8 @@ function decodeSnapshot(snapshot, contractScript, network) {
     seen.add(id);
     amount(row.value,0);
     if(row.unspent!==true || typeof row.confirmed!=='boolean') fail('Unverified output status');
+    if(confirmedOnly&&(row.confirmed!==true||!Number.isSafeInteger(row.confirmations)||row.confirmations<1||
+      row.confirmations>snapshot.chainHeight+1||typeof row.coinbase!=='boolean'))fail('Unverified confirmed-only output');
     if(typeof row.rawHex!=='string' || row.rawHex.length>MAX_PARENT_BYTES*2 ||
         !/^(?:[0-9a-f]{2})+$/.test(row.rawHex)) fail('Invalid raw funding transaction');
     let parsed=cache.get(row.txid);
@@ -161,17 +168,18 @@ function decodeSnapshot(snapshot, contractScript, network) {
       ...(immature?{pendingReason:'immature-coinbase'}:{})});
     decodedPrevouts.push({txid:row.txid,vout:row.vout,value:row.value,scriptPubKey:contractScript});
   }
-  return {listed,decodedPrevouts,parents};
+  return {listed,decodedPrevouts,parents,confirmedOnly};
 }
-function constructReview({contract,snapshot,destination,feeRate,maxTotalFeeSats}) {
+function constructReview({contract,snapshot,destination,feeRate,maxTotalFeeSats,allowConfirmedOnly=false}) {
   const c=canonicalPublicContract(contract);
   const script=destinationScript(destination,c.network);
-  const decoded=decodeSnapshot(snapshot,c.scriptPubKey,c.network);
+  const decoded=decodeSnapshot(snapshot,c.scriptPubKey,c.network,{allowConfirmedOnly,contractAddress:c.address});
   const plan=planRelease({locktime:c.locktime,medianTimePast:snapshot.tip.medianTimePast,
     contractScript:c.scriptPubKey,listed:decoded.listed,decodedPrevouts:decoded.decodedPrevouts,
     fresh:true,complete:true,destinationScript:script,feeRate,maxTotalFeeSats});
   const order=(a,b)=>a.txid.localeCompare(b.txid)||a.vout-b.vout;
   return {review:{network:c.network,contractAddress:c.address,destination,feeRate,maxTotalFeeSats,
+    ...(decoded.confirmedOnly?{coverage:'confirmed-only',pendingCoverage:'not-checked'}:{}),
     confirmed:plan.confirmed.slice().sort(order),pending:plan.pending.slice().sort(order),
     confirmedSats:plan.confirmedSats,pendingSats:plan.pendingSats,mature:plan.mature,
     deferred:plan.deferred.slice().sort(order),totalFeeSats:plan.totalFeeSats,
@@ -244,12 +252,12 @@ function signedRelease(key,c,b,parents,feeRate) {
 // Only one batch per approval. Refresh and re-review before the next batch.
 // The engine never broadcasts; the authoritative transport must test
 // mempool acceptance and revalidate status before any broadcast.
-export function signReviewedRelease({recovery,snapshot,approvedReview,batchIndex=0}) {
+export function signReviewedRelease({recovery,snapshot,approvedReview,batchIndex=0,allowConfirmedOnly=false}) {
   return withKey(recovery?.words,KEY_PATH,key=>{
     const c=validateRecovery(recovery,key);
     const {review,parents}=constructReview({contract:c,snapshot,
       destination:approvedReview?.destination,feeRate:approvedReview?.feeRate,
-      maxTotalFeeSats:approvedReview?.maxTotalFeeSats});
+      maxTotalFeeSats:approvedReview?.maxTotalFeeSats,allowConfirmedOnly});
     if(!same(review,approvedReview)) fail('Blockchain snapshot or approved review changed; review again');
     if(!review.mature || !Number.isSafeInteger(batchIndex) || batchIndex<0 ||
        batchIndex>=review.batches.length) fail('No approved mature batch');

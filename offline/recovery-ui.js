@@ -54,15 +54,17 @@ el('reviewButton').addEventListener('click',async()=>{
     const snapshot=await read(el('snapshot').files[0],128000000);
     if(at!==epoch)return;
     const result=recoveryEngine.reviewRelease({contract,snapshot,destination:el('destination').value.trim(),
-      feeRate:Number(el('rate').value),maxTotalFeeSats:Number(el('maxfee').value)});
+      feeRate:Number(el('rate').value),maxTotalFeeSats:Number(el('maxfee').value),allowConfirmedOnly:true});
     const first=result.batches[0];
     el('review').textContent=JSON.stringify({contract:result.contractAddress,network:result.network,
       destination:result.destination,mature:result.mature,spendableSats:result.confirmedSats,
-      pendingSats:result.pendingSats,pending:result.pending,deferred:result.deferred,
+      coverage:result.coverage==='confirmed-only'?'Confirmed outputs only — unconfirmed contributions not checked. Return after they confirm.':'Full trusted snapshot',
+      pendingSats:result.coverage==='confirmed-only'?'Unconfirmed balance unknown; immature confirmed coinbase shown below':result.pendingSats,
+      pending:result.pending,deferred:result.deferred,
       totalPlannedFeeSats:result.totalFeeSats,totalPlannedNetSats:result.netSats,
       plannedBatches:result.batches.length,firstBatch:first||null},null,2);
     if(!result.mature||!first){status('No eligible batch. Keep the recovery package and try again when eligible.');return;}
-    approved=result;status('Review destination, fees and every input in the first batch. Export a new snapshot from your node before signing.');
+    approved=result;status('Review destination, fees and every input in the first batch. Export a new snapshot from your node before signing.'+(result.coverage==='confirmed-only'?' Only confirmed outputs are reviewed; unconfirmed deposits may remain.':''));
   }catch(_){if(at===epoch)status('Unable to review. Check the public snapshot, destination and fee limits. No signing occurred.');}
 });
 function enable(){el('sign').disabled=!(approved&&recovery&&el('approve').checked&&el('refreshed').files[0]);}
@@ -75,7 +77,7 @@ el('sign').addEventListener('click',async()=>{
     const snapshot=await read(el('refreshed').files[0],128000000);
     if(at!==epoch||!el('approve').checked||!approved||!recovery)return;
     if(el('destination').value.trim()!==approved.destination||Number(el('rate').value)!==approved.feeRate||Number(el('maxfee').value)!==approved.maxTotalFeeSats)throw Error('Review parameters changed');
-    const tx=recoveryEngine.signReviewedRelease({recovery,snapshot,approvedReview:approved,batchIndex:0});
+    const tx=recoveryEngine.signReviewedRelease({recovery,snapshot,approvedReview:approved,batchIndex:0,allowConfirmedOnly:true});
     const packageOut={network:contract.network,txid:tx.txid,hex:tx.hex,
       inputSats:tx.inputSats,outputSats:tx.outputSats,feeSats:tx.feeSats,vsize:tx.vsize,
       destination:approved.destination};

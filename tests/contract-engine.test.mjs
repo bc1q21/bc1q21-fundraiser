@@ -143,3 +143,19 @@ test('zero-value confirmed output is explicitly deferred, not allowed to poison 
   assert.equal(approved.deferred[0].value,0);assert.equal(approved.deferred[0].reason,'uneconomic-at-selected-rate');
   const signed=sign(snapshot,approved);assert.equal(signed.inputSats,30000);
 });
+
+test('confirmed-only scope requires explicit offline opt-in, exact contract, and identical refreshed review; no pending balance claim',()=>{
+  const row={...fixture(93,30000),confirmations:2,coinbase:false};
+  const full=snap([row]),confirmed={...full,address:contract.address,chainHeight:100,complete:false,confirmedComplete:true,
+    coverage:'confirmed-only',completenessSource:'operator-core-confirmed-scan',pendingCoverage:'not-checked'};
+  assert.throws(()=>review(confirmed));
+  const approved=review(confirmed,{allowConfirmedOnly:true});
+  assert.equal(approved.coverage,'confirmed-only');assert.equal(approved.pendingCoverage,'not-checked');
+  assert.throws(()=>sign(confirmed,approved));
+  assert.equal(sign(confirmed,approved,{allowConfirmedOnly:true}).inputSats,30000);
+  assert.throws(()=>sign(full,approved,{allowConfirmedOnly:true}),/changed/);
+  for(const bad of [{...confirmed,address:other.contract.address},{...confirmed,complete:true},
+    {...confirmed,utxos:[{...row,confirmed:false,confirmations:0}]},{...confirmed,confirmedComplete:false},
+    {...confirmed,completenessSource:'external-index-unverified'},{...full,completenessSource:'external-index-unverified'}])
+    assert.throws(()=>review(bad,{allowConfirmedOnly:true}));
+});

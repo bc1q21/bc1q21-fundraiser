@@ -1,7 +1,7 @@
 // Real-time Chrome DevTools test driver. Isolated profile; no browser state
 // or secret-bearing DOM dumps or logs. Never connects to a user's browser.
 import {spawn,spawnSync} from 'node:child_process';
-import {mkdtemp,rm,readFile,mkdir} from 'node:fs/promises';
+import {mkdtemp,rm,readFile,mkdir,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {tmpdir} from 'node:os';
@@ -61,6 +61,13 @@ try{
     for(let i=0;i<40;i++){try{contents=await Promise.all(files.map(f=>readFile(join(downloadDir,f))));if(contents.every(b=>b.length>100))break;}catch{}await delay(250);}
     if(!contents||contents[0][0]!==137||contents[1].subarray(0,8).toString()!=='%PDF-1.4'||!contents[2].toString().includes('REGTEST DEMONSTRATION'))throw Error('Real public file downloads failed');
     console.log('PASS: actual desktop browser saved public PNG, PDF and text files');
+    // Explicit opt-in for physical-device QA. Copy ONLY the synthetic public
+    // downloads, never the isolated profile, recovery, or signed files.
+    if(process.env.PUBLIC_TEST_EXPORT_DIR){
+      const out=resolve(process.env.PUBLIC_TEST_EXPORT_DIR);
+      await mkdir(out,{recursive:true});
+      for(let i=0;i<files.length;i++)await writeFile(join(out,files[i]),contents[i],{flag:'wx',mode:0o600});
+    }
     const pdf=join(downloadDir,files[1]),info=spawnSync('pdfinfo',[pdf],{encoding:'utf8'});
     const raster=spawnSync('pdftoppm',['-f','1','-l','1','-r','150','-png','-singlefile',pdf,join(downloadDir,'pdf-render')],{encoding:'utf8',timeout:20000});
     if(info.error?.code==='ENOENT'||raster.error?.code==='ENOENT')console.log('SKIP: independent Poppler PDF tools unavailable on runner');
