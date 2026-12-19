@@ -115,3 +115,69 @@ test('owner gate, stop marker, unvalidated chainstate, provider mismatch all fai
     assert.equal((await createMainnetReadOnlyCandidate(bad.options).execute('release-window',{address:matured.address})).status,503);
   }
 });
+
+test('fixed staging probe: positive public P2SH fixture, aggregate result only and no write/scan',async()=>{
+  const {runFixedStageProbe,STAGE_CORE_BUDGET,STAGE_INDEX_BUDGET}=await import('../server/fixed-stage-probe.mjs');
+  const {FIXTURE_ADDRESS}=await import('../tools/public-mainnet-fixture.mjs');
+  const f=fixture({address:FIXTURE_ADDRESS});
+  const out=await runFixedStageProbe({approved:true,...f.options});
+  assert.deepEqual(Object.keys(out).sort(),['complete','coreCalls','elapsedMs','indexRequests','scope','totalSats','verifiedOutputs'].sort());
+  assert.equal(out.scope,'fixed-public-fixture-only');assert.equal(out.verifiedOutputs,1);
+  assert.equal(out.totalSats,20000);assert.equal(out.complete,false);
+  assert.equal(out.coreCalls,f.calls.length);assert.equal(out.indexRequests,f.requests.length);
+  assert.ok(out.coreCalls<=STAGE_CORE_BUDGET&&out.indexRequests<=STAGE_INDEX_BUDGET);
+  assert.ok(!f.calls.some(m=>['sendrawtransaction','testmempoolaccept','scantxoutset','getrawmempool'].includes(m)));
+});
+test('fixed stage fails closed for no approval, stop, wrong address, unvalidated chain, index disagreement',async()=>{
+  const {runFixedStageProbe}=await import('../server/fixed-stage-probe.mjs');
+  const {FIXTURE_ADDRESS}=await import('../tools/public-mainnet-fixture.mjs');
+  const f=fixture({address:FIXTURE_ADDRESS});
+  await assert.rejects(()=>runFixedStageProbe({...f.options,approved:false}));
+  assert.equal(f.calls.length,0);
+  await assert.rejects(()=>runFixedStageProbe({...f.options,approved:true,enabled:()=>false}));
+  assert.equal(f.calls.length,0);
+  for(const bad of [fixture(),fixture({address:FIXTURE_ADDRESS,validated:false}),
+    fixture({address:FIXTURE_ADDRESS,disagree:true})]){
+    await assert.rejects(()=>runFixedStageProbe({approved:true,...bad.options}));
+  }
+});
+test('fixed stage rejects wrong fixed script, mid-operation stop, and missing positive output',async()=>{
+  const {runFixedStageProbe}=await import('../server/fixed-stage-probe.mjs');
+  const {FIXTURE_ADDRESS}=await import('../tools/public-mainnet-fixture.mjs');
+  const f=fixture({address:FIXTURE_ADDRESS});
+  const badRpc=async(method,...params)=>{
+    const r=await f.options.rpc(method,...params);
+    return method==='validateaddress'?{...r,scriptPubKey:'a914'+'ff'.repeat(20)+'87'}:r;
+  };
+  await assert.rejects(()=>runFixedStageProbe({...f.options,approved:true,rpc:badRpc}));
+  const stopped=fixture({address:FIXTURE_ADDRESS});
+  await assert.rejects(()=>runFixedStageProbe({...stopped.options,approved:true,enabled:()=>stopped.calls.length<2}));
+  assert.ok(stopped.calls.length<=2);
+  const empty=fixture({address:FIXTURE_ADDRESS});
+  const blank={funded_txo_count:0,spent_txo_count:0,funded_txo_sum:0,spent_txo_sum:0,tx_count:0};
+  const fetcher=async(url,options)=>{
+    const u=new URL(url);if(u.pathname.endsWith('/hash'))return empty.options.fetcher(url,options);
+    return new Response(JSON.stringify(u.pathname.endsWith('/utxo')?[]:{address:FIXTURE_ADDRESS,chain_stats:blank,mempool_stats:blank}),{headers:{'content-type':'application/json'}});
+  };
+  await assert.rejects(()=>runFixedStageProbe({...empty.options,approved:true,fetcher}));
+});
+test('stage approval is exact, short-lived and rejects stale/extended/wrong-purpose policy',async()=>{
+  const {verifyStageApproval,STAGE_APPROVAL}=await import('../server/fixed-stage-probe.mjs');
+  const now=123456789,valid={schema:1,purpose:STAGE_APPROVAL,expiresMs:now+1000};
+  assert.equal(verifyStageApproval(valid,now),valid.expiresMs);
+  for(const bad of [null,{}, {...valid,schema:2},{...valid,purpose:'wrong'},
+    {...valid,expiresMs:now},{...valid,expiresMs:now+300001},{...valid,extra:true}]){
+    assert.throws(()=>verifyStageApproval(bad,now));
+  }
+});
+test('review-only unit and guarded CLI do not expose a listener or automatic activation',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const {spawnSync}=await import('node:child_process');
+  const unit=await readFile(new URL('../infrastructure/production-candidate/bc1q21-fundraiser-stage.service.review',import.meta.url),'utf8');
+  for(const expected of ['Type=oneshot','User=bc1q21-fundraiser','ProtectSystem=strict','CPUQuota=25%',
+    'MemoryMax=256M','TimeoutStartSec=70s','Restart=no','LoadCredential=core-reader:','LoadCredential=stage-approval:'])assert.ok(unit.includes(expected));
+  assert.doesNotMatch(unit,/^\[Install\]|^WantedBy=|^ExecStartPre=|^ExecStartPost=|submitter|sendrawtransaction/m);
+  const file=new URL('../tools/run-fixed-mainnet-stage.mjs',import.meta.url);
+  const result=spawnSync(process.execPath,[file.pathname],{encoding:'utf8',timeout:3000});
+  assert.equal(result.status,1);assert.match(result.stderr,/FIXED_READONLY_STAGE_UNAVAILABLE/);
+});
