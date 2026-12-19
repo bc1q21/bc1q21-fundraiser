@@ -5,6 +5,7 @@ import {readFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createCoreDiscovery,preflightSignedTransaction} from '../src/core-discovery.mjs';
+import {isRegtestReleaseAdmission} from './regtest-release-admission.mjs';
 const root=dirname(dirname(fileURLToPath(import.meta.url)));
 const routes=new Set(['web/index.html','web/bc1q21-logo.png','web/fundraiser.css','web/fundraiser.mjs','web/materials.mjs','web/workflow.mjs','web/node-client.mjs',
   'src/contract-engine.mjs','src/contract-plan.mjs','vendor/qrcode.min.js','vendor/btc-signer.js','vendor/bip32.bundle.js',
@@ -78,11 +79,13 @@ async function readJson(req,maxBytes=MAX_REQUEST){
   if(!n)fail();
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
-export function createRegtestRelay({rpc,allowTestFixtures=false,minIntervalMs=100,testDiscovery,testReleaseDiscovery}){
+export function createRegtestRelay({rpc,allowTestFixtures=false,minIntervalMs=100,testDiscovery,testReleaseDiscovery,testReleaseAdmission}){
   if(typeof rpc!=='function')throw Error('Regtest RPC required');
   if(testDiscovery!==undefined&&(!allowTestFixtures||typeof testDiscovery?.discover!=='function'))throw Error('Test-only discovery configuration required');
   if(testReleaseDiscovery!==undefined&&(allowTestFixtures!==true||typeof testReleaseDiscovery?.discover!=='function'))
     throw Error('Test-only release discovery configuration required');
+  if(testReleaseAdmission!==undefined&&(allowTestFixtures!==true||!testReleaseDiscovery||!isRegtestReleaseAdmission(testReleaseAdmission)))
+    throw Error('Test-only shared regtest admission required');
   const scoped=Boolean(testReleaseDiscovery);
   const discovery=testDiscovery??createCoreDiscovery({rpc,network:'regtest',maxUtxos:10000,maxMempoolTransactions:5000});
   let active=false,last=0;
@@ -108,14 +111,19 @@ export function createRegtestRelay({rpc,allowTestFixtures=false,minIntervalMs=10
     if(req.method!=='POST'||!op||(op==='release-window'&&!scoped)){reply(404,{error:'Not found'});return;}
     if(req.headers.origin!==origin||req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'){reply(403,{error:'Origin rejected'});return;}
     if(active||Date.now()-last<minIntervalMs){reply(429,{error:'Node busy; retry'});return;}
-    active=true;
+    active=true;let releaseAdmission;
     try{
       req.setTimeout(10000,()=>req.destroy());
       let body;
       try{body=validatePublicRequest(op,await readJson(req,op==='release-window'?512:MAX_REQUEST));}catch{if(!res.destroyed)reply(400,{error:'Invalid public request'});return;}
+      if(op==='release-window'&&testReleaseAdmission){
+        try{releaseAdmission=testReleaseAdmission.tryAcquire();}
+        catch{reply(503,{error:'Release admission unavailable; retry later'});return;}
+        if(!releaseAdmission){reply(429,{error:'Release verification busy; retry later'});return;}
+      }
       try{reply(200,await executePublic({rpc,discovery,testReleaseDiscovery,op,data:body}),op==='release-window'?MAX_WINDOW_RESPONSE:MAX_RESPONSE);}
       catch{if(!res.destroyed)reply(503,{error:'Node data unavailable or transaction state uncertain; refresh before retrying'});}
-    }finally{active=false;last=Date.now();}
+    }finally{releaseAdmission?.();active=false;last=Date.now();}
   });
   server.maxConnections=16;server.keepAliveTimeout=2000;
   return server;
