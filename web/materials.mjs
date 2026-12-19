@@ -116,12 +116,22 @@ export function renderPoster(canvas,m,photo,brand){
   text('Release: '+m.date+' · 00:00 UTC','700 32px system-ui');gap(8);
   text('Claim eligibility depends on Bitcoin consensus.','400 23px system-ui');gap(10);
   if(m.target){text('Target: '+m.target.toLocaleString('en-US')+' sats','600 30px system-ui');gap(16);}
-  const qrTop=y+20,qrSize=326,column=available/2,left=P+(column-qrSize)/2,right=left+column;
+  // Match column centers and caption baseline. A short donation CTA occupies
+  // the top of the left column; the denser tracking QR spans the taller
+  // right column. Preserve integer modules and a four-module quiet zone.
+  const qrTop=y+20,qrSize=356,donateSize=316,column=available/2,
+    leftCenter=P+column/2,rightCenter=leftCenter+column,
+    left=leftCenter-qrSize/2,right=rightCenter-qrSize/2,
+    donateTop=qrTop+qrSize-donateSize,captionTop=qrTop+qrSize+10;
   operations.push(ctx=>{
-    drawQR(ctx,m.funding,left,qrTop,qrSize);drawQR(ctx,m.tracking,right,qrTop,qrSize);
-    ctx.save();ctx.fillStyle='#264b5c';ctx.font='700 28px system-ui';ctx.textBaseline='top';ctx.textAlign='center';
-    ctx.fillText('Contribute Bitcoin',left+qrSize/2,qrTop+qrSize+10);
-    ctx.fillText('Track deposits',right+qrSize/2,qrTop+qrSize+10);
+    drawQR(ctx,m.funding,leftCenter-donateSize/2,donateTop,donateSize);
+    drawQR(ctx,m.tracking,right,qrTop,qrSize);
+    ctx.save();ctx.fillStyle='#264b5c';ctx.textBaseline='top';ctx.textAlign='center';
+    ctx.font='800 34px system-ui';
+    ctx.fillText('Donate',leftCenter,qrTop);
+    ctx.font='700 28px system-ui';
+    ctx.fillText('Contribute Bitcoin',leftCenter,captionTop);
+    ctx.fillText('Track deposits',rightCenter,captionTop);
     ctx.restore();
   });
   links.push({url:m.funding,x:left,y:qrTop,w:qrSize,h:qrSize+46},{url:m.tracking,x:right,y:qrTop,w:qrSize,h:qrSize+46});

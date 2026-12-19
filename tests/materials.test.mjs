@@ -57,10 +57,10 @@ test('paper backup restores exact original address; wrong date or address fails 
 
 // Assert alignment against the actual QR/link rectangles with a recording
 // canvas; the real browser suite also independently decodes both exports.
-test('both QR captions are centered within their own code rectangles; subsequent text remains left-aligned',()=>{
+test('Donate CTA centered above contribution QR, aligned captions, larger tracking QR, and clickable bounds',()=>{
   const calls=[],stack=[];
   const ctx={textAlign:'start',font:'',textBaseline:'alphabetic',
-    measureText:text=>({width:text.length*14}),fillRect(){},drawImage(image,x,y,w,h){calls.push({image,x,y,w,h});},
+    measureText:text=>({width:text.length*14}),fillRect(x,y,w,h){calls.push({rect:true,x,y,w,h,fill:this.fillStyle});},drawImage(image,x,y,w,h){calls.push({image,x,y,w,h});},
     fillText(text,x,y){calls.push({text,x,y,align:this.textAlign});},
     save(){stack.push({textAlign:this.textAlign,font:this.font,textBaseline:this.textBaseline,fillStyle:this.fillStyle});},
     restore(){Object.assign(this,stack.pop());}
@@ -84,8 +84,15 @@ test('both QR captions are centered within their own code rectangles; subsequent
     for(const [i,label] of ['Contribute Bitcoin','Track deposits'].entries()){
       const r=links[i],t=calls.find(x=>x.text===label);
       assert.equal(t.align,'center');assert.equal(t.x,r.x+r.w/2);
-      assert.equal(t.y,r.y+326+10);
+      assert.equal(t.y,r.y+r.w+10);
     }
+    const donate=calls.find(x=>x.text==='Donate'),a=links[0],b=links[1];
+    assert.equal(donate.align,'center');assert.equal(donate.x,a.x+a.w/2);assert.equal(donate.y,a.y);
+    const qrs=calls.filter(x=>x.rect&&x.fill==='#fff'&&[316,356].includes(x.w)&&x.w===x.h);
+    assert.equal(qrs.length,2);assert.equal(qrs[0].x+qrs[0].w/2,donate.x);
+    assert.ok(qrs[0].y>=donate.y+34&&qrs[0].y+qrs[0].h===qrs[1].y+qrs[1].h);
+    assert.equal(qrs[1].x+qrs[1].w/2,b.x+b.w/2);
+    assert.equal(calls.find(x=>x.text==='Contribute Bitcoin').y,calls.find(x=>x.text==='Track deposits').y);
     assert.equal(calls.find(x=>x.text?.startsWith('Funding address:')).align,'start');
     assert.equal(links[0].x+links[1].x+links[0].w,1240);
     assert.equal(stack.length,0);
