@@ -8,6 +8,7 @@ import {join} from 'node:path';
 import {createServer} from 'node:net';
 import {createCoreDiscovery,preflightSignedTransaction} from '../src/core-discovery.mjs';
 import {createCorroboratedRegtestWindow} from '../server/corroborated-discovery.mjs';
+import {createPrivateRegtestScanFirst} from '../server/operator-scan-first-regtest.mjs';
 import {createMempoolFixture} from './mempool-fixture.mjs';
 globalThis.window=globalThis;
 const engine=await import('../src/contract-engine.mjs');
@@ -308,6 +309,69 @@ try {
   assert.equal((await snapshot(feeAddress)).utxos.reduce((n,r)=>n+r.value,0),1000);
   assert.ok(rawFallbacks>0);
   console.log('PASS provisional regtest windows: pending deposit later claimed, common omission survives zero view, disagreement/outage stops, restored deposit recovered, 5 inputs total; net '+paid+' sats, fees '+fees+' sats; no second setup fee');
+  // Phase 6D: one private scan for three independent addresses, including
+  // an empty one. The authoritative set comes from Core, NOT either index.
+  const secondCampaign=engine.createContract({date,network:'regtest',medianTimePast:maturity-86400,nowMs:(maturity-86400)*1000});
+  const emptyCampaign=engine.createContract({date,network:'regtest',medianTimePast:maturity-86400,nowMs:(maturity-86400)*1000});
+  const batchAddresses=[contract.address,secondCampaign.contract.address,emptyCampaign.contract.address];
+  const missing=register(send(contract.address,15000));
+  register(send(contract.address,27000));register(send(secondCampaign.contract.address,19000));
+  mine(1);await syncIndex();
+  register(send(contract.address,7000)); // pending at scan anchor
+  primary.omit(missing);secondary.omit(missing);
+  const reported=await window.discover(contract.address);
+  assert.equal(reported.utxos.reduce((n,r)=>n+r.value,0),27000);
+  assert.equal(reported.complete,false);
+  // Even if the primary raw provider is down, the confirmed outpoint
+  // list still originates from Core. Simulate pruned raw parent retrieval.
+  primary.unavailable(true);let scans=0;const rawRequests=[];
+  const scanFirst=createPrivateRegtestScanFirst({network:'regtest',operatorApprovedScan:true,operatorApprovedRawFallback:true,
+    rpc:(method,...args)=>{
+      if(method==='scantxoutset'&&args[0]==='start'){scans++;assert.equal(args[1].length,3);}
+      if(method==='getrawtransaction'&&args.length===3)throw Error('Simulated pruned parent');
+      return rpc(method,...args);
+    },fetcher:(url,opts)=>{
+      const u=new URL(url);assert.match(u.pathname,/^\/api\/tx\/[0-9a-f]{64}\/hex$/);rawRequests.push(u.hostname);
+      return (u.hostname==='mempool.space'?primary:secondary).fetcher(url,opts);
+    }});
+  const getBatch=()=>scanFirst.discoverBatch(batchAddresses);
+  const totals=ss=>ss.map(s=>s.utxos.reduce((n,r)=>n+r.value,0));
+  let batch=await getBatch();
+  assert.equal(scans,1);assert.deepEqual(totals(batch),[42000,19000,0]);
+  assert.ok(batch.every(s=>s.complete===false&&s.confirmedComplete===true&&s.pendingCoverage==='not-checked'));
+  assert.ok(batch[0].utxos.some(r=>r.txid===missing));
+  assert.ok(rawRequests.includes('mempool.space')&&rawRequests.includes('blockstream.info'));
+  assert.equal((await snapshot(contract.address)).utxos.filter(r=>!r.confirmed).reduce((n,r)=>n+r.value,0),7000);
+  const bReview=(c,s)=>engine.reviewRelease({contract:c,snapshot:s,destination:recipient,feeRate:2,maxTotalFeeSats:5000,allowConfirmedOnly:true});
+  assert.throws(()=>review(batch[0])); // normal complete gate unaffected
+  const a1=bReview(contract,batch[0]),a2=bReview(secondCampaign.contract,batch[1]);
+  batch=await getBatch();assert.equal(scans,2);
+  const tx1=engine.signReviewedRelease({recovery:imported,snapshot:batch[0],approvedReview:a1,allowConfirmedOnly:true});
+  const tx2=engine.signReviewedRelease({recovery:secondCampaign.recovery,snapshot:batch[1],approvedReview:a2,allowConfirmedOnly:true});
+  assert.equal(tx1.inputSats,42000);assert.equal(tx2.inputSats,19000);
+  const beforeBatch=(await snapshot(recipient)).utxos.reduce((n,r)=>n+r.value,0);
+  async function sendApproved(tx){
+    const p=await preflightSignedTransaction({rpc,network:'regtest',hex:tx.hex,expectedTxid:tx.txid});
+    assert.equal(p.allowed,true);assert.equal(p.feeSats,tx.feeSats);
+    register(rpc('sendrawtransaction',tx.hex));
+  }
+  await sendApproved(tx1);await sendApproved(tx2);
+  // A confirmed entry spent in mempool does not become a false zero.
+  await assert.rejects(()=>getBatch(),/pending spend/);
+  mine(1);await syncIndex();
+  batch=await getBatch();assert.deepEqual(totals(batch),[7000,0,0]);
+  const laterApproval=bReview(contract,batch[0]),freshBatch=await getBatch();
+  const later=engine.signReviewedRelease({recovery:imported,snapshot:freshBatch[0],approvedReview:laterApproval,allowConfirmedOnly:true});
+  await sendApproved(later);mine(1);await syncIndex();
+  assert.deepEqual(totals(await getBatch()),[0,0,0]);
+  const scanNet=tx1.outputSats+tx2.outputSats+later.outputSats,scanFees=tx1.feeSats+tx2.feeSats+later.feeSats;
+  assert.equal(scanNet+scanFees,68000);
+  assert.equal((await snapshot(recipient)).utxos.reduce((n,r)=>n+r.value,0)-beforeBatch,scanNet);
+  assert.equal((await snapshot(feeAddress)).utxos.reduce((n,r)=>n+r.value,0),1000);
+  assert.equal((await snapshot(contract.address)).utxos.length,0);
+  assert.equal((await snapshot(secondCampaign.contract.address)).utxos.length,0);
+  primary.unavailable(false);primary.omit(null);secondary.omit(null);
+  console.log('PASS scan-first regtest: one Core scan for three addresses, common omitted 15,000 sats independently discovered, primary raw outage tolerated, pending spend rejected and later confirmed donation recovered; gross 68,000 sats, net '+scanNet+', fees '+scanFees+'; no repeat service fee');
   console.log('PASS isolated Bitcoin Core regtest lifecycle');
 } finally {
   // Do not delete an active node's data directory. Only remove directory

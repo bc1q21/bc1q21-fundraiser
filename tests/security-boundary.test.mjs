@@ -44,3 +44,10 @@ test('verified-output UI and route are test-only, separate from offline, complet
     assert.doesNotMatch(read(p),/reviewCorroboratedRegtestRelease|signCorroboratedRegtestRelease|createCorroboratedRegtestWindow|release-window/);
   }
 });
+
+test('private scan-first discovery has no public, browser or mainnet entrypoint',()=>{
+  for(const p of ['server/relay.mjs','tools/serve-development.mjs','tools/serve-connected-regtest.mjs','web/fundraiser.mjs','web/node-client.mjs','offline/recovery-ui.js']){
+    assert.doesNotMatch(read(p),/operator-scan-first-regtest|createPrivateRegtestScanFirst|discoverBatch/);
+  }
+  assert.match(read('server/operator-scan-first-regtest.mjs'),/network!=='regtest'/);
+});
