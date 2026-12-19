@@ -99,3 +99,13 @@ before and after; no Core credentials/restart until a separate step.
 
 Phase 7G remains open: pending actual owner inspection and runtime
 verification; no live install or actual staging probe.
+
+## Recorded follow-up — 19 December 2026
+
+Owner-reported 7G.1 preflight and actual cryptographic runtime verification
+passed; both qualification CI runs succeeded after unchanged rerun
+of the initial failed push job. See
+[7G.2 installation review](phase-7g2-private-runtime-installation.md)
+for exact evidence, authenticated executable pin, scope, failure
+handling and later stage closure manifest. Owner approved 7G.2
+preparation only. No permanent installation authorized or performed.

@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Phase 7G verify-only runtime QA. Runs as Dale, never sudo. No install."""
 import hashlib
+import argparse
+import shutil
+import stat
 import os
 import platform
 import subprocess
@@ -13,6 +16,7 @@ VERSION = "v24.24.0"
 ARCHIVE = "node-" + VERSION + "-linux-x64.tar.xz"
 MEMBER = "node-" + VERSION + "-linux-x64/bin/node"
 ARCHIVE_SHA256 = "e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17"
+QUALIFIED_BINARY_SHA256 = "33a44002e9325102d5c6b62ded489d780fa5de598991538bc3c83187718ce48f"
 FINGERPRINT = "5BE8A3F6C8A5C01D106C0AD820B1A390B168D356"
 BASE = "https://nodejs.org/dist/" + VERSION + "/"
 KEY = "https://raw.githubusercontent.com/nodejs/release-keys/main/keys/" + FINGERPRINT + ".asc"
@@ -80,7 +84,30 @@ def extract_binary(archive, target):
         require(target.stat().st_size == matches[0].size)
     target.chmod(0o500)
 
-def verify():
+def stage_verified_binary(binary, output):
+    # Optional owner-approved install handoff, never a global install.
+    # Require an exact, fresh filename in a private owner-owned directory.
+    parent = output.parent.lstat()
+    require(output.is_absolute() and output.name == "verified-node"
+            and stat.S_ISDIR(parent.st_mode) and parent.st_uid == os.geteuid()
+            and stat.S_IMODE(parent.st_mode) == 0o700
+            and output.parent.resolve() == output.parent)
+    require(digest(binary) == QUALIFIED_BINARY_SHA256)
+    created = False
+    try:
+        with output.open("xb") as out:
+            created = True
+            with binary.open("rb") as source:
+                shutil.copyfileobj(source, out, 1024 * 1024)
+            out.flush()
+            os.fsync(out.fileno())
+        require(digest(output) == QUALIFIED_BINARY_SHA256)
+    except Exception:
+        if created:
+            output.unlink()
+        raise
+
+def verify(output=None):
     require(os.geteuid() != 0 and platform.system() == "Linux" and platform.machine() == "x86_64")
     os.umask(0o077)
     with tempfile.TemporaryDirectory(prefix="fundraiser-runtime-verify-", dir="/tmp") as d:
@@ -106,16 +133,23 @@ def verify():
         binary_sha256 = digest(binary)
         require(call(str(binary), "--version", cwd=root, timeout=10).strip() == VERSION)
         require(digest(binary) == binary_sha256)
+        if output is not None:
+            stage_verified_binary(binary, output)
         return binary_sha256
 
 if __name__ == "__main__":
     try:
         print("=== FUNDRAISER 7G VERIFY-ONLY NODE RUNTIME ===", flush=True)
-        result = verify()
+        parser = argparse.ArgumentParser(allow_abbrev=False)
+        parser.add_argument("--stage-binary", type=Path)
+        args = parser.parse_args()
+        result = verify(args.stage_binary)
         print("NODE_RUNTIME_VERIFIED", VERSION)
         print("SIGNER_FINGERPRINT", FINGERPRINT)
         print("ARCHIVE_SHA256", ARCHIVE_SHA256)
         print("BINARY_SHA256", result)
-        print("=== END RUNTIME VERIFICATION — temporary files removed; nothing installed ===")
+        if args.stage_binary is not None:
+            print("VERIFIED_PRIVATE_HANDOFF_CREATED")
+        print("=== END RUNTIME VERIFICATION — verifier temporary files removed; nothing installed ===")
     except Exception:
         raise SystemExit("RUNTIME VERIFICATION UNAVAILABLE — stop; do not install.")
