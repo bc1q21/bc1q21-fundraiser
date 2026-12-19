@@ -1,0 +1,183 @@
+// All public material is created locally; no network or persistence APIs.
+const fail=message=>{throw Error(message);};
+export const DISCLOSURE='The organizer receives the recovery words and is responsible for securely delivering them to the beneficiary. Copies may exist; bc1q21 does not verify entitlement or endorsements. Donors should independently verify the cause and custody arrangements. Maturity enables a claim, not an automatic payment. Later deposits remain possible; Bitcoin mining fees apply, with no additional bc1q21 release fee.';
+const clean=(s,max,required=false)=>{
+  if(typeof s!=='string')fail('Invalid text');
+  const out=s.trim().replace(/\r\n?/g,'\n');
+  if((required&&!out)||out.length>max||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(out))fail('Invalid or oversized text');
+  return out;
+};
+export function safeLink(s){
+  const text=clean(s,200);if(!text)return '';
+  let u;try{u=new URL(text);}catch{fail('Enter a full HTTPS link.');}
+  if(u.protocol!=='https:'||u.username||u.password||u.href.length>240||!u.hostname.includes('.'))fail('Only clean HTTPS links are supported.');
+  return u.href;
+}
+export function campaignData(raw){
+  const target=raw.target===''||raw.target==null?null:Number(raw.target);
+  if(target!==null&&(!Number.isSafeInteger(target)||target<=0||target>2100000000000000))fail('Invalid target');
+  if(typeof raw.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(raw.date))fail('Choose a release date');
+  return Object.freeze({title:clean(raw.title,80,true),beneficiary:clean(raw.beneficiary,80,true),
+    story:clean(raw.story,600,true),date:raw.date,target,beneficiaryLink:safeLink(raw.beneficiaryLink||''),
+    references:Object.freeze([safeLink(raw.reference1||''),safeLink(raw.reference2||'')].filter(Boolean))});
+}
+export function publicMaterial(campaign,contract,{rehearsal=false}={}){
+  if(campaign.date!==contract.date||!['regtest','mainnet'].includes(contract.network)||typeof contract.address!=='string'||! /^[1-9A-HJ-NP-Za-km-z]{26,35}$/.test(contract.address))fail('Contract mismatch');
+  // Regtest addresses are not visible on public explorers. Never link a test
+  // address to mainnet or print a test poster that resembles a live campaign.
+  const test=contract.network==='regtest'||rehearsal===true;
+  if(rehearsal&&contract.network!=='mainnet')fail('Rehearsal network mismatch');
+  const tracking=rehearsal?'https://example.invalid/rehearsal/tracking':(test?'https://example.invalid/regtest/address/':'https://mempool.space/address/')+contract.address;
+  return Object.freeze({title:campaign.title,beneficiary:campaign.beneficiary,story:campaign.story,date:campaign.date,
+    target:campaign.target,beneficiaryLink:campaign.beneficiaryLink,references:[...campaign.references],
+    address:rehearsal?'SIMULATED — NO DONATIONS':contract.address,funding:rehearsal?'https://example.invalid/rehearsal/no-donations':'bitcoin:'+contract.address,tracking,test,...(rehearsal?{rehearsal:true}:{})});
+}
+export function shareText(m){
+  return [...(m.test?[m.rehearsal?'MAINNET-SHAPED SIMULATION — DO NOT DONATE REAL BITCOIN':'REGTEST DEMONSTRATION — DO NOT DONATE REAL BITCOIN']:[]),
+    m.title,'Beneficiary: '+m.beneficiary,m.story,'Release date: '+m.date+' (00:00 UTC; subject to Bitcoin consensus)',
+    ...(m.target?[('Target: '+m.target.toLocaleString('en-US')+' sats')]:[]),
+    'Funding address: '+m.address,'Track deposits: '+m.tracking+(m.test?' (demonstration only)':''),
+    ...(m.beneficiaryLink?['Beneficiary link: '+m.beneficiaryLink]:[]),
+    ...m.references.map((r,i)=>'Organizer-supplied reference '+(i+1)+': '+r),
+    DISCLOSURE,'Create your own fundraiser: https://bc1q21.com'].join('\n\n');
+}
+export async function sanitizePhoto(file){
+  if(!file)return null;
+  if(file.size<8||file.size>8*1024*1024||!['image/jpeg','image/png'].includes(file.type))fail('Choose a JPEG or PNG up to 8 MB.');
+  const header=new Uint8Array(await file.slice(0,8).arrayBuffer());
+  const jpeg=header[0]===255&&header[1]===216&&header[2]===255;
+  const png=[137,80,78,71,13,10,26,10].every((v,i)=>header[i]===v);
+  if(!(file.type==='image/jpeg'&&jpeg||file.type==='image/png'&&png))fail('Invalid image signature.');
+  const bm=await createImageBitmap(file);
+  try{
+    if(!bm.width||!bm.height||bm.width*bm.height>40000000)fail('Photograph dimensions too large.');
+    const scale=Math.min(1,1400/Math.max(bm.width,bm.height));
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(bm.width*scale));canvas.height=Math.max(1,Math.round(bm.height*scale));
+    const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(bm,0,0,canvas.width,canvas.height);
+    return canvas; // Pixels only. No original file or metadata is retained.
+  }finally{bm.close();}
+}
+function qrMatrix(value){
+  if(typeof globalThis.QRCode!=='function')fail('Local QR library unavailable');
+  const holder=document.createElement('div');
+  const qr=new globalThis.QRCode(holder,{text:value,width:256,height:256,correctLevel:globalThis.QRCode.CorrectLevel.M});
+  const model=qr._oQRCode,n=model.getModuleCount();
+  if(!Number.isInteger(n)||n<21||n>177)fail('Invalid QR matrix');
+  const result=Array.from({length:n},(_,r)=>Array.from({length:n},(_,c)=>model.isDark(r,c)));
+  qr.clear();holder.replaceChildren();
+  return result;
+}
+export function drawQR(ctx,value,x,y,size){
+  const matrix=qrMatrix(value),n=matrix.length,scale=Math.floor(size/(n+8)),width=(n+8)*scale;
+  if(scale<3)fail('QR resolution too small');
+  const left=x+Math.floor((size-width)/2),top=y+Math.floor((size-width)/2);
+  ctx.fillStyle='#fff';ctx.fillRect(x,y,size,size);ctx.fillStyle='#000';
+  for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(matrix[r][c])ctx.fillRect(left+(c+4)*scale,top+(r+4)*scale,scale,scale);
+}
+function lines(ctx,text,width){
+  const result=[];
+  for(const paragraph of text.split('\n')){
+    let row='';
+    for(const word of paragraph.split(/\s+/)){
+      if(!word)continue;
+      const next=row?row+' '+word:word;
+      if(ctx.measureText(next).width<=width){row=next;continue;}
+      if(row){result.push(row);row='';}
+      for(const ch of word){if(row&&ctx.measureText(row+ch).width>width){result.push(row);row='';}row+=ch;}
+    }
+    result.push(row);
+  }
+  return result;
+}
+// Single canvas is the exact preview and PNG source; PDF embeds the same
+// raster with clickable link rectangles. Layout measures before rendering.
+export function renderPoster(canvas,m,photo,brand){
+  if(brand?.naturalWidth!==375||brand?.naturalHeight!==211)fail('Official branding image unavailable');
+  const W=1240,P=68,available=W-2*P;canvas.width=W;
+  const operations=[],links=[];let y=60;
+  const text=(value,font,color='#264b5c',spacing=1.3,maxWidth=available,x=P,link='')=>{
+    const c=canvas.getContext('2d');c.font=font;
+    const rows=lines(c,value,maxWidth),size=Number(font.match(/\d+px/)[0].slice(0,-2)),lineH=Math.ceil(size*spacing),top=y;
+    operations.push(ctx=>{ctx.font=font;ctx.fillStyle=color;ctx.textBaseline='top';rows.forEach((row,i)=>ctx.fillText(row,x,top+i*lineH));});
+    y+=rows.length*lineH;
+    if(link)links.push({url:link,x,y:top,w:maxWidth,h:y-top});
+  };
+  const gap=n=>{y+=n;};
+  if(m.test){text(m.rehearsal?'MAINNET-SHAPED SIMULATION — DO NOT DONATE REAL BITCOIN':'REGTEST DEMONSTRATION — DO NOT DONATE REAL BITCOIN','700 26px system-ui','#a13e13');gap(20);}
+  text(m.title,'800 66px system-ui','#264b5c',1.12);gap(12);
+  text('Beneficiary: '+m.beneficiary,'600 32px system-ui');gap(22);
+  if(photo){
+    const scale=Math.min(available/photo.width,600/photo.height),w=Math.round(photo.width*scale),h=Math.round(photo.height*scale),top=y;
+    operations.push(ctx=>ctx.drawImage(photo,Math.round((W-w)/2),top,w,h));gap(h+32);
+  }
+  text(m.story,'400 29px system-ui','#293e48',1.4);gap(28);
+  text('Release: '+m.date+' · 00:00 UTC','700 32px system-ui');gap(8);
+  text('Claim eligibility depends on Bitcoin consensus.','400 23px system-ui');gap(10);
+  if(m.target){text('Target: '+m.target.toLocaleString('en-US')+' sats','600 30px system-ui');gap(16);}
+  const qrTop=y+20,qrSize=326,column=available/2,left=P+(column-qrSize)/2,right=left+column;
+  operations.push(ctx=>{
+    drawQR(ctx,m.funding,left,qrTop,qrSize);drawQR(ctx,m.tracking,right,qrTop,qrSize);
+    ctx.save();ctx.fillStyle='#264b5c';ctx.font='700 28px system-ui';ctx.textBaseline='top';ctx.textAlign='center';
+    ctx.fillText('Contribute Bitcoin',left+qrSize/2,qrTop+qrSize+10);
+    ctx.fillText('Track deposits',right+qrSize/2,qrTop+qrSize+10);
+    ctx.restore();
+  });
+  links.push({url:m.funding,x:left,y:qrTop,w:qrSize,h:qrSize+46},{url:m.tracking,x:right,y:qrTop,w:qrSize,h:qrSize+46});
+  y=qrTop+qrSize+60;
+  text('Funding address: '+m.address,'500 25px system-ui','#264b5c',1.35,available,P,m.funding);gap(10);
+  text('Tracking: '+m.tracking+(m.test?' (demo only)':''),'500 23px system-ui','#264b5c',1.35,available,P,m.tracking);gap(15);
+  if(m.beneficiaryLink){text('Beneficiary: '+m.beneficiaryLink,'500 23px system-ui','#264b5c',1.35,available,P,m.beneficiaryLink);gap(8);}
+  for(let i=0;i<m.references.length;i++){text('Organizer-supplied reference '+(i+1)+': '+m.references[i],'500 23px system-ui','#264b5c',1.35,available,P,m.references[i]);gap(8);}
+  gap(20);text(DISCLOSURE,'400 22px system-ui','#425963',1.35);gap(26);
+  // Cause first; preserve the exact official logo as a discreet attribution
+  // footer. Its small website QR is distinct from the two donation controls.
+  const logoTop=y+24,logoW=375,logoH=211;
+  operations.push(ctx=>{
+    ctx.fillStyle='#e5e7eb';ctx.fillRect(P,logoTop-24,available,3);
+    ctx.drawImage(brand,P,logoTop,logoW,logoH);
+    ctx.save();ctx.fillStyle='#375b6e';ctx.textAlign='right';ctx.textBaseline='middle';
+    ctx.font='600 27px system-ui';ctx.fillText('Create your own fundraiser',W-P,logoTop+72);
+    ctx.font='800 36px system-ui';ctx.fillText('bc1q21.com',W-P,logoTop+115);
+    ctx.restore();
+  });
+  links.push({url:'https://bc1q21.com',x:P,y:logoTop,w:available,h:logoH});
+  y=logoTop+logoH+48;
+  if(y>3800)fail('Poster is too long. Shorten your story or links.');
+  canvas.height=Math.ceil(y);const ctx=canvas.getContext('2d');
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,W,canvas.height);
+  operations.forEach(draw=>draw(ctx));
+  return links;
+}
+const enc=new TextEncoder();
+const asBytes=s=>enc.encode(s);
+const uriHex=s=>Array.from(asBytes(s),x=>x.toString(16).padStart(2,'0')).join('');
+// A small, deterministic PDF container (single raster page, URI links).
+// No external library, JavaScript actions, image metadata or user-provided
+// PDF operators. All user links are encoded as byte-string hex literals.
+export function rasterPDF(jpeg,width,height,links){
+  if(!(jpeg instanceof Uint8Array)||jpeg[0]!==255||jpeg[1]!==216||!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1)fail('Invalid PDF image');
+  const pageW=595.28,pageH=841.89,scale=Math.min((pageW-32)/width,(pageH-32)/height),x=(pageW-width*scale)/2,y=(pageH-height*scale)/2;
+  const n=v=>Number(v.toFixed(3));
+  const parts=[],offsets=[0];let length=0;
+  const write=v=>{const b=typeof v==='string'?asBytes(v):v;parts.push(b);length+=b.length;};
+  const obj=(id,body,stream)=>{offsets[id]=length;write(id+' 0 obj\n'+body);if(stream){write('\nstream\n');write(stream);write('\nendstream');}write('\nendobj\n');};
+  const annotations=links.map((l,i)=>{
+    if(!/^(https:\/\/|bitcoin:)/.test(l.url)||![l.x,l.y,l.w,l.h].every(Number.isFinite)||l.x<0||l.y<0||l.x+l.w>width||l.y+l.h>height)fail('Invalid PDF link');
+    const rect=[x+l.x*scale,y+(height-l.y-l.h)*scale,x+(l.x+l.w)*scale,y+(height-l.y)*scale].map(n).join(' ');
+    return {id:6+i,body:'<< /Type /Annot /Subtype /Link /Rect ['+rect+'] /Border [0 0 0] /A << /S /URI /URI <'+uriHex(l.url)+'> >> >>'};
+  });
+  write('%PDF-1.4\n');
+  obj(1,'<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2,'<< /Type /Pages /Count 1 /Kids [3 0 R] >>');
+  obj(3,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+pageW+' '+pageH+'] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R /Annots ['+annotations.map(a=>a.id+' 0 R').join(' ')+'] >>');
+  obj(4,'<< /Type /XObject /Subtype /Image /Width '+width+' /Height '+height+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+jpeg.length+' >>',jpeg);
+  const stream=asBytes('q '+n(width*scale)+' 0 0 '+n(height*scale)+' '+n(x)+' '+n(y)+' cm /Im0 Do Q');
+  obj(5,'<< /Length '+stream.length+' >>',stream);
+  for(const a of annotations)obj(a.id,a.body);
+  const start=length;write('xref\n0 '+offsets.length+'\n0000000000 65535 f \n');
+  for(const v of offsets.slice(1))write(String(v).padStart(10,'0')+' 00000 n \n');
+  write('trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+start+'\n%%EOF\n');
+  return new Blob(parts,{type:'application/pdf'});
+}

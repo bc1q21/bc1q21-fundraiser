@@ -1,0 +1,124 @@
+name: Fundraiser isolated regression tests
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [development/phase-3a-contract-plan]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Check pinned cryptographic libraries
+        run: |
+          sha256sum --check vendor/SHA256SUMS
+          sha256sum --check tests/vendor/SHA256SUMS
+      - name: Synthetic unit and independent signature tests
+        run: |
+          node --version
+          node --test tests/*.test.mjs
+      - name: Browser-local signing smoke test
+        run: |
+          browser="$(command -v google-chrome || command -v chromium)"
+          profile="$(mktemp -d)"
+          trap 'rm -rf "$profile"' EXIT
+          "$browser" --headless --no-sandbox --disable-dev-shm-usage --disable-background-networking \
+            --allow-file-access-from-files --user-data-dir="$profile" --virtual-time-budget=10000 \
+            --dump-dom "file://$PWD/tests/browser-smoke.html" > "$RUNNER_TEMP/fundraiser-browser.html"
+          grep -F 'PASS: browser local recovery and signing' "$RUNNER_TEMP/fundraiser-browser.html"
+      - name: Mainnet-shaped browser submission rehearsal (synthetic fixture only)
+        run: node tests/run-mainnet-rehearsal.mjs
+      - name: Standalone offline recovery browser test
+        run: |
+          node tools/build-offline-recovery.mjs "$RUNNER_TEMP/fundraiser-offline-smoke.html" --smoke
+          browser="$(command -v google-chrome || command -v chromium)"
+          profile="$(mktemp -d)"
+          trap 'rm -rf "$profile"' EXIT
+          "$browser" --headless --no-sandbox --disable-dev-shm-usage --disable-background-networking \
+            --user-data-dir="$profile" --virtual-time-budget=10000 \
+            --dump-dom "file://$RUNNER_TEMP/fundraiser-offline-smoke.html" > "$RUNNER_TEMP/fundraiser-offline-result.html"
+          grep -F 'id="status">PASS: standalone offline recovery bundle signed synthetic deposit' "$RUNNER_TEMP/fundraiser-offline-result.html"
+      - name: Standalone offline recovery interface test
+        run: |
+          node tools/build-offline-recovery.mjs "$RUNNER_TEMP/fundraiser-offline-ui.html" --ui-smoke
+          browser="$(command -v google-chrome || command -v chromium)"
+          profile="$(mktemp -d)"
+          trap 'rm -rf "$profile"' EXIT
+          "$browser" --headless --no-sandbox --disable-dev-shm-usage --disable-background-networking \
+            --user-data-dir="$profile" --virtual-time-budget=15000 \
+            --dump-dom "file://$RUNNER_TEMP/fundraiser-offline-ui.html" > "$RUNNER_TEMP/fundraiser-offline-ui-result.html"
+          grep -F 'id="smoke-result">PASS: standalone offline recovery UI validated, reviewed, signed, and cleared synthetic session' "$RUNNER_TEMP/fundraiser-offline-ui-result.html"
+      - name: Prepare independent PDF test tools on disposable runner
+        continue-on-error: true
+        run: |
+          if ! command -v pdfinfo >/dev/null || ! command -v pdftoppm >/dev/null; then
+            timeout 70 sudo apt-get update -qq
+            timeout 70 sudo apt-get install -y --no-install-recommends poppler-utils
+          fi
+      - name: Fundraiser creation, export and release browser workflow
+        env:
+          PUBLIC_TEST_EXPORT_DIR: ${{ runner.temp }}/fundraiser-public-device-qa
+        run: |
+          set -euo pipefail
+          node tools/serve-development.mjs > "$RUNNER_TEMP/fundraiser-dev.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8765/web/index.html >/dev/null && break; sleep 1; done
+          node tests/run-fundraiser-browser.mjs
+      - name: Publish only synthetic public device QA files
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: fundraiser-regtest-public-device-qa
+          path: |
+            ${{ runner.temp }}/fundraiser-public-device-qa/fundraiser-public-regtest.png
+            ${{ runner.temp }}/fundraiser-public-device-qa/fundraiser-public-regtest.pdf
+            ${{ runner.temp }}/fundraiser-public-device-qa/fundraiser-public-regtest.txt
+            ${{ runner.temp }}/fundraiser-public-device-qa/fundraiser-header-desktop.png
+            ${{ runner.temp }}/fundraiser-public-device-qa/fundraiser-header-mobile.png
+          if-no-files-found: error
+          retention-days: 7
+      - name: Install pinned Bitcoin Core for regtest only
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --show-error --silent --location --proto '=https' --tlsv1.2 \
+            https://bitcoincore.org/bin/bitcoin-core-29.0/bitcoin-29.0-x86_64-linux-gnu.tar.gz \
+            -o bitcoin-29.0-x86_64-linux-gnu.tar.gz
+          printf '%s  %s\n' 'a681e4f6ce524c338a105f214613605bac6c33d58c31dc5135bbc02bc458bb6c' 'bitcoin-29.0-x86_64-linux-gnu.tar.gz' | sha256sum --check -
+          tar -xzf bitcoin-29.0-x86_64-linux-gnu.tar.gz bitcoin-29.0/bin/bitcoind bitcoin-29.0/bin/bitcoin-cli
+          echo "$RUNNER_TEMP/bitcoin-29.0/bin" >> "$GITHUB_PATH"
+      - name: Isolated Bitcoin Core lifecycle
+        run: node tests/regtest-lifecycle.mjs
+      - name: Connected browser and isolated Bitcoin Core funding and release
+        run: node tests/connected-regtest.mjs
+      - name: Hybrid discovery browser and isolated Bitcoin Core (external API fixture only)
+        run: node tests/connected-regtest.mjs --hybrid-fixture
+      - name: Verified-output release browser and isolated Bitcoin Core (external API fixtures only)
+        run: node tests/connected-regtest.mjs --window-fixture
+      - name: Bounded candidate complete browser lifecycle (isolated fixtures only)
+        run: node tests/connected-regtest.mjs --candidate-fixture
+      - name: Prepare nginx on disposable runner for mounted service rehearsal
+        run: |
+          if ! command -v nginx >/dev/null; then
+            timeout 90 sudo apt-get update -qq
+            timeout 90 sudo apt-get install -y --no-install-recommends nginx
+          fi
+      - name: Mounted isolated nginx, restricted Core credential and browser lifecycle
+        run: node tests/connected-regtest.mjs --mounted-fixture
+      - name: Live Mempool HTTPS compatibility probe (public fixtures ONLY)
+        if: github.event_name == 'push'
+        continue-on-error: true
+        run: node tools/probe-mempool-public.mjs --public-test-data-only
+      - name: Live Blockstream HTTPS compatibility probe (public fixtures ONLY)
+        if: github.event_name == 'push'
+        continue-on-error: true
+        run: node tools/probe-mempool-public.mjs --public-test-data-only --blockstream
+      - name: Positive mainnet P2SH public fixture cross-check (read-only)
+        if: github.event_name == 'push'
+        continue-on-error: true
+        run: node tools/probe-mainnet-positive.mjs --fixed-public-fixture-only

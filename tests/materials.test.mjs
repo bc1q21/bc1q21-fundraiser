@@ -1,0 +1,96 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {campaignData,publicMaterial,shareText,safeLink,rasterPDF,renderPoster} from '../web/materials.mjs';
+globalThis.window=globalThis;
+const {createContract,reviewInitialFunding,signReviewedInitialFunding,fundingAddress}=await import('../src/contract-engine.mjs');
+const {checkPrivatePackage,verifySavedPackage,privateCard,verifyFundingReceipt,testFeeAddress,recoverPaper}=await import('../web/workflow.mjs');
+const raw={title:'A synthetic campaign',story:'Test story',beneficiary:'Test beneficiary',date:'2030-01-01',target:'100000',beneficiaryLink:'https://example.com/beneficiary',reference1:'https://example.org/reference'};
+const c=campaignData(raw);
+const {contract,recovery}=createContract({date:c.date,network:'regtest',medianTimePast:1800000000,nowMs:1800000000000});
+test('campaign fields and disclosure; amount-free QR, correct matching mainnet tracking format, clearly marked regtest tracking',()=>{
+  const m=publicMaterial(c,contract);
+  assert.equal(m.funding,'bitcoin:'+contract.address);assert.equal(m.tracking,'https://example.invalid/regtest/address/'+contract.address);
+  const main=createContract({date:c.date,network:'mainnet',medianTimePast:1800000000,nowMs:1800000000000}).contract;
+  assert.equal(publicMaterial(c,main).tracking,'https://mempool.space/address/'+main.address);
+  assert.ok(shareText(m).includes('DO NOT DONATE REAL BITCOIN'));assert.ok(!shareText(m).includes(recovery.words));
+  assert.ok(!JSON.stringify(m).includes('redeemScript'));assert.ok(!JSON.stringify(m).includes('words'));
+  assert.throws(()=>campaignData({...raw,title:''}));assert.throws(()=>campaignData({...raw,story:'a'.repeat(601)}));assert.throws(()=>campaignData({...raw,target:'1.5'}));assert.throws(()=>publicMaterial(c,{...contract,date:'2031-01-01'}));
+});
+test('unsafe links and invisible direction override rejected; literal hostile markup stays text',()=>{
+  for(const url of ['javascript:alert(1)','data:text/html,x','http://example.com','https://user:password@example.com','https://localhost','https://example.com/\u202e'])assert.throws(()=>safeLink(url));
+  assert.equal(campaignData({...raw,story:'<script>alert(1)</script>'}).story,'<script>alert(1)</script>');
+});
+test('private package verified by exact corresponding contract; private card separate and mainnet prohibited',()=>{
+  assert.equal(checkPrivatePackage(recovery).address,contract.address);
+  assert.equal(verifySavedPackage(JSON.parse(JSON.stringify(recovery)),recovery).address,contract.address);
+  assert.ok(privateCard(recovery).includes(recovery.words));assert.ok(privateCard(recovery).includes('Temporary funding address: '+fundingAddress(recovery)));assert.ok(privateCard(recovery).includes('not time-locked'));assert.throws(()=>verifySavedPackage({...recovery,date:'2031-01-01'},recovery));
+  assert.throws(()=>checkPrivatePackage({...recovery,network:'mainnet'}));
+});
+test('initial public export gate checks exact transaction, contract output, service fee and confirmation',()=>{
+  const b=globalThis.btcSigner,net={...b.TEST_NETWORK,bech32:'bcrt'};
+  const funding=fundingAddress(recovery),feeAddress=testFeeAddress();
+  const tx=new b.Transaction();tx.addInput({txid:new Uint8Array(32).fill(5),index:0});tx.addOutput({script:b.OutScript.encode(b.Address(net).decode(funding)),amount:30000n});
+  const snapshot={network:'regtest',fresh:true,complete:true,tip:{hash:'11'.repeat(32),medianTimePast:contract.locktime-86400},utxos:[{txid:tx.id,vout:0,value:30000,confirmed:true,unspent:true,rawHex:tx.hex}]};
+  const approvedReview=reviewInitialFunding({recovery,snapshot,feeAddress,contributionSats:10000,feeRate:2,maxTotalFeeSats:5000});
+  const signed=signReviewedInitialFunding({recovery,snapshot,approvedReview,configuredFeeAddress:feeAddress});
+  const receipt={...snapshot,utxos:[{txid:signed.txid,vout:0,value:10000,confirmed:true,confirmations:1,unspent:true,rawHex:signed.hex}]};
+  const args={contract,signed,snapshot:receipt,contribution:10000,feeAddress};
+  assert.equal(verifyFundingReceipt(args).setupFeeSats,1000);
+  for(const row of [{...receipt.utxos[0],confirmations:0},{...receipt.utxos[0],value:9999},{...receipt.utxos[0],unspent:false},{...receipt.utxos[0],rawHex:tx.hex}])assert.throws(()=>verifyFundingReceipt({...args,snapshot:{...receipt,utxos:[row]}}));
+  assert.throws(()=>verifyFundingReceipt({...args,feeAddress:funding}));
+  assert.throws(()=>verifyFundingReceipt({...args,snapshot:{...receipt,network:'mainnet'}}));
+});
+test('PDF binary container and hex-encoded clickable URI annotation',async()=>{
+  const jpeg=Uint8Array.of(255,216,255,217),url='https://example.com/a?x=(test)';
+  const pdf=rasterPDF(jpeg,100,100,[{url,x:10,y:10,w:20,h:20}]);const s=await pdf.text();
+  assert.ok(s.startsWith('%PDF-1.4'));assert.ok(s.includes('/Subtype /Link'));assert.ok(s.includes(Buffer.from(url).toString('hex')));assert.ok(!s.includes(url));
+  const start=Number(s.match(/startxref\n(\d+)/)[1]);const bytes=new Uint8Array(await pdf.arrayBuffer());assert.equal(new TextDecoder().decode(bytes.slice(start,start+4)),'xref');
+  assert.throws(()=>rasterPDF(jpeg,100,100,[{url:'javascript:alert(1)',x:10,y:10,w:20,h:20}]));
+});
+
+test('paper backup restores exact original address; wrong date or address fails closed',()=>{
+  const restored=recoverPaper({words:' '+recovery.words.replaceAll(' ','  ')+' ',date:recovery.date,address:recovery.address});
+  assert.deepEqual(restored,recovery);
+  assert.throws(()=>recoverPaper({words:recovery.words,date:'2031-01-01',address:recovery.address}));
+  assert.throws(()=>recoverPaper({words:recovery.words,date:recovery.date,address:'2WrongAddress'}));
+});
+
+// Assert alignment against the actual QR/link rectangles with a recording
+// canvas; the real browser suite also independently decodes both exports.
+test('both QR captions are centered within their own code rectangles; subsequent text remains left-aligned',()=>{
+  const calls=[],stack=[];
+  const ctx={textAlign:'start',font:'',textBaseline:'alphabetic',
+    measureText:text=>({width:text.length*14}),fillRect(){},drawImage(image,x,y,w,h){calls.push({image,x,y,w,h});},
+    fillText(text,x,y){calls.push({text,x,y,align:this.textAlign});},
+    save(){stack.push({textAlign:this.textAlign,font:this.font,textBaseline:this.textBaseline,fillStyle:this.fillStyle});},
+    restore(){Object.assign(this,stack.pop());}
+  };
+  const canvas={getContext:()=>ctx};
+  const oldDoc=globalThis.document,oldQR=globalThis.QRCode;
+  globalThis.document={createElement:()=>({replaceChildren(){}})};
+  globalThis.QRCode=class{
+    static CorrectLevel={M:0};
+    constructor(){this._oQRCode={getModuleCount:()=>21,isDark:()=>false};}
+    clear(){}
+  };
+  try{
+    const m=publicMaterial(c,contract),brand={naturalWidth:375,naturalHeight:211},links=renderPoster(canvas,m,null,brand);
+    const footer=links.at(-1);
+    assert.equal(footer.url,"https://bc1q21.com");assert.deepEqual(calls.find(x=>x.image===brand),{image:brand,x:68,y:canvas.height-48-211,w:375,h:211});
+    assert.equal(calls.find(x=>x.text==="bc1q21.com").align,"right");
+    assert.ok(calls.find(x=>x.text===m.title).y<footer.y);
+    assert.equal(calls.find(x=>x.text===m.title).y,114);
+    assert.throws(()=>renderPoster(canvas,m,null,null),/branding image/);
+    for(const [i,label] of ['Contribute Bitcoin','Track deposits'].entries()){
+      const r=links[i],t=calls.find(x=>x.text===label);
+      assert.equal(t.align,'center');assert.equal(t.x,r.x+r.w/2);
+      assert.equal(t.y,r.y+326+10);
+    }
+    assert.equal(calls.find(x=>x.text?.startsWith('Funding address:')).align,'start');
+    assert.equal(links[0].x+links[1].x+links[0].w,1240);
+    assert.equal(stack.length,0);
+  }finally{
+    if(oldDoc===undefined)delete globalThis.document;else globalThis.document=oldDoc;
+    if(oldQR===undefined)delete globalThis.QRCode;else globalThis.QRCode=oldQR;
+  }
+});
