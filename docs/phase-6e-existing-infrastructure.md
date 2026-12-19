@@ -58,7 +58,7 @@ References:
 - https://mempool.space/docs/api/rest (rate limits apply)
 - https://github.com/Blockstream/esplora/blob/master/API.md
 
-## Capacity assessment — owner terminal observation pending
+## Capacity assessment — owner terminal observation received
 
 Previous read-only inventory: 2 vCPU, 7.8 GiB RAM, 99 GiB free disk;
 mainnet pruned, synchronized, no optional indexes. The exact capacity,
@@ -70,7 +70,7 @@ headers match blocks, no active scan, free memory and disk comfortable,
 no evident swap-in/out or I/O wait spike. First vmstat data row is
 since boot; subsequent rows are one-second observations. Record actual
 observations and uncertainties (not raw host logs, addresses, credentials
-or wallet data) when supplied. Even clean samples only establish a
+or wallet data) below. Even clean samples only establish a
 snapshot of current headroom, not scan or public-load approval.
 No credentials or new access are required.
 
@@ -98,6 +98,42 @@ print('SCAN STATUS (status only):',core('scantxoutset','status'))
 print('=== END READ-ONLY CHECK ===')
 PY
 ```
+
+
+### Read-only observation — 19 December 2026
+
+Owner supplied the requested terminal sample. The result is reassuring:
+2 vCPU, approximately 7.8 GiB total RAM and 6.3 GiB available (including
+reclaimable cache), 99 GiB free disk at 34% utilization, 29 MiB swap
+allocated but no observed swap-in/out. The five one-second samples
+following the since-boot row showed 96–98% CPU idle, zero I/O wait and
+zero steal; no blocked processes. Both checked web/backend services
+were active. Bitcoin Core was on mainnet, pruned, out of IBD, with
+blocks and headers matching and one fully validated chainstate; no
+optional indexes. No full-set scan, wallet query, change, or restart
+was performed.
+
+The original operator Python snippet failed JSON parsing on the last
+status-only call after successfully obtaining every other measurement.
+Bitcoin Core returns null for an idle scan, which bitcoin-cli may display
+as empty stdout (corrected in the above command); the symptom is
+consistent with no active scan but the original output did not explicitly
+confirm idle status. Do not represent it as independently confirmed.
+No rerun is necessary for this limited baseline. Check status explicitly
+if a future separately approved scan is ever considered.
+
+**Disposition:** baseline headroom appears favorable during the brief
+sample; no evidence here justifies purchasing additional capacity.
+Recommend continuing with the existing resources, controlled isolated
+profiling and bounded lightweight per-output verification. Do not infer
+safe production concurrency, scan duration, peak traffic capacity or
+independent enumeration from this snapshot. The release coverage policy
+still requires an explicit owner decision: either an honest provisional
+verified-output mode with independent recovery, or independent complete
+confirmed enumeration as a prerequisite to default release. No production
+mainnet route or pilot is approved. The measured baseline and the tested
+92-unit/isolated regression results are complete; the policy decision
+remains open. Preserve Retail/Professional and personal Start9 isolation.
 
 ## Isolated shared admission experiment
 
