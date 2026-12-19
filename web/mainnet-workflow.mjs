@@ -1,4 +1,4 @@
-// Inactive browser-local mainnet candidate. Never imported by live or regtest UI.
+// Browser-local mainnet candidate; currently only the isolated fixture UI imports it.
 import {recoverContract,reconstructContract,fundingAddress} from '../src/contract-engine.mjs';
 import {MAINNET_SETUP_FEE_ADDRESS} from '../src/mainnet-policy.mjs';
 export function checkMainnetPrivatePackage(candidate){
@@ -30,4 +30,18 @@ export function verifyExactMainnetFundingReceipt({recovery,signed,snapshot,contr
     !/^[0-9a-f]{64}$/.test(snapshot.tip?.hash||'')||!Number.isSafeInteger(snapshot.tip?.medianTimePast)||snapshot.tip.medianTimePast<500000000)
     throw Error('Exact funding output unavailable');
   return {txid:tx.id,contributionSats:contribution,setupFeeSats:1000};
+}
+
+export function verifyMainnetRehearsalBackup(candidate,original){
+  const c=checkMainnetPrivatePackage(candidate);
+  if(candidate.rehearsal!==true||original.rehearsal!==true||candidate.words!==original.words||c.address!==original.address||c.date!==original.date)throw Error('Rehearsal backup mismatch');
+  return c;
+}
+export function mainnetRehearsalCard(recovery){
+  checkMainnetPrivatePackage(recovery);
+  if(recovery.rehearsal!==true)throw Error('Rehearsal backup required');
+  return ['PRIVATE SYNTHETIC MAINNET REHEARSAL — DO NOT FUND OR USE REAL BITCOIN','12 fixture recovery words: '+recovery.words,
+    'Simulated contract address: '+recovery.address,'Release date: '+recovery.date,'Network encoding: mainnet (simulation only)',
+    'Redeem script: '+recovery.redeemScript,'Temporary simulated funding address: '+fundingAddress(recovery),
+    'Never send real funds to this fixture. This is not a production recovery card.'].join('\n\n');
 }

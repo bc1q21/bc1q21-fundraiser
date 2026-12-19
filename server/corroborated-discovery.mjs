@@ -31,7 +31,7 @@ function rowView(rows,maxUtxos){
 }
 export function createCorroboratedDiscovery(options={}){return corroboratedDiscovery(options,false);}
 function corroboratedDiscovery({rpc,network,operatorApprovedIndexes=false,fetcher,
-  deadlineMs=40000,maxUtxos=2000,maxRawBytes=8000000,maxRequests=2100,externalWindowLimit=null}={},mainnetWindow=false){
+  deadlineMs=40000,maxUtxos=2000,maxRawBytes=8000000,maxRequests=2100,externalWindowLimit=null,now=()=>Date.now()}={},mainnetWindow=false){
   if(typeof rpc!=='function'||operatorApprovedIndexes!==true||!['mainnet','regtest'].includes(network)||
     (network==='regtest'&&typeof fetcher!=='function')||
     !int(deadlineMs,100,60000)||!int(maxUtxos,1,10000)||!int(maxRawBytes,1024,16000000)||
@@ -71,7 +71,7 @@ function corroboratedDiscovery({rpc,network,operatorApprovedIndexes=false,fetche
     try{
       const discover=mainnetWindow?createMainnetIndexedWindow:createIndexedDiscovery;
       const snap=await discover({rpc:core,index,network,operatorApprovedIndex:true,
-        externalIndex:true,maxUtxos,maxRawBytes,externalWindowLimit}).discover(address);
+        externalIndex:true,maxUtxos,maxRawBytes,externalWindowLimit,now}).discover(address);
       check();
       // Preserve the existing explicit unverified-source signing denylist.
       return {...snap,complete:false,completenessSource:'external-index-unverified',

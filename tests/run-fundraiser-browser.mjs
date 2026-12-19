@@ -53,7 +53,10 @@ try{
   }
   if(!result.startsWith('PASS:'))throw Error(result.startsWith('FAIL:')?result:'Browser workflow timed out');
   if(privacyViolation)throw Error('Unexpected browser network payload or external request');
-  if(url.endsWith('/tests/fundraiser-connected.html')){
+  if(url.endsWith('/tests/mainnet-rehearsal.html')){
+    if(observed.filter(x=>x==='preflight').length!==2||observed.filter(x=>x==='broadcast').length!==2||observed.includes('snapshot')||!observed.includes('funding-window')||!observed.includes('release-window')||!observed.includes('receipt'))throw Error('Mainnet rehearsal network trace incomplete');
+    console.log('PASS: synthetic mainnet browser network trace limited to same-origin public API schemas');
+  }else if(url.endsWith('/tests/fundraiser-connected.html')){
     const expected=scopedWindowTrial?4:2;
     if(observed.filter(x=>x==='preflight').length!==expected||observed.filter(x=>x==='broadcast').length!==expected||(candidateTrial?(observed.includes('snapshot')||!observed.includes('funding-window')||!observed.includes('receipt')):!observed.includes('snapshot'))||scopedWindowTrial!==observed.includes('release-window'))throw Error('Connected network trace incomplete');
     console.log('PASS: real browser network trace limited to same-origin public API schemas');

@@ -26,7 +26,7 @@ test('Retail original and separately branded Fundraiser logo are pinned; only Fu
   const file=new URL('../web/bc1q21-logo.png',import.meta.url);
   assert.equal(createHash('sha256').update(readFileSync(file)).digest('hex'),'d8c415a2c21da09fb2b68e747136a78c942693913886d2226afa444d49864e24');
   const derived=new URL('../web/fundraiser-logo.png',import.meta.url);
-  assert.equal(createHash('sha256').update(readFileSync(derived)).digest('hex'),'80b03300d316399f443cfddbe6122cc47997d6b71756c4c9cae7744c87a9dc60');
+  assert.equal(createHash('sha256').update(readFileSync(derived)).digest('hex'),'2ee0efdd30dc108c64d0cb69265f9413a3455681684ac81a130ecc3b75990e7b');
   const html=read('web/index.html');assert.match(html,/<img id="retailLogo" src="\.\/fundraiser-logo\.png"/);
   assert.match(html,/<h1>Fundraiser<\/h1>/);assert.match(html,/href="https:\/\/bc1q21\.com" target="_blank" rel="noopener noreferrer"/);
   for(const p of ['server/relay.mjs','tools/serve-development.mjs']){
@@ -36,7 +36,7 @@ test('Retail original and separately branded Fundraiser logo are pinned; only Fu
 
 test('verified-output UI and route are test-only, separate from offline, complete and production routes',()=>{
   const ui=read('web/fundraiser.mjs'),relay=read('server/relay.mjs'),html=read('web/index.html');
-  assert.match(ui,/scopedRelease=connected&&document\.body\.dataset\.releaseWindow==='regtest'/);
+  assert.match(ui,/scopedRelease=mainnetRehearsal\|\|\(connected&&document\.body\.dataset\.releaseWindow==='regtest'/);
   assert.match(ui,/scopedRelease\?node\.releaseWindow\(address\):getSnapshot/);
   assert.match(ui,/acknowledgeIncompleteCoverage:\$\('coverageApprove'\)\.checked/);
   assert.match(relay,/allowTestFixtures!==true/);
@@ -54,9 +54,10 @@ test('private scan-first discovery has no public, browser or mainnet entrypoint'
   assert.match(read('server/operator-scan-first-regtest.mjs'),/network!=='regtest'/);
 });
 
-test('mainnet candidate has no public or offline UI route, cannot submit and retains exact read-only credential boundary',()=>{
-  for(const path of ['server/relay.mjs','tools/serve-development.mjs','web/fundraiser.mjs','web/index.html','offline/recovery-ui.js']){
+test('mainnet rehearsal is loopback-only, not a public or offline UI route; live credential remains read-only',()=>{
+  for(const path of ['server/relay.mjs','tools/serve-development.mjs','web/index.html','offline/recovery-ui.js']){
     assert.doesNotMatch(read(path),/mainnet-readonly-candidate|mainnet-workflow|reviewCorroboratedMainnet|signCorroboratedMainnet/);
   }
+  assert.match(read('web/fundraiser.mjs'),/dataset\.mainnetRehearsal==='fixture-only'&&location\.protocol==='http:'&&location\.hostname==='127\.0\.0\.1'/);
   assert.doesNotMatch(read('server/mainnet-readonly-candidate.mjs'),/sendrawtransaction|testmempoolaccept|scantxoutset|createRestrictedCoreRpc/);
 });

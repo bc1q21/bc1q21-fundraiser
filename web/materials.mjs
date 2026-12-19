@@ -21,18 +21,19 @@ export function campaignData(raw){
     story:clean(raw.story,600,true),date:raw.date,target,beneficiaryLink:safeLink(raw.beneficiaryLink||''),
     references:Object.freeze([safeLink(raw.reference1||''),safeLink(raw.reference2||'')].filter(Boolean))});
 }
-export function publicMaterial(campaign,contract){
+export function publicMaterial(campaign,contract,{rehearsal=false}={}){
   if(campaign.date!==contract.date||!['regtest','mainnet'].includes(contract.network)||typeof contract.address!=='string'||! /^[1-9A-HJ-NP-Za-km-z]{26,35}$/.test(contract.address))fail('Contract mismatch');
   // Regtest addresses are not visible on public explorers. Never link a test
   // address to mainnet or print a test poster that resembles a live campaign.
-  const test=contract.network==='regtest';
-  const tracking=(test?'https://example.invalid/regtest/address/':'https://mempool.space/address/')+contract.address;
+  const test=contract.network==='regtest'||rehearsal===true;
+  if(rehearsal&&contract.network!=='mainnet')fail('Rehearsal network mismatch');
+  const tracking=rehearsal?'https://example.invalid/rehearsal/tracking':(test?'https://example.invalid/regtest/address/':'https://mempool.space/address/')+contract.address;
   return Object.freeze({title:campaign.title,beneficiary:campaign.beneficiary,story:campaign.story,date:campaign.date,
     target:campaign.target,beneficiaryLink:campaign.beneficiaryLink,references:[...campaign.references],
-    address:contract.address,funding:'bitcoin:'+contract.address,tracking,test});
+    address:rehearsal?'SIMULATED — NO DONATIONS':contract.address,funding:rehearsal?'https://example.invalid/rehearsal/no-donations':'bitcoin:'+contract.address,tracking,test,...(rehearsal?{rehearsal:true}:{})});
 }
 export function shareText(m){
-  return [...(m.test?['REGTEST DEMONSTRATION — DO NOT DONATE REAL BITCOIN']:[]),
+  return [...(m.test?[m.rehearsal?'MAINNET-SHAPED SIMULATION — DO NOT DONATE REAL BITCOIN':'REGTEST DEMONSTRATION — DO NOT DONATE REAL BITCOIN']:[]),
     m.title,'Beneficiary: '+m.beneficiary,m.story,'Release date: '+m.date+' (00:00 UTC; subject to Bitcoin consensus)',
     ...(m.target?[('Target: '+m.target.toLocaleString('en-US')+' sats')]:[]),
     'Funding address: '+m.address,'Track deposits: '+m.tracking+(m.test?' (demonstration only)':''),
@@ -104,7 +105,7 @@ export function renderPoster(canvas,m,photo,brand){
     if(link)links.push({url:link,x,y:top,w:maxWidth,h:y-top});
   };
   const gap=n=>{y+=n;};
-  if(m.test){text('REGTEST DEMONSTRATION — DO NOT DONATE REAL BITCOIN','700 26px system-ui','#a13e13');gap(20);}
+  if(m.test){text(m.rehearsal?'MAINNET-SHAPED SIMULATION — DO NOT DONATE REAL BITCOIN':'REGTEST DEMONSTRATION — DO NOT DONATE REAL BITCOIN','700 26px system-ui','#a13e13');gap(20);}
   text(m.title,'800 66px system-ui','#264b5c',1.12);gap(12);
   text('Beneficiary: '+m.beneficiary,'600 32px system-ui');gap(22);
   if(photo){

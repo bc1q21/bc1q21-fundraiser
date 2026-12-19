@@ -65,7 +65,7 @@ export function createMainnetReadOnlyCandidate({network,operatorApproved=false,r
         const address=await core('validateaddress',data.address);
         if(address?.isvalid!==true||address.address!==data.address||!type.test(address.scriptPubKey||''))fail();
         const window=createCorroboratedMainnetReadOnlyWindow({network:'mainnet',operatorApprovedIndexes:true,rpc:core,windowLimit,
-          deadlineMs,maxUtxos:10000,maxRawBytes:8000000,fetcher:(url,opts)=>{check();return fetcher(url,opts);}});
+          deadlineMs,maxUtxos:10000,maxRawBytes:8000000,now:wallClock,fetcher:(url,opts)=>{check();return fetcher(url,opts);}});
         result=await window.discover(data.address);
         if(result.network!=='mainnet'||result.complete!==false||result.confirmedComplete!==undefined||
           result.coverage!=='verified-known-outputs'||result.address!==data.address||

@@ -31,6 +31,8 @@ jobs:
             --allow-file-access-from-files --user-data-dir="$profile" --virtual-time-budget=10000 \
             --dump-dom "file://$PWD/tests/browser-smoke.html" > "$RUNNER_TEMP/fundraiser-browser.html"
           grep -F 'PASS: browser local recovery and signing' "$RUNNER_TEMP/fundraiser-browser.html"
+      - name: Mainnet-shaped browser submission rehearsal (synthetic fixture only)
+        run: node tests/run-mainnet-rehearsal.mjs
       - name: Standalone offline recovery browser test
         run: |
           node tools/build-offline-recovery.mjs "$RUNNER_TEMP/fundraiser-offline-smoke.html" --smoke
