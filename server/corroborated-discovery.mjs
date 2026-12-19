@@ -30,20 +30,23 @@ function rowView(rows,maxUtxos){
   }).sort((a,b)=>a.key.localeCompare(b.key));
 }
 export function createCorroboratedDiscovery({rpc,network,operatorApprovedIndexes=false,fetcher,
-  deadlineMs=40000,maxUtxos=2000,maxRawBytes=8000000,maxRequests=2100}={}){
+  deadlineMs=40000,maxUtxos=2000,maxRawBytes=8000000,maxRequests=2100,externalWindowLimit=null}={}){
   if(typeof rpc!=='function'||operatorApprovedIndexes!==true||!['mainnet','regtest'].includes(network)||
     (network==='regtest'&&typeof fetcher!=='function')||
     !int(deadlineMs,100,60000)||!int(maxUtxos,1,10000)||!int(maxRawBytes,1024,16000000)||
-    !int(maxRequests,12,10000))fail('Explicit bounded two-index configuration required');
+    !int(maxRequests,12,10000)||
+    (externalWindowLimit!==null&&(network!=='regtest'||!int(externalWindowLimit,1,100))))fail('Explicit bounded two-index configuration required');
   const options={operatorApproved:true,fetcher:fetcher??globalThis.fetch};
   const primary=createMempoolIndex(options),secondary=createBlockstreamIndex(options);
   let active=false;
   return {async discover(address){
     if(active)fail('Corroborated discovery busy');active=true;
     const abort=new AbortController(),signal=AbortSignal.any([abort.signal,AbortSignal.timeout(deadlineMs)]);
-    const deadline=performance.now()+deadlineMs;let requests=0;
+    const deadline=performance.now()+deadlineMs;let requests=0,coreCalls=0;
     const check=()=>{if(signal.aborted||performance.now()>=deadline)fail('Corroborated discovery deadline exceeded');};
-    const core=async(method,...args)=>{check();const value=await rpc(method,...args);check();return value;};
+    const core=async(method,...args)=>{check();
+      if(externalWindowLimit!==null&&++coreCalls>3+4*externalWindowLimit)fail('Core verification budget exceeded');
+      const value=await rpc(method,...args);check();return value;};
     const call=async(provider,method,args)=>{
       check();if(++requests>maxRequests)fail('Corroborated discovery request budget exceeded');
       const result=await provider[method](...args,signal);check();return result;
@@ -64,7 +67,7 @@ export function createCorroboratedDiscovery({rpc,network,operatorApprovedIndexes
     };
     try{
       const snap=await createIndexedDiscovery({rpc:core,index,network,operatorApprovedIndex:true,
-        externalIndex:true,maxUtxos,maxRawBytes}).discover(address);
+        externalIndex:true,maxUtxos,maxRawBytes,externalWindowLimit}).discover(address);
       check();
       // Preserve the existing explicit unverified-source signing denylist.
       return {...snap,complete:false,completenessSource:'external-index-unverified',
@@ -73,4 +76,16 @@ export function createCorroboratedDiscovery({rpc,network,operatorApprovedIndexes
       abort.abort();active=false;
     }
   }};
+}
+
+// Explicit isolated trial only. Do not connect to a public release route.
+// Default worst case: 12 provider view requests + 25 historical parents;
+// 3 anchor/address RPCs + up to 4 point checks per selected output.
+export function createCorroboratedRegtestWindow(options={}){
+  if(options.network!=='regtest')fail('Verified-output release window is regtest only');
+  const limit=options.windowLimit??25;
+  if(!int(limit,1,100))fail('Invalid release window limit');
+  return createCorroboratedDiscovery({...options,network:'regtest',
+    externalWindowLimit:limit,maxUtxos:options.maxUtxos??10000,
+    maxRequests:Math.min(options.maxRequests??12+limit,12+limit)});
 }

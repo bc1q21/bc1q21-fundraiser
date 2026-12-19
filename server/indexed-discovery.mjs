@@ -31,10 +31,11 @@ function normalize(address,raw,stats,maxUtxos){
   if(total!==expectedAmount)fail('Index UTXO amounts do not reconcile');
   return {rows,chain,mempool};
 }
-export function createIndexedDiscovery({rpc,index,network,operatorApprovedIndex=false,externalIndex=false,maxUtxos=10000,maxMempool=100000,maxRawBytes=64000000,now=()=>Date.now()}){
+export function createIndexedDiscovery({rpc,index,network,operatorApprovedIndex=false,externalIndex=false,maxUtxos=10000,maxMempool=100000,maxRawBytes=64000000,externalWindowLimit=null,now=()=>Date.now()}){
   if(typeof rpc!=='function'||!index||!['mainnet','regtest'].includes(network)||operatorApprovedIndex!==true||typeof externalIndex!=='boolean'||
     !['tip','utxos','stats','raw'].every(k=>typeof index[k]==='function')||
-    !integer(maxUtxos,1,100000)||!integer(maxMempool,1,250000)||!integer(maxRawBytes,1,128000000))fail('Approved bounded index configuration required');
+    !integer(maxUtxos,1,100000)||!integer(maxMempool,1,250000)||!integer(maxRawBytes,1,128000000)||
+    (externalWindowLimit!==null&&(!externalIndex||network!=='regtest'||!integer(externalWindowLimit,1,100))))fail('Approved bounded index configuration required');
   let running=false;
   async function anchor(){
     const b=await rpc('getblockchaininfo');
@@ -61,7 +62,13 @@ export function createIndexedDiscovery({rpc,index,network,operatorApprovedIndex=
       if(typeof address!=='string'||!/^[A-Za-z0-9]{14,90}$/.test(address))fail('Invalid address');
       const v=await rpc('validateaddress',address);if(v?.isvalid!==true||v.address!==address||!SCRIPT.test(v.scriptPubKey||''))fail('Unsupported address');
       const script=v.scriptPubKey,start=await anchor(),before=await view(address),parents=new Map(),blockHashes=new Map(),utxos=[];let bytes=0;
-      for(const candidate of before.rows){
+      // Deliberately limited test window: largest reported confirmed outputs
+      // first, deterministic ties. Neither a full reported list nor Core
+      // point checks prove the absence of undisclosed outputs.
+      const windowed=externalWindowLimit!==null;
+      const reportedConfirmed=windowed?before.rows.filter(r=>r.confirmed):[];
+      const candidates=windowed?reportedConfirmed.slice().sort((a,b)=>b.value-a.value||a.txid.localeCompare(b.txid)||a.vout-b.vout).slice(0,externalWindowLimit):before.rows;
+      for(const candidate of candidates){
         const {txid,vout,value,confirmed,blockHeight,blockHash}=candidate;
         const confirmations=confirmed?start.height-blockHeight+1:0;
         if(confirmed&&confirmations<1)fail('Index block is ahead of Core');
@@ -91,7 +98,12 @@ export function createIndexedDiscovery({rpc,index,network,operatorApprovedIndex=
         completenessSource:externalIndex?'external-index-unverified':'operator-approved-index',
         coreVerifiedReturnedOutputs:true,
         tip:{hash:start.hash,medianTimePast:start.medianTimePast},chainHeight:start.height,
-        ...(externalIndex?{}:{mempoolSequence:start.sequence}),utxos};
+        ...(externalIndex?{}:{mempoolSequence:start.sequence}),
+        ...(windowed?{coverage:'verified-known-outputs',address,windowLimit:externalWindowLimit,
+          reportedOutputCount:before.rows.length,reportedConfirmedCount:reportedConfirmed.length,
+          reportedPendingCount:before.rows.length-reportedConfirmed.length,
+          unverifiedReportedConfirmedCount:reportedConfirmed.length-utxos.length,
+          pendingCoverage:'not-verified'}:{}),utxos};
     }finally{running=false;}
   }};
 }

@@ -7,6 +7,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createServer} from 'node:net';
 import {createCoreDiscovery,preflightSignedTransaction} from '../src/core-discovery.mjs';
+import {createCorroboratedRegtestWindow} from '../server/corroborated-discovery.mjs';
+import {createMempoolFixture} from './mempool-fixture.mjs';
 globalThis.window=globalThis;
 const engine=await import('../src/contract-engine.mjs');
 const btc=globalThis.btcSigner;
@@ -251,6 +253,61 @@ try {
   assert.equal((await snapshot(feeAddress)).utxos.reduce((n,r)=>n+r.value,0),1000);
   assert.equal(largeApproved.confirmedSats,0);
   console.log('PASS all 1,201 confirmed outputs released across 500/500/201-input batches, net '+largeNet+' sats, fees '+largeFees+' sats');
+  // Isolated Phase 6B trial: both independently queried mock providers can
+  // coherently omit the same real regtest outpoint. Never represent the
+  // resulting confirmed-only window or a zero view as exhaustive coverage.
+  const primary=createMempoolFixture(rpc),secondary=createMempoolFixture(rpc,'https://blockstream.info');
+  const register=id=>{primary.add(id);secondary.add(id);return id;};
+  const hidden=register(send(contract.address,11000));
+  for(const value of [20000,25000,30000])register(send(contract.address,value));
+  mine(1);await syncIndex();
+  register(send(contract.address,17000)); // pending: not verified by this policy
+  primary.omit(hidden);secondary.omit(hidden);
+  let rawFallbacks=0;
+  const window=createCorroboratedRegtestWindow({network:'regtest',operatorApprovedIndexes:true,windowLimit:2,
+    rpc:(method,...args)=>{
+      if(method==='getrawtransaction'&&args.length===3){rawFallbacks++;throw Error('Simulated historical pruned block');}
+      return rpc(method,...args);
+    },fetcher:(url,opts)=>(new URL(url).hostname==='mempool.space'?primary:secondary).fetcher(url,opts)});
+  const wreview=s=>engine.reviewCorroboratedRegtestRelease({contract,snapshot:s,destination:recipient,feeRate:2,maxTotalFeeSats:5000});
+  const wsign=(s,a)=>engine.signCorroboratedRegtestRelease({recovery:imported,snapshot:s,approvedReview:a,acknowledgeIncompleteCoverage:true});
+  let paid=0,fees=0;
+  const beforeTrial=(await snapshot(recipient)).utxos.reduce((n,r)=>n+r.value,0);
+  const trialRelease=async(s,expected)=>{
+    const approval=wreview(s);assert.equal(approval.completeness,'not-proven');
+    assert.match(approval.coverageWarning,/Other deposits may exist/);
+    assert.equal(approval.confirmedSats,expected);
+    const fresh=await window.discover(contract.address);
+    assert.deepEqual(wreview(fresh),approval);
+    const tx=wsign(fresh,approval);
+    assert.equal(tx.inputSats,expected);
+    const preflight=await preflightSignedTransaction({rpc,network:'regtest',hex:tx.hex,expectedTxid:tx.txid});
+    assert.equal(preflight.allowed,true);assert.equal(preflight.feeSats,tx.feeSats);
+    register(rpc('sendrawtransaction',tx.hex));paid+=tx.outputSats;fees+=tx.feeSats;
+    mine(1);await syncIndex();
+  };
+  let w=await window.discover(contract.address);
+  assert.equal(w.reportedConfirmedCount,3);assert.equal(w.reportedPendingCount,1);assert.equal(w.unverifiedReportedConfirmedCount,1);
+  assert.equal(w.utxos.length,2);assert.throws(()=>engine.reviewRelease({contract,snapshot:w,destination:recipient,feeRate:2,maxTotalFeeSats:5000}));
+  await trialRelease(w,55000);
+  assert.equal((await snapshot(contract.address)).utxos.reduce((n,r)=>n+r.value,0),48000);
+  w=await window.discover(contract.address);assert.equal(w.reportedConfirmedCount,2);await trialRelease(w,37000);
+  w=await window.discover(contract.address);assert.equal(w.utxos.length,0);
+  assert.match(wreview(w).coverageWarning,/Other deposits may exist/);
+  assert.throws(()=>wsign(w,wreview(w)),/mature/);
+  assert.equal((await snapshot(contract.address)).utxos.reduce((n,r)=>n+r.value,0),11000);
+  // One index knows the omitted outpoint now, the other does not: refuse.
+  primary.omit(null);await assert.rejects(()=>window.discover(contract.address),/disagree/);
+  secondary.omit(null);secondary.unavailable(true);
+  await assert.rejects(()=>window.discover(contract.address),/unavailable/);
+  secondary.unavailable(false);w=await window.discover(contract.address);
+  await trialRelease(w,11000);
+  assert.equal((await snapshot(contract.address)).utxos.length,0);
+  assert.equal(paid+fees,103000);
+  assert.equal((await snapshot(recipient)).utxos.reduce((n,r)=>n+r.value,0)-beforeTrial,paid);
+  assert.equal((await snapshot(feeAddress)).utxos.reduce((n,r)=>n+r.value,0),1000);
+  assert.ok(rawFallbacks>0);
+  console.log('PASS provisional regtest windows: pending deposit later claimed, common omission survives zero view, disagreement/outage stops, restored deposit recovered, 5 inputs total; net '+paid+' sats, fees '+fees+' sats; no second setup fee');
   console.log('PASS isolated Bitcoin Core regtest lifecycle');
 } finally {
   // Do not delete an active node's data directory. Only remove directory

@@ -223,3 +223,47 @@ test('two public indexes do not promote an external view to signing coverage, ev
   for(const complete of [false,true])assert.throws(()=>reviewFundingChange({
     recovery,snapshot:{...funding,...metadata,complete},destination,feeRate:2,maxTotalFeeSats:5000,allowConfirmedOnly:true}));
 });
+
+test('provisional output window has separate regtest-only review, explicit acknowledgement and exact approval',async()=>{
+  const {reviewCorroboratedRegtestRelease,signCorroboratedRegtestRelease}=await import('../src/contract-engine.mjs');
+  const row={...fixture(94,30000),confirmations:2,coinbase:false};
+  const snapshot={...snap([row]),complete:false,address:contract.address,chainHeight:101,
+    coverage:'verified-known-outputs',completenessSource:'external-index-unverified',
+    coreVerifiedReturnedOutputs:true,publicIndexAgreement:true,publicIndexes:['mempool.space','blockstream.info'],
+    pendingCoverage:'not-verified',windowLimit:1,reportedOutputCount:4,reportedConfirmedCount:3,
+    reportedPendingCount:1,unverifiedReportedConfirmedCount:2};
+  const scoped=(s=snapshot,extras={})=>reviewCorroboratedRegtestRelease({contract,snapshot:s,destination,feeRate:2,maxTotalFeeSats:100000,...extras});
+  const approval=scoped();
+  assert.equal(approval.coverage,'verified-known-outputs');assert.equal(approval.completeness,'not-proven');
+  assert.equal(approval.verifiedOutputCount,1);assert.equal(approval.unverifiedReportedConfirmedCount,2);
+  assert.equal(approval.reportedPendingCount,1);assert.equal(approval.pendingCoverage,'not-verified');
+  assert.match(approval.coverageWarning,/Other deposits may exist/);
+  const scopedSign=(s=snapshot,a=approval,extras={})=>signCorroboratedRegtestRelease({recovery,snapshot:s,approvedReview:a,acknowledgeIncompleteCoverage:true,...extras});
+  assert.throws(()=>review(snapshot,{allowCorroboratedRegtest:true,allowConfirmedOnly:true}));
+  assert.throws(()=>sign(snapshot,approval,{allowCorroboratedRegtest:true,allowConfirmedOnly:true}));
+  assert.throws(()=>scopedSign(snapshot,approval,{acknowledgeIncompleteCoverage:false}));
+  const signed=scopedSign();
+  assert.equal(signed.inputSats,30000);assert.equal(signed.inputSats,signed.outputSats+signed.feeSats);
+  assert.equal(b.Transaction.fromRaw(hex.decode(signed.hex),{allowUnknownInputs:true}).outputsLength,1);
+  assert.throws(()=>scopedSign({...snapshot,tip:{...snapshot.tip,hash:'22'.repeat(32)}}),/changed/);
+  assert.throws(()=>scopedSign({...snapshot,reportedOutputCount:5,reportedConfirmedCount:4,unverifiedReportedConfirmedCount:3}),/changed/);
+  assert.throws(()=>scopedSign(snapshot,{...approval,coverageWarning:''}),/changed/);
+  const locked={...snapshot,tip:{...snapshot.tip,medianTimePast:contract.locktime}};
+  assert.throws(()=>scopedSign(locked,scoped(locked)),/mature/);
+  const zero={...snapshot,utxos:[],reportedOutputCount:0,reportedConfirmedCount:0,reportedPendingCount:0,unverifiedReportedConfirmedCount:0};
+  assert.match(scoped(zero).coverageWarning,/Other deposits may exist/);
+  assert.throws(()=>scopedSign(zero,scoped(zero)),/mature/);
+  for(const bad of [
+    {...snapshot,complete:true},{...snapshot,confirmedComplete:true},{...snapshot,address:other.contract.address},
+    {...snapshot,coreVerifiedReturnedOutputs:false},{...snapshot,publicIndexAgreement:false},
+    {...snapshot,publicIndexes:['mempool.space']},{...snapshot,reportedOutputCount:5},
+    {...snapshot,windowLimit:101},{...snapshot,windowLimit:2},{...snapshot,unverifiedReportedConfirmedCount:1},
+    {...snapshot,utxos:[{...row,confirmed:false,confirmations:0}]},{...snapshot,utxos:[{...row,confirmations:999}]},
+    {...snapshot,utxos:[{...row,value:29999}]},{...snapshot,utxos:[{...row,unspent:false}]},
+    {...snapshot,fresh:false},snap([row])]){
+    assert.throws(()=>scoped(bad));
+  }
+  const main=reconstructContract(recovery.words,contract.date,'mainnet');
+  assert.throws(()=>scoped({...snapshot,network:'mainnet',address:main.address},{contract:main,destination:b.p2wpkh(hex.decode(other.contract.publicKey)).address}),/regtest only/);
+  assert.throws(()=>scopedSign(snapshot,approval,{recovery:{...main,words:recovery.words}}),/Regtest/);
+});

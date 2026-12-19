@@ -31,3 +31,9 @@ test('official unmodified Retail logo is pinned and the only new static asset ro
     const source=read(p);assert.match(source,/'web\/bc1q21-logo\.png'/);assert.match(source,/png:'image\/png'/);
   }
 });
+
+test('provisional verified-output trial has no browser, offline or public relay entrypoint',()=>{
+  for(const p of ['web/fundraiser.mjs','web/workflow.mjs','web/node-client.mjs','offline/recovery-ui.js','server/relay.mjs','tools/serve-development.mjs']){
+    assert.doesNotMatch(read(p),/reviewCorroboratedRegtestRelease|signCorroboratedRegtestRelease|createCorroboratedRegtestWindow|externalWindowLimit/);
+  }
+});

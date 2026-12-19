@@ -85,3 +85,54 @@ test('explicit config, malformed index, count and request bounds, concurrent cal
   const b=createBlockstreamIndex({operatorApproved:true,fetcher:f.fetcher});
   assert.throws(()=>b.utxos(address+'?url=https://evil.invalid'));assert.throws(()=>b.raw(id+'/../'));
 });
+
+test('1,201 distinct reported parents: bounded regtest window verifies only largest 25, never claims complete',async()=>{
+  const {createCorroboratedRegtestWindow}=await import('../server/corroborated-discovery.mjs');
+  const large=Array.from({length:1201},(_,i)=>({...row,txid:(i+1).toString(16).padStart(64,'0'),value:10000+i}));
+  const pending={...row,txid:'ff'.repeat(32),value:50000,status:{confirmed:false}};
+  const all=[...large,pending], lookup=new Map(large.map(r=>[r.txid,r]));
+  const calls=[],requests=[];let changed=false;
+  const rpc=async(method,...args)=>{
+    calls.push(method);switch(method){
+      case 'validateaddress':return {isvalid:true,address,scriptPubKey:script};
+      case 'getblockchaininfo':return {chain:'regtest',initialblockdownload:false,headers:101,blocks:101,bestblockhash:tip,mediantime:1800000000};
+      case 'getblockhash':return block;
+      case 'getrawtransaction':throw Error('Simulated historical pruned block');
+      case 'decoderawtransaction':return {txid:args[0],vin:[{txid:'22'.repeat(32)}],vout:[{n:0,value:lookup.get(args[0]).value/1e8,scriptPubKey:{hex:script}}]};
+      case 'gettxout':return {bestblock:tip,confirmations:2,value:lookup.get(args[0]).value/1e8,scriptPubKey:{hex:script},coinbase:false};
+      default:throw Error('Forbidden RPC '+method);
+    }
+  };
+  const fetcher=async(url)=>{
+    const u=new URL(url);requests.push(u.pathname);
+    const listed=changed?all.slice(1):all;
+    if(u.pathname.endsWith('/hash'))return plain(tip);
+    if(u.pathname.endsWith('/utxo'))return json(listed);
+    if(u.pathname.endsWith('/'+address)){
+      const st=statsFor(changed?large.slice(1):large);
+      st.mempool_stats={...blank,funded_txo_count:1,funded_txo_sum:pending.value,tx_count:1};return json(st);
+    }
+    const id=u.pathname.split('/')[3];
+    assert.ok(lookup.has(id));return plain(id);
+  };
+  const opts={network:'regtest',operatorApprovedIndexes:true,rpc,fetcher};
+  const d=createCorroboratedRegtestWindow(opts);
+  const s=await d.discover(address);
+  assert.equal(s.complete,false);assert.equal(s.coverage,'verified-known-outputs');assert.equal(s.address,address);
+  assert.equal(s.reportedOutputCount,1202);assert.equal(s.reportedConfirmedCount,1201);
+  assert.equal(s.reportedPendingCount,1);assert.equal(s.unverifiedReportedConfirmedCount,1176);
+  assert.equal(s.utxos.length,25);assert.deepEqual(s.utxos.map(r=>r.txid),large.slice(-25).reverse().map(r=>r.txid));
+  assert.equal(s.utxos.every(r=>r.confirmed),true);
+  assert.equal(requests.length,37);assert.equal(calls.filter(x=>x==='gettxout').length,25);
+  assert.ok(calls.length<=103);assert.ok(!calls.some(x=>['getrawmempool','scantxoutset'].includes(x)));
+  assert.throws(()=>createCorroboratedRegtestWindow({...opts,network:'mainnet'}),/regtest only/);
+  assert.throws(()=>discovery(fixture({network:'mainnet'}),{externalWindowLimit:1}));
+  assert.throws(()=>createCorroboratedRegtestWindow({...opts,windowLimit:101}));
+  await assert.rejects(()=>createCorroboratedRegtestWindow({...opts,maxRequests:12}).discover(address),/budget/);
+  // Change an unselected row coherently at BOTH providers during lookup:
+  // even a change outside the selected window invalidates the whole result.
+  await assert.rejects(()=>createCorroboratedRegtestWindow({...opts,rpc:async(method,...args)=>{
+    if(method==='gettxout')changed=true;
+    return rpc(method,...args);
+  }}).discover(address),/changed/);
+});

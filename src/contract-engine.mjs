@@ -124,13 +124,27 @@ function outpoint(row) {
 // Each listed row includes the full raw parent and the status from a node
 // snapshot. Reject inconsistent/malformed raw data; this cannot establish
 // completeness/freshness without an authoritative transport adapter.
-function decodeSnapshot(snapshot, contractScript, network, {allowConfirmedOnly=false,contractAddress}={}) {
+function decodeSnapshot(snapshot, contractScript, network, {allowConfirmedOnly=false,allowCorroboratedRegtest=false,contractAddress}={}) {
   const confirmedOnly=allowConfirmedOnly===true&&snapshot?.complete===false&&snapshot.confirmedComplete===true&&
     snapshot.coverage==='confirmed-only'&&snapshot.completenessSource==='operator-core-confirmed-scan'&&
     snapshot.pendingCoverage==='not-checked'&&snapshot.address===contractAddress&&
     Number.isSafeInteger(snapshot.chainHeight)&&snapshot.chainHeight>=0;
+  const count=(n,max=10000)=>Number.isSafeInteger(n)&&n>=0&&n<=max;
+  const verifiedWindow=allowCorroboratedRegtest===true&&network==='regtest'&&
+    snapshot?.network==='regtest'&&snapshot.complete===false&&snapshot.confirmedComplete===undefined&&
+    snapshot.coverage==='verified-known-outputs'&&snapshot.completenessSource==='external-index-unverified'&&
+    snapshot.coreVerifiedReturnedOutputs===true&&snapshot.publicIndexAgreement===true&&
+    same(snapshot.publicIndexes,['mempool.space','blockstream.info'])&&
+    snapshot.pendingCoverage==='not-verified'&&snapshot.address===contractAddress&&
+    count(snapshot.chainHeight,0xffffffff)&&count(snapshot.reportedOutputCount)&&
+    count(snapshot.reportedConfirmedCount)&&count(snapshot.reportedPendingCount)&&
+    count(snapshot.unverifiedReportedConfirmedCount)&&
+    count(snapshot.windowLimit,100)&&snapshot.windowLimit>0&&Array.isArray(snapshot.utxos)&&
+    snapshot.reportedOutputCount===snapshot.reportedConfirmedCount+snapshot.reportedPendingCount&&
+    snapshot.utxos.length===Math.min(snapshot.reportedConfirmedCount,snapshot.windowLimit)&&
+    snapshot.unverifiedReportedConfirmedCount===snapshot.reportedConfirmedCount-snapshot.utxos.length;
   if (!snapshot || snapshot.network!==network || snapshot.fresh!==true ||
-      (snapshot.complete!==true&&!confirmedOnly) || (snapshot.complete===true&&(snapshot.coverage==='confirmed-only'||['external-index-unverified','operator-core-confirmed-scan'].includes(snapshot.completenessSource))) ||
+      (snapshot.complete!==true&&!confirmedOnly&&!verifiedWindow) || (snapshot.complete===true&&(['confirmed-only','verified-known-outputs'].includes(snapshot.coverage)||['external-index-unverified','operator-core-confirmed-scan'].includes(snapshot.completenessSource))) ||
       !validTip(snapshot.tip) || !Array.isArray(snapshot.utxos))
     fail('Unavailable, stale or wrong-network chain snapshot');
   const cache=new Map(),seen=new Set(),listed=[],decodedPrevouts=[],parents=new Map();
@@ -140,7 +154,7 @@ function decodeSnapshot(snapshot, contractScript, network, {allowConfirmedOnly=f
     seen.add(id);
     amount(row.value,0);
     if(row.unspent!==true || typeof row.confirmed!=='boolean') fail('Unverified output status');
-    if(confirmedOnly&&(row.confirmed!==true||!Number.isSafeInteger(row.confirmations)||row.confirmations<1||
+    if((confirmedOnly||verifiedWindow)&&(row.confirmed!==true||!Number.isSafeInteger(row.confirmations)||row.confirmations<1||
       row.confirmations>snapshot.chainHeight+1||typeof row.coinbase!=='boolean'))fail('Unverified confirmed-only output');
     if(typeof row.rawHex!=='string' || row.rawHex.length>MAX_PARENT_BYTES*2 ||
         !/^(?:[0-9a-f]{2})+$/.test(row.rawHex)) fail('Invalid raw funding transaction');
@@ -168,18 +182,25 @@ function decodeSnapshot(snapshot, contractScript, network, {allowConfirmedOnly=f
       ...(immature?{pendingReason:'immature-coinbase'}:{})});
     decodedPrevouts.push({txid:row.txid,vout:row.vout,value:row.value,scriptPubKey:contractScript});
   }
-  return {listed,decodedPrevouts,parents,confirmedOnly};
+  return {listed,decodedPrevouts,parents,confirmedOnly,verifiedWindow};
 }
-function constructReview({contract,snapshot,destination,feeRate,maxTotalFeeSats,allowConfirmedOnly=false}) {
+function constructReview({contract,snapshot,destination,feeRate,maxTotalFeeSats,allowConfirmedOnly=false,allowCorroboratedRegtest=false}) {
   const c=canonicalPublicContract(contract);
   const script=destinationScript(destination,c.network);
-  const decoded=decodeSnapshot(snapshot,c.scriptPubKey,c.network,{allowConfirmedOnly,contractAddress:c.address});
+  const decoded=decodeSnapshot(snapshot,c.scriptPubKey,c.network,{allowConfirmedOnly,allowCorroboratedRegtest,contractAddress:c.address});
   const plan=planRelease({locktime:c.locktime,medianTimePast:snapshot.tip.medianTimePast,
     contractScript:c.scriptPubKey,listed:decoded.listed,decodedPrevouts:decoded.decodedPrevouts,
     fresh:true,complete:true,destinationScript:script,feeRate,maxTotalFeeSats});
   const order=(a,b)=>a.txid.localeCompare(b.txid)||a.vout-b.vout;
   return {review:{network:c.network,contractAddress:c.address,destination,feeRate,maxTotalFeeSats,
     ...(decoded.confirmedOnly?{coverage:'confirmed-only',pendingCoverage:'not-checked'}:{}),
+    ...(decoded.verifiedWindow?{coverage:'verified-known-outputs',completeness:'not-proven',
+      pendingCoverage:'not-verified',windowLimit:snapshot.windowLimit,
+      verifiedOutputCount:snapshot.utxos.length,reportedOutputCount:snapshot.reportedOutputCount,
+      reportedConfirmedCount:snapshot.reportedConfirmedCount,reportedPendingCount:snapshot.reportedPendingCount,
+      unverifiedReportedConfirmedCount:snapshot.unverifiedReportedConfirmedCount,
+      chainHeight:snapshot.chainHeight,scopeTipHash:snapshot.tip.hash,scopeMedianTimePast:snapshot.tip.medianTimePast,
+      coverageWarning:'Only reported confirmed outputs verified in this batch. Other deposits may exist. Return to recheck and retain your recovery backup.'}:{}),
     confirmed:plan.confirmed.slice().sort(order),pending:plan.pending.slice().sort(order),
     confirmedSats:plan.confirmedSats,pendingSats:plan.pendingSats,mature:plan.mature,
     deferred:plan.deferred.slice().sort(order),totalFeeSats:plan.totalFeeSats,
@@ -188,7 +209,7 @@ function constructReview({contract,snapshot,destination,feeRate,maxTotalFeeSats,
 // Returns only public data. The UI must display the full review and obtain
 // an explicit approval. Approval is bound to the exact inputs, destination
 // and fee; a changed snapshot requires a new review.
-export function reviewRelease(options) { return constructReview(options).review; }
+export function reviewRelease(options) { return constructReview({...options,allowCorroboratedRegtest:false}).review; }
 function parseCompact(sig) {
   // Parse strict DER returned by the vetted signer for an independent verify
   // via BIP32's ECDSA verification API. No ECDSA implementation here.
@@ -262,6 +283,28 @@ export function signReviewedRelease({recovery,snapshot,approvedReview,batchIndex
     if(!review.mature || !Number.isSafeInteger(batchIndex) || batchIndex<0 ||
        batchIndex>=review.batches.length) fail('No approved mature batch');
     return signedRelease(key,c,review.batches[batchIndex],parents,review.feeRate);
+  });
+}
+
+// Separate isolated regtest experiment. No production caller or UI route.
+// Explicitly scoped approval, never a claim of exhaustive balance.
+export function reviewCorroboratedRegtestRelease(options){
+  if(options?.contract?.network!=='regtest')fail('Verified-output trial is regtest only');
+  const {review}=constructReview({...options,allowConfirmedOnly:false,allowCorroboratedRegtest:true});
+  if(review.coverage!=='verified-known-outputs')fail('Verified-output trial requires an incomplete window');
+  return review;
+}
+export function signCorroboratedRegtestRelease({recovery,snapshot,approvedReview,acknowledgeIncompleteCoverage=false}){
+  if(recovery?.network!=='regtest'||acknowledgeIncompleteCoverage!==true)
+    fail('Regtest and explicit incomplete coverage acknowledgement required');
+  return withKey(recovery.words,KEY_PATH,key=>{
+    const c=validateRecovery(recovery,key);
+    const {review,parents}=constructReview({contract:c,snapshot,destination:approvedReview?.destination,
+      feeRate:approvedReview?.feeRate,maxTotalFeeSats:approvedReview?.maxTotalFeeSats,
+      allowCorroboratedRegtest:true});
+    if(review.coverage!=='verified-known-outputs'||!same(review,approvedReview))fail('Verified-output scope or approved review changed; review again');
+    if(!review.mature||review.batches.length!==1)fail('No approved mature window batch');
+    return signedRelease(key,c,review.batches[0],parents,review.feeRate);
   });
 }
 
@@ -381,6 +424,13 @@ function constructChangeReview({contract,snapshot,pay,destination,feeRate,maxTot
   return {review:{purpose:'temporary-funding-change',network:c.network,contractAddress:c.address,
     funding:pay.address,destination,feeRate,maxTotalFeeSats,
     ...(decoded.confirmedOnly?{coverage:'confirmed-only',pendingCoverage:'not-checked'}:{}),
+    ...(decoded.verifiedWindow?{coverage:'verified-known-outputs',completeness:'not-proven',
+      pendingCoverage:'not-verified',windowLimit:snapshot.windowLimit,
+      verifiedOutputCount:snapshot.utxos.length,reportedOutputCount:snapshot.reportedOutputCount,
+      reportedConfirmedCount:snapshot.reportedConfirmedCount,reportedPendingCount:snapshot.reportedPendingCount,
+      unverifiedReportedConfirmedCount:snapshot.unverifiedReportedConfirmedCount,
+      chainHeight:snapshot.chainHeight,scopeTipHash:snapshot.tip.hash,scopeMedianTimePast:snapshot.tip.medianTimePast,
+      coverageWarning:'Only reported confirmed outputs verified in this batch. Other deposits may exist. Return to recheck and retain your recovery backup.'}:{}),
     confirmed,pending,confirmedSats,pendingSats,deferred,inputs,inputSats,maxVsize,minerFeeSats,netSats,
     setupFeeSats:0,outputs:inputs.length?[{script:destinationHex,value:netSats}]:[]},parents:decoded.parents};
 }
