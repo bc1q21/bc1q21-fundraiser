@@ -6,10 +6,13 @@ import {RegtestRpcRejected} from './regtest-rpc.mjs';
 
 export const CORE_READ_METHODS=Object.freeze(['getblockchaininfo','getchainstates','validateaddress','getblockhash','getrawtransaction','decoderawtransaction','gettxout']);
 export const CORE_REGTEST_METHODS=Object.freeze([...CORE_READ_METHODS,'testmempoolaccept','sendrawtransaction']);
+// Dedicated writer needs no UTXO enumeration or parent lookups. Both
+// credentials have enough read access to verify the same chain tip.
+export const CORE_SUBMISSION_METHODS=Object.freeze(['getblockchaininfo','getchainstates','decoderawtransaction','testmempoolaccept','sendrawtransaction']);
 const ID=/^[0-9a-f]{64}$/,ADDRESS=/^[0-9A-Za-z]{14,90}$/,HEX=/^(?:[0-9a-f]{2})+$/;
 const fail=()=>{throw Error('Restricted Core transport unavailable');};
 const int=(n,min,max)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
-function methodParams(method,p){
+function methodParams(method,p,strictSubmission=false){
   const raw=x=>typeof x==='string'&&x.length<=2000000&&HEX.test(x);
   switch(method){
     case 'getblockchaininfo':case 'getchainstates':return p.length===0;
@@ -18,7 +21,7 @@ function methodParams(method,p){
     case 'getrawtransaction':return p.length===3&&typeof p[0]==='string'&&ID.test(p[0])&&p[1]===0&&typeof p[2]==='string'&&ID.test(p[2]);
     case 'decoderawtransaction':return p.length===1&&raw(p[0]);
     case 'gettxout':return p.length===3&&typeof p[0]==='string'&&ID.test(p[0])&&int(p[1],0,0xfffffffe)&&p[2]===true;
-    case 'testmempoolaccept':return p.length===1&&Array.isArray(p[0])&&p[0].length===1&&raw(p[0][0])&&p[0][0].length<=200000;
+    case 'testmempoolaccept':return (strictSubmission?p.length===2&&p[1]===0.01:p.length===1)&&Array.isArray(p[0])&&p[0].length===1&&raw(p[0][0])&&p[0][0].length<=200000;
     case 'sendrawtransaction':return p.length===3&&raw(p[0])&&p[0].length<=200000&&p[1]===0.01&&p[2]===0;
     default:return false;
   }
@@ -56,8 +59,22 @@ export async function createRestrictedCoreRpc({network,operatorApproved=false,ma
     (network==='mainnet'&&mainnetReadOnly!==true)||(network==='regtest'&&(mainnetReadOnly||port===8332))||
     !int(port,1024,65535)||!int(timeoutMs,1000,10000)||!int(maxBytes,1024,8000000))fail();
   const user=network==='mainnet'?'bc1q21fundraiser':'bc1q21fundraiser-test';
+  return createTransport({network,user,port,credentialFile,timeoutMs,maxBytes,methods:new Set(network==='mainnet'?CORE_READ_METHODS:CORE_REGTEST_METHODS)});
+}
+
+// Phase 7D: actual authenticated HTTP on disposable regtest only. No code
+// path selects a live writer even with operatorApproved=true. Mainnet
+// writer credentials and service activation need separate owner review.
+export async function createDedicatedRegtestRpc({network,role,operatorApproved=false,port,credentialFile,timeoutMs=5000,maxBytes=4000000}={}){
+  if(network!=='regtest'||operatorApproved!==true||!['reader','submitter'].includes(role)||port===8332||
+     !int(port,1024,65535)||!int(timeoutMs,1000,10000)||!int(maxBytes,1024,8000000))fail();
+  const write=role==='submitter';
+  return createTransport({network,user:'bc1q21fundraiser-'+role+'-test',port,credentialFile,timeoutMs,maxBytes,
+    methods:new Set(write?CORE_SUBMISSION_METHODS:CORE_READ_METHODS),strictSubmission:write,
+    extraDeny:write?['gettxout','00'.repeat(32),0,true]:['testmempoolaccept',['00'],0.01]});
+}
+async function createTransport({network,user,port,credentialFile,timeoutMs,maxBytes,methods,strictSubmission=false,extraDeny}){
   const auth=await credential(credentialFile,user),url='http://127.0.0.1:'+port+'/';
-  const methods=new Set(network==='mainnet'?CORE_READ_METHODS:CORE_REGTEST_METHODS);
   let sequence=0,active=false;
   async function post(method,params,denyProbe=false){
     if(active)fail();active=true;
@@ -79,11 +96,14 @@ export async function createRestrictedCoreRpc({network,operatorApproved=false,ma
     }finally{active=false;}
   }
   const rpc=async(method,...params)=>{
-    if(!methods.has(method)||!methodParams(method,params))fail();
+    if(!methods.has(method)||!methodParams(method,params,strictSubmission))fail();
     return post(method,params);
   };
   await verifyRestrictedCoreReadiness(rpc,network);
   // Check Core itself enforces a whitelist, not merely our app-side list.
   await post('getnetworkinfo',[],true);
+  // Harmless negative probes demonstrate actual role separation at Core.
+  // Deliberately invalid raw hex cannot submit a transaction.
+  if(extraDeny)await post(extraDeny[0],extraDeny.slice(1),true);
   return rpc;
 }
