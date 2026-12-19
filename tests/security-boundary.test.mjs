@@ -22,13 +22,15 @@ test('reviewed application sources avoid persistence and DOM HTML injection sink
   for(const source of [relay,dev])assert.doesNotMatch(source,/operator-confirmed-discovery|operator-hybrid-snapshot|probe-mempool-public|corroborated-discovery|probe-mainnet-positive|public-mainnet-fixture/);
 });
 
-test('official unmodified Retail logo is pinned and the only new static asset route',()=>{
+test('Retail original and separately branded Fundraiser logo are pinned; only Fundraiser is served',()=>{
   const file=new URL('../web/bc1q21-logo.png',import.meta.url);
   assert.equal(createHash('sha256').update(readFileSync(file)).digest('hex'),'d8c415a2c21da09fb2b68e747136a78c942693913886d2226afa444d49864e24');
-  const html=read('web/index.html');assert.match(html,/<img id="retailLogo" src="\.\/bc1q21-logo\.png"/);
+  const derived=new URL('../web/fundraiser-logo.png',import.meta.url);
+  assert.equal(createHash('sha256').update(readFileSync(derived)).digest('hex'),'80b03300d316399f443cfddbe6122cc47997d6b71756c4c9cae7744c87a9dc60');
+  const html=read('web/index.html');assert.match(html,/<img id="retailLogo" src="\.\/fundraiser-logo\.png"/);
   assert.match(html,/<h1>Fundraiser<\/h1>/);assert.match(html,/href="https:\/\/bc1q21\.com" target="_blank" rel="noopener noreferrer"/);
   for(const p of ['server/relay.mjs','tools/serve-development.mjs']){
-    const source=read(p);assert.match(source,/'web\/bc1q21-logo\.png'/);assert.match(source,/png:'image\/png'/);
+    const source=read(p);assert.match(source,/'web\/fundraiser-logo\.png'/);assert.doesNotMatch(source,/'web\/bc1q21-logo\.png'/);assert.match(source,/png:'image\/png'/);
   }
 });
 
@@ -50,4 +52,11 @@ test('private scan-first discovery has no public, browser or mainnet entrypoint'
     assert.doesNotMatch(read(p),/operator-scan-first-regtest|createPrivateRegtestScanFirst|discoverBatch/);
   }
   assert.match(read('server/operator-scan-first-regtest.mjs'),/network!=='regtest'/);
+});
+
+test('mainnet candidate has no public or offline UI route, cannot submit and retains exact read-only credential boundary',()=>{
+  for(const path of ['server/relay.mjs','tools/serve-development.mjs','web/fundraiser.mjs','web/index.html','offline/recovery-ui.js']){
+    assert.doesNotMatch(read(path),/mainnet-readonly-candidate|mainnet-workflow|reviewCorroboratedMainnet|signCorroboratedMainnet/);
+  }
+  assert.doesNotMatch(read('server/mainnet-readonly-candidate.mjs'),/sendrawtransaction|testmempoolaccept|scantxoutset|createRestrictedCoreRpc/);
 });

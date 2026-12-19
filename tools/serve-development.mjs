@@ -7,8 +7,8 @@ import {fileURLToPath} from 'node:url';
 const root=dirname(dirname(fileURLToPath(import.meta.url)));
 const port=Number(process.env.PORT||8765);
 if(!Number.isInteger(port)||port<1024||port>65535)throw Error('Invalid local port');
-const routes=new Set(['web/index.html','web/bc1q21-logo.png','web/fundraiser.css','web/fundraiser.mjs','web/materials.mjs','web/workflow.mjs','web/node-client.mjs',
-  'src/contract-engine.mjs','src/contract-plan.mjs','vendor/qrcode.min.js','vendor/btc-signer.js','vendor/bip32.bundle.js',
+const routes=new Set(['web/index.html','web/fundraiser-logo.png','web/fundraiser.css','web/fundraiser.mjs','web/materials.mjs','web/workflow.mjs','web/node-client.mjs',
+  'src/contract-engine.mjs','src/contract-plan.mjs','src/mainnet-policy.mjs','vendor/qrcode.min.js','vendor/btc-signer.js','vendor/bip32.bundle.js',
   'vendor/bip39.bundle.js','vendor/scure.wordlist.english.js','tests/fundraiser-ui.html','tests/fundraiser-ui.mjs','tests/vendor/jsQR.js']);
 const mime={html:'text/html; charset=utf-8',css:'text/css; charset=utf-8',js:'text/javascript; charset=utf-8',mjs:'text/javascript; charset=utf-8',png:'image/png'};
 createServer(async(req,res)=>{

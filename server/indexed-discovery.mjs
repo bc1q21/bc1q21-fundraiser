@@ -31,11 +31,16 @@ function normalize(address,raw,stats,maxUtxos){
   if(total!==expectedAmount)fail('Index UTXO amounts do not reconcile');
   return {rows,chain,mempool};
 }
-export function createIndexedDiscovery({rpc,index,network,operatorApprovedIndex=false,externalIndex=false,maxUtxos=10000,maxMempool=100000,maxRawBytes=64000000,externalWindowLimit=null,now=()=>Date.now()}){
+export function createIndexedDiscovery(options){return indexedDiscovery(options,false);}
+export function createMainnetIndexedWindow(options){
+  if(options?.network!=='mainnet'||options.externalIndex!==true||!integer(options.externalWindowLimit,1,25))fail('Explicit mainnet window configuration required');
+  return indexedDiscovery(options,true);
+}
+function indexedDiscovery({rpc,index,network,operatorApprovedIndex=false,externalIndex=false,maxUtxos=10000,maxMempool=100000,maxRawBytes=64000000,externalWindowLimit=null,now=()=>Date.now()},mainnetWindow){
   if(typeof rpc!=='function'||!index||!['mainnet','regtest'].includes(network)||operatorApprovedIndex!==true||typeof externalIndex!=='boolean'||
     !['tip','utxos','stats','raw'].every(k=>typeof index[k]==='function')||
     !integer(maxUtxos,1,100000)||!integer(maxMempool,1,250000)||!integer(maxRawBytes,1,128000000)||
-    (externalWindowLimit!==null&&(!externalIndex||network!=='regtest'||!integer(externalWindowLimit,1,100))))fail('Approved bounded index configuration required');
+    (externalWindowLimit!==null&&(!externalIndex||(network!=='regtest'&&!(network==='mainnet'&&mainnetWindow))||!integer(externalWindowLimit,1,100))))fail('Approved bounded index configuration required');
   let running=false;
   async function anchor(){
     const b=await rpc('getblockchaininfo');

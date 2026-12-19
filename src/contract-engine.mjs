@@ -1,6 +1,7 @@
 // Development-only wallet engine. No transport, storage, DOM or broadcast.
 // Vendor files are byte-identical to the reviewed Retail baseline.
 import '../vendor/btc-signer.js';
+import {MAINNET_SETUP_FEE_ADDRESS} from './mainnet-policy.mjs';
 import { HDKey } from '../vendor/bip32.bundle.js';
 import { bip39 } from '../vendor/bip39.bundle.js';
 import { wordlist } from '../vendor/scure.wordlist.english.js';
@@ -124,14 +125,14 @@ function outpoint(row) {
 // Each listed row includes the full raw parent and the status from a node
 // snapshot. Reject inconsistent/malformed raw data; this cannot establish
 // completeness/freshness without an authoritative transport adapter.
-function decodeSnapshot(snapshot, contractScript, network, {allowConfirmedOnly=false,allowCorroboratedRegtest=false,contractAddress}={}) {
+function decodeSnapshot(snapshot, contractScript, network, {allowConfirmedOnly=false,scopedNetwork=null,contractAddress}={}) {
   const confirmedOnly=allowConfirmedOnly===true&&snapshot?.complete===false&&snapshot.confirmedComplete===true&&
     snapshot.coverage==='confirmed-only'&&snapshot.completenessSource==='operator-core-confirmed-scan'&&
     snapshot.pendingCoverage==='not-checked'&&snapshot.address===contractAddress&&
     Number.isSafeInteger(snapshot.chainHeight)&&snapshot.chainHeight>=0;
   const count=(n,max=10000)=>Number.isSafeInteger(n)&&n>=0&&n<=max;
-  const verifiedWindow=allowCorroboratedRegtest===true&&network==='regtest'&&
-    snapshot?.network==='regtest'&&snapshot.complete===false&&snapshot.confirmedComplete===undefined&&
+  const verifiedWindow=scopedNetwork===network&&['regtest','mainnet'].includes(network)&&
+    snapshot?.network===network&&snapshot.complete===false&&snapshot.confirmedComplete===undefined&&
     snapshot.coverage==='verified-known-outputs'&&snapshot.completenessSource==='external-index-unverified'&&
     snapshot.coreVerifiedReturnedOutputs===true&&snapshot.publicIndexAgreement===true&&
     same(snapshot.publicIndexes,['mempool.space','blockstream.info'])&&
@@ -184,10 +185,10 @@ function decodeSnapshot(snapshot, contractScript, network, {allowConfirmedOnly=f
   }
   return {listed,decodedPrevouts,parents,confirmedOnly,verifiedWindow};
 }
-function constructReview({contract,snapshot,destination,feeRate,maxTotalFeeSats,allowConfirmedOnly=false,allowCorroboratedRegtest=false}) {
+function constructReview({contract,snapshot,destination,feeRate,maxTotalFeeSats,allowConfirmedOnly=false,scopedNetwork=null}) {
   const c=canonicalPublicContract(contract);
   const script=destinationScript(destination,c.network);
-  const decoded=decodeSnapshot(snapshot,c.scriptPubKey,c.network,{allowConfirmedOnly,allowCorroboratedRegtest,contractAddress:c.address});
+  const decoded=decodeSnapshot(snapshot,c.scriptPubKey,c.network,{allowConfirmedOnly,scopedNetwork,contractAddress:c.address});
   const plan=planRelease({locktime:c.locktime,medianTimePast:snapshot.tip.medianTimePast,
     contractScript:c.scriptPubKey,listed:decoded.listed,decodedPrevouts:decoded.decodedPrevouts,
     fresh:true,complete:true,destinationScript:script,feeRate,maxTotalFeeSats});
@@ -209,7 +210,7 @@ function constructReview({contract,snapshot,destination,feeRate,maxTotalFeeSats,
 // Returns only public data. The UI must display the full review and obtain
 // an explicit approval. Approval is bound to the exact inputs, destination
 // and fee; a changed snapshot requires a new review.
-export function reviewRelease(options) { return constructReview({...options,allowCorroboratedRegtest:false}).review; }
+export function reviewRelease(options) { return constructReview({...options,scopedNetwork:null}).review; }
 function parseCompact(sig) {
   // Parse strict DER returned by the vetted signer for an independent verify
   // via BIP32's ECDSA verification API. No ECDSA implementation here.
@@ -289,19 +290,23 @@ export function signReviewedRelease({recovery,snapshot,approvedReview,batchIndex
 // Separate isolated regtest experiment. No production caller or UI route.
 // Explicitly scoped approval, never a claim of exhaustive balance.
 export function reviewCorroboratedRegtestRelease(options){
-  if(options?.contract?.network!=='regtest')fail('Verified-output trial is regtest only');
-  const {review}=constructReview({...options,allowConfirmedOnly:false,allowCorroboratedRegtest:true});
+  return reviewScopedRelease(options,'regtest');
+}
+function reviewScopedRelease(options,network){
+  if(options?.contract?.network!==network)fail('Verified-output trial is '+network+' only');
+  const {review}=constructReview({...options,allowConfirmedOnly:false,scopedNetwork:network});
   if(review.coverage!=='verified-known-outputs')fail('Verified-output trial requires an incomplete window');
   return review;
 }
-export function signCorroboratedRegtestRelease({recovery,snapshot,approvedReview,acknowledgeIncompleteCoverage=false}){
-  if(recovery?.network!=='regtest'||acknowledgeIncompleteCoverage!==true)
-    fail('Regtest and explicit incomplete coverage acknowledgement required');
+export function signCorroboratedRegtestRelease(options){return signScopedRelease(options,'regtest');}
+function signScopedRelease({recovery,snapshot,approvedReview,acknowledgeIncompleteCoverage=false},network){
+  if(recovery?.network!==network||acknowledgeIncompleteCoverage!==true)
+    fail((network==='regtest'?'Regtest':'Mainnet')+' and explicit incomplete coverage acknowledgement required');
   return withKey(recovery.words,KEY_PATH,key=>{
     const c=validateRecovery(recovery,key);
     const {review,parents}=constructReview({contract:c,snapshot,destination:approvedReview?.destination,
       feeRate:approvedReview?.feeRate,maxTotalFeeSats:approvedReview?.maxTotalFeeSats,
-      allowCorroboratedRegtest:true});
+      scopedNetwork:network});
     if(review.coverage!=='verified-known-outputs'||!same(review,approvedReview))fail('Verified-output scope or approved review changed; review again');
     if(!review.mature||review.batches.length!==1)fail('No approved mature window batch');
     return signedRelease(key,c,review.batches[0],parents,review.feeRate);
@@ -312,15 +317,15 @@ export function signCorroboratedRegtestRelease({recovery,snapshot,approvedReview
 // explicit configured fee address, not a production address embedded in code.
 // The production interface must pin and verify its approved fee address.
 function constructFundingReview({contract,snapshot,funding,feeAddress,contributionSats,
-                                  feeRate,maxTotalFeeSats,allowCorroboratedRegtest=false}) {
+                                  feeRate,maxTotalFeeSats,scopedNetwork=null}) {
   const c=canonicalPublicContract(contract);
   if(!Number.isSafeInteger(feeRate)||feeRate<1||feeRate>1000||
      !Number.isSafeInteger(maxTotalFeeSats)||maxTotalFeeSats<=0) fail('Invalid funding fee limits');
   const fundingScript=destinationScript(funding,c.network);
   const feeScript=destinationScript(feeAddress,c.network);
   if(funding===feeAddress) fail('Fee and funding addresses must differ');
-  const decoded=decodeSnapshot(snapshot,fundingScript,c.network,{allowCorroboratedRegtest,contractAddress:funding});
-  if(allowCorroboratedRegtest&&!decoded.verifiedWindow)fail("Verified funding window required");
+  const decoded=decodeSnapshot(snapshot,fundingScript,c.network,{scopedNetwork,contractAddress:funding});
+  if(scopedNetwork&&!decoded.verifiedWindow)fail("Verified funding window required");
   const zeroValue=decoded.listed.filter(x=>x.confirmed&&x.value===0).sort((a,b)=>a.txid.localeCompare(b.txid)||a.vout-b.vout);
   const inputs=decoded.listed.filter(x=>x.confirmed&&x.value>0).sort((a,b)=>a.txid.localeCompare(b.txid)||a.vout-b.vout);
   const pending=decoded.listed.filter(x=>!x.confirmed).sort((a,b)=>a.txid.localeCompare(b.txid)||a.vout-b.vout);
@@ -346,23 +351,23 @@ export function reviewInitialFunding({recovery,snapshot,feeAddress,contributionS
 }
 export function reviewCorroboratedRegtestInitialFunding({recovery,snapshot,feeAddress,contributionSats,feeRate,maxTotalFeeSats}) {
   if(recovery?.network!=='regtest')fail('Regtest only');
-  return constructFundingReview({contract:recoverContract(recovery),snapshot,funding:fundingAddress(recovery),feeAddress,contributionSats,feeRate,maxTotalFeeSats,allowCorroboratedRegtest:true}).review;
+  return constructFundingReview({contract:recoverContract(recovery),snapshot,funding:fundingAddress(recovery),feeAddress,contributionSats,feeRate,maxTotalFeeSats,scopedNetwork:'regtest'}).review;
 }
 export function signCorroboratedRegtestInitialFunding(options) {
   if(options.recovery?.network!=='regtest'||options.acknowledgeIncompleteCoverage!==true||options.approvedReview?.coverage!=='verified-known-outputs')fail('Explicit limited coverage approval required');
-  return signInitialFunding({...options,allowCorroboratedRegtest:true});
+  return signInitialFunding({...options,scopedNetwork:'regtest'});
 }
 export function signReviewedInitialFunding(options) {
-  return signInitialFunding({...options,allowCorroboratedRegtest:false});
+  return signInitialFunding({...options,scopedNetwork:null});
 }
-function signInitialFunding({recovery,snapshot,approvedReview,configuredFeeAddress,allowCorroboratedRegtest}) {
+function signInitialFunding({recovery,snapshot,approvedReview,configuredFeeAddress,scopedNetwork}) {
   const c=recoverContract(recovery);
   return withKey(recovery.words,FUNDING_PATH,key=>{
     const pay=btc.p2wpkh(key.publicKey,networkFor(c.network));
     if(approvedReview?.feeAddress!==configuredFeeAddress) fail('Configured fee address mismatch');
     const {review,parents}=constructFundingReview({contract:c,snapshot,funding:pay.address,
       feeAddress:configuredFeeAddress,contributionSats:approvedReview?.contributionSats,
-      feeRate:approvedReview?.feeRate,maxTotalFeeSats:approvedReview?.maxTotalFeeSats,allowCorroboratedRegtest});
+      feeRate:approvedReview?.feeRate,maxTotalFeeSats:approvedReview?.maxTotalFeeSats,scopedNetwork});
     if(!same(review,approvedReview)) fail('Funding snapshot or approved review changed; review again');
     const result=signFundingKeyTransaction(key,pay,review,parents);
     return {...result,contractSats:review.contributionSats,setupFeeSats:review.setupFeeSats,changeSats:review.changeSats};
@@ -463,4 +468,24 @@ export function signReviewedFundingChange({recovery,snapshot,approvedReview,allo
     if(result.outputSats!==review.netSats)fail('Funding change accounting mismatch');
     return {...result,purpose:review.purpose,setupFeeSats:0};
   });
+}
+
+// Mainnet-shaped candidate: isolated from the regtest UI/relay. These local
+// operations do not fetch, transmit, or activate a production route.
+export function reviewCorroboratedMainnetRelease(options){
+  return reviewScopedRelease(options,'mainnet');
+}
+export function signCorroboratedMainnetRelease(options){
+  return signScopedRelease(options,'mainnet');
+}
+export function reviewCorroboratedMainnetInitialFunding({recovery,snapshot,contributionSats,feeRate,maxTotalFeeSats,feeAddress=MAINNET_SETUP_FEE_ADDRESS}){
+  if(recovery?.network!=='mainnet'||feeAddress!==MAINNET_SETUP_FEE_ADDRESS)fail('Mainnet fee pin or network mismatch');
+  return constructFundingReview({contract:recoverContract(recovery),snapshot,funding:fundingAddress(recovery),
+    feeAddress:MAINNET_SETUP_FEE_ADDRESS,contributionSats,feeRate,maxTotalFeeSats,scopedNetwork:'mainnet'}).review;
+}
+export function signCorroboratedMainnetInitialFunding(options){
+  if(options?.recovery?.network!=='mainnet'||options.acknowledgeIncompleteCoverage!==true||
+    options.approvedReview?.coverage!=='verified-known-outputs'||options.approvedReview?.feeAddress!==MAINNET_SETUP_FEE_ADDRESS||
+    (options.configuredFeeAddress!==undefined&&options.configuredFeeAddress!==MAINNET_SETUP_FEE_ADDRESS))fail('Mainnet fee pin, network or coverage approval mismatch');
+  return signInitialFunding({...options,configuredFeeAddress:MAINNET_SETUP_FEE_ADDRESS,scopedNetwork:'mainnet'});
 }

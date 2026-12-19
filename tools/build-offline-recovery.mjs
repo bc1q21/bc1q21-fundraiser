@@ -17,7 +17,7 @@ const bip32=once(read('vendor/bip32.bundle.js'),'export {\n  HDKey\n};','');
 const bip39=once(read('vendor/bip39.bundle.js'),'export {\n  esm_exports as bip39\n};','');
 const wordlist=once(read('vendor/scure.wordlist.english.js'),'export const wordlist','const wordlist');
 const plan=read('src/contract-plan.mjs').replace(/^export /gm,'');
-let engine=read('src/contract-engine.mjs').replace(/^import[\s\S]*?;\n/gm,'').replace(/^export /gm,'');
+let engine=read('src/contract-engine.mjs').split('// Mainnet-shaped candidate:')[0].replace(/^import[\s\S]*?;\n/gm,'').replace(/^export /gm,'');
 if(/^\s*(?:import|export)\s/m.test(engine)||/^\s*(?:import|export)\s/m.test(plan))throw Error('Unexpected module statement');
 const bundle=[
   "'use strict';",

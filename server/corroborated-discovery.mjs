@@ -2,7 +2,7 @@
 // plus existing Core per-output validation. NOT a completeness proof,
 // used by explicit isolated fixtures only; no public scan or production signing route.
 import {createMempoolIndex,createBlockstreamIndex} from './mempool-index.mjs';
-import {createIndexedDiscovery} from './indexed-discovery.mjs';
+import {createIndexedDiscovery,createMainnetIndexedWindow} from './indexed-discovery.mjs';
 const fail=s=>{throw Error(s);};
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const ID=/^[0-9a-f]{64}$/;
@@ -29,13 +29,14 @@ function rowView(rows,maxUtxos){
       {height:r.status.block_height,hash:r.status.block_hash}:{})};
   }).sort((a,b)=>a.key.localeCompare(b.key));
 }
-export function createCorroboratedDiscovery({rpc,network,operatorApprovedIndexes=false,fetcher,
-  deadlineMs=40000,maxUtxos=2000,maxRawBytes=8000000,maxRequests=2100,externalWindowLimit=null}={}){
+export function createCorroboratedDiscovery(options={}){return corroboratedDiscovery(options,false);}
+function corroboratedDiscovery({rpc,network,operatorApprovedIndexes=false,fetcher,
+  deadlineMs=40000,maxUtxos=2000,maxRawBytes=8000000,maxRequests=2100,externalWindowLimit=null}={},mainnetWindow=false){
   if(typeof rpc!=='function'||operatorApprovedIndexes!==true||!['mainnet','regtest'].includes(network)||
     (network==='regtest'&&typeof fetcher!=='function')||
     !int(deadlineMs,100,60000)||!int(maxUtxos,1,10000)||!int(maxRawBytes,1024,16000000)||
     !int(maxRequests,12,10000)||
-    (externalWindowLimit!==null&&(network!=='regtest'||!int(externalWindowLimit,1,100))))fail('Explicit bounded two-index configuration required');
+    (externalWindowLimit!==null&&((network!=='regtest'&&!(network==='mainnet'&&mainnetWindow))||!int(externalWindowLimit,1,100))))fail('Explicit bounded two-index configuration required');
   const options={operatorApproved:true,fetcher:fetcher??globalThis.fetch};
   const primary=createMempoolIndex(options),secondary=createBlockstreamIndex(options);
   let active=false;
@@ -68,7 +69,8 @@ export function createCorroboratedDiscovery({rpc,network,operatorApprovedIndexes
       raw:id=>call(primary,'raw',[id])
     };
     try{
-      const snap=await createIndexedDiscovery({rpc:core,index,network,operatorApprovedIndex:true,
+      const discover=mainnetWindow?createMainnetIndexedWindow:createIndexedDiscovery;
+      const snap=await discover({rpc:core,index,network,operatorApprovedIndex:true,
         externalIndex:true,maxUtxos,maxRawBytes,externalWindowLimit}).discover(address);
       check();
       // Preserve the existing explicit unverified-source signing denylist.
@@ -90,4 +92,14 @@ export function createCorroboratedRegtestWindow(options={}){
   return createCorroboratedDiscovery({...options,network:'regtest',
     externalWindowLimit:limit,maxUtxos:options.maxUtxos??10000,
     maxRequests:Math.min(options.maxRequests??12+limit,12+limit)});
+}
+
+// Operator-gated mainnet-shaped read-only candidate. No public route.
+// Explicit fetcher is mandatory (including synthetic testing).
+export function createCorroboratedMainnetReadOnlyWindow(options={}){
+  const limit=options.windowLimit??25;
+  if(options.network!=='mainnet'||options.operatorApprovedIndexes!==true||
+     typeof options.fetcher!=='function'||!int(limit,1,25))fail('Explicit mainnet read-only window configuration required');
+  return corroboratedDiscovery({...options,externalWindowLimit:limit,maxUtxos:options.maxUtxos??10000,
+    maxRequests:Math.min(options.maxRequests??12+limit,12+limit)},true);
 }
