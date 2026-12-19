@@ -28,6 +28,17 @@ class InventoryTests(unittest.TestCase):
         self.assertTrue(a["manual_reconciliation_required"])
         self.assertNotIn("SECRET", json.dumps(a))
         self.assertTrue(inventory.summarize_processes([["bitcoind", "-conf=/different/SECRET"]])["manual_reconciliation_required"])
+    def test_fixed_public_health_urls(self):
+        self.assertEqual(inventory.HEALTH_URLS, (
+            ("RETAIL_HTTP", "https://www.bc1q21.com/app/"),
+            ("PROFESSIONAL_HTTP", "https://professional.bc1q21.com/index.html"),
+        ))
+        self.assertTrue(inventory.summarize_nginx(
+            "server_name professional.bc1q21.com;\nlocation / {\n"
+        )["professional_host_seen"])
+        self.assertFalse(inventory.summarize_nginx(
+            "server_name notprofessional.bc1q21.com;\n"
+        )["professional_host_seen"])
     def test_nginx_location_and_listener_redaction(self):
         n = inventory.summarize_nginx('server_name www.bc1q21.com;\nlocation ^~ /app/ {\nlocation /professional/ {\nauth_basic "SECRET";\n')
         self.assertTrue(n["professional_location_seen"])

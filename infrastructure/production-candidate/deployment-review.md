@@ -18,6 +18,17 @@ Core/nginx restart or merge. Do not copy this document as any live config.
 | Data | No persistent customer data, no telemetry/request logs; ephemeral digest approvals and empty safety bit | Inspect actual proxy buffering/error log and service traffic, private backups remain with user |
 | Rollback | Stop Fundraiser and disable only its route; restore pre-change nginx with test before reload; protect original configs | Verify backups incl permissions/checksums, existing app and node health; Core rollback restart requires separate approval |
 
+## Reconciled 19 December baseline (read-only)
+
+See [Phase 7E evidence](../../docs/phase-7e-reconciliation-and-poster.md).
+Retail /app/ and Professional's own public HTTPS origin /index.html both
+returned 200. Professional public access was separately owner-approved;
+the December 14 protected status is historical. Preserve actual product
+access policies and all operator/deployment authentication. A single GET
+does not prove all assets or effective security settings. Node unavailable
+on checked PATH; separate reviewed runtime qualification/install needed.
+No new node/capacity currently indicated, no stress test or change made.
+
 ## Credential reconciliation
 
 Proposed production names: bc1q21fundraiser (reader) and
@@ -32,7 +43,14 @@ included config, existing users and defaults locally before actual
 change. Preserve authorized existing access without expanding existing
 permissions; do NOT blindly set default=0 or add wildcards. Do not
 print passwords, rpcauth hashes, cookie, environment file or raw logs.
-If a change requires new existing-product access policy, pause for
+Owner inventory found no existing whitelist or explicit default, no
+detected includes/scoped auth/CLI override, and no role collision. A
+candidate default=0 after exact reconfirmation would preserve preexisting
+non-whitelisted users and restrict the two explicitly whitelisted new
+roles; not an installation instruction. Confirm actual daemon version,
+effective config and existing callers, verify both new roles and existing
+access after a separately approved restart. If a change requires new
+existing-product access policy, pause for
 owner approval. Core restart has shared-service impact.
 
 ## Staged validation plan

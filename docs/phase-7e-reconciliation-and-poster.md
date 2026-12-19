@@ -33,8 +33,8 @@ rehearsal posters are marked non-donation; no real funds.
   mainnet, owner-gated deployment, password protection and previous
   immutable release. No anonymous access change, runtime changes, or
   credential sharing; preserve this service and Retail. The record is
-  not a live detector, and the exact live Professional URL must be
-  verified (inventory check uses tentative /professional/).
+  not a live detector. See the subsequent corrected public-access baseline
+  and exact origin below; the original inventory used a tentative wrong path.
 - Previously observed VPS: 2 vCPUs, 7.8 GiB, 99 GiB available, synced
   pruned Core, no optional indexes. No evidence yet for buying capacity.
   The 7D sizing values are proposals, not installed or measured.
@@ -64,11 +64,69 @@ rehearsal posters are marked non-donation; no real funds.
 
 ## Closure conditions
 
-The controlled code and poster work can be complete while actual VPS
-reconciliation is still pending owner-supplied output. Do not claim live
-readiness or full Phase 7E closure until we assess that inventory and
-resolve uncertainties. No actual install or activation until a separate
+The controlled code and poster work and the read-only owner inventory
+are reconciled below. Formal milestone closure is subject to owner
+acceptance; this is not live readiness. No actual install or activation until a separate
 owner approval, exact configuration/rollback review, measured resource
 limits, independent security review and physical testing. Mainnet pilot
 and final merge/deployment separately approved. Provisional known-output
 coverage still applies; no two-index completeness claim.
+
+
+## 19 December — actual VPS inventory and Professional baseline correction
+
+Owner supplied the complete sanitized read-only inventory, then ran a
+separate ordinary unauthenticated GET of the verified Professional origin.
+No install, configuration modification or restart was performed.
+
+- Bitcoin CLI 30.0.0; synchronized validated pruned mainnet, one
+  chainstate, no optional indexes. Confirm actual daemon version before
+  staging. nginx and Retail active; nginx configuration test passed.
+  Retail canonical /app/ returned HTTP 200.
+- Two vCPUs, 6,411 MiB available memory, 98 GiB free disk, 994 MiB free
+  swap. Proposed Fundraiser port not in use; existing Core RPC listener
+  loopback-only. No evidence justifying additional capacity at this
+  stage. This is a snapshot, not peak-load testing. Node runtime was
+  unavailable on the checked PATH: qualify a dedicated reviewed runtime
+  before any owner-approved installation.
+- One existing named legacy RPC user/password pair, no rpcauth or
+  whitelist entries or explicit whitelist default; no proposed name
+  collision, includes, scoped/ambiguous auth syntax, extra Core process
+  or detected auth/config/data-path CLI overrides. This is compatible
+  with preserving existing access while introducing two narrowly
+  whitelisted Fundraiser roles. Candidate policy: after exact effective
+  configuration/credential review, explicitly preserve the preexisting
+  default access (rpcwhitelistdefault=0) while restricting both new
+  authenticated roles. Do not expand prior rights, change existing
+  credentials or install/restart now. Verify with positive and negative
+  role tests and independent existing-product health. The sanitized
+  inventory is a conservative heuristic, not Core's effective parser.
+- Original Professional check incorrectly targeted /professional/ and
+  returned 404. Reviewed actual Professional deployer
+  (blob d46dbed36573bd8f0876c6a1cd4f25b850c35915) and static policy
+  (blob 0de93ff50a4a32d74f58c3cd8f58fe285a77036c): canonical
+  https://professional.bc1q21.com/index.html. The December 14 protected
+  reference was superseded by the owner's separately approved December
+  15 public cutover (owner-reported eight passing checkpoints) and
+  December 16 launch acceptance, as recorded in the separate Professional
+  project. PR #48 introduced explicit protected/public deployment health
+  modes (merged commit b9e6a7866a4bbbfd7a85bf0bff578dc228542e8a);
+  that source alone did not perform the public cutover. Current owner
+  follow-up returned HTTP 200 at the correct origin, consistent with
+  that accepted public baseline. This is a single observed page status,
+  not fresh complete artifact/headers/access-policy verification. The
+  initial 404 and stale 401 expectation were inventory mistakes, not
+  evidence of a Fundraiser-caused outage/authentication change.
+- Corrected fixed health URL and added Professional server-name hint;
+  disable curl startup config for anonymous inventory GETs. No production
+  application/runtime changes. Five synthetic inventory tests pass.
+  No need to rerun the owner inventory just for the URL correction:
+  the separate correct-origin observation supplies that datum.
+
+Phase 7E development and read-only reconciliation are complete within
+this scope, pending formal owner acceptance. Preserve the existing public
+Professional and Retail baselines and protected operator/deployment
+boundaries. Actual deployment configuration, measured performance,
+security review, physical lifecycle, separate owner-approved mainnet
+pilot and deployment still outstanding. No Fundraiser activation, merge,
+new node or capacity purchase authorized.

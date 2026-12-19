@@ -15,6 +15,12 @@ CONF = Path("/home/bitcoin/.bitcoin/bitcoin.conf")
 DATA = CONF.parent
 AUTH = {"rpcuser", "rpcpassword", "rpcauth", "rpcwhitelist", "rpcwhitelistdefault"}
 ROLE_NAMES = {"bc1q21fundraiser", "bc1q21fundraiser-submit"}
+# Observed public baseline as of 19 Dec; these fixed URLs are observations,
+# not a substitute for the independent product's approved access policy.
+HEALTH_URLS = (
+    ("RETAIL_HTTP", "https://www.bc1q21.com/app/"),
+    ("PROFESSIONAL_HTTP", "https://professional.bc1q21.com/index.html"),
+)
 
 def summarize_config(raw):
     # This is a conservative inventory, NOT a substitute for Core's parser.
@@ -96,6 +102,7 @@ def summarize_nginx(raw):
     return {"retail_app_location_seen": any("/app/" in x for x in loc),
             "bitcoin_api_location_seen": any("/bitcoin/" in x for x in loc),
             "professional_location_seen": any("professional" in x for x in loc),
+            "professional_host_seen": bool(re.search(r"(?m)^\s*server_name\s+[^;]*(?<!\S)professional\.bc1q21\.com(?:\s|;)", raw)),
             "fundraiser_location_seen": any("fundraiser" in x for x in loc),
             "auth_basic_directive_seen": bool(re.search(r"(?m)^\s*auth_basic\s+", raw)),
             "canonical_host_seen": bool(re.search(r"(?m)^\s*server_name\s+[^;]*\bwww\.bc1q21\.com(?:\s|;)", raw))}
@@ -175,11 +182,11 @@ def main():
     nginx = run("nginx", "-T")
     report("NGINX_CONFIG", {"syntax_ok": nginx is not None, **(summarize_nginx(nginx) if nginx is not None else {})})
     # At most one ordinary GET per known existing site, no auth or redirects.
-    # Never display body, headers, or a private route; password challenge is
-    # a useful baseline but not proof of all auth configuration.
-    for label, path in (("RETAIL_HTTP", "/app/"), ("PROFESSIONAL_HTTP", "/professional/")):
-        value = run("curl", "-sS", "--max-time", "10", "-o", "/dev/null",
-                    "-w", "%{http_code} %{time_total}", "https://www.bc1q21.com" + path)
+    # Never display body or headers; one response is not proof of all
+    # access policy or deployed artifact integrity.
+    for label, url in HEALTH_URLS:
+        value = run("curl", "-q", "-sS", "--max-time", "10", "-o", "/dev/null",
+                    "-w", "%{http_code} %{time_total}", url)
         m = re.fullmatch(r"(\d{3}) (\d+\.\d+)", value or "")
         report(label, {"status": int(m[1]), "seconds": round(float(m[2]), 3)} if m else {"available": False})
     print("=== END READ-ONLY INVENTORY (no configuration changes or restarts) ===", flush=True)
