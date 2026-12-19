@@ -66,7 +66,8 @@ export function createCorroboratedDiscovery({rpc,network,operatorApprovedIndexes
       const snap=await createIndexedDiscovery({rpc:core,index,network,operatorApprovedIndex:true,
         externalIndex:true,maxUtxos,maxRawBytes}).discover(address);
       check();
-      return {...snap,complete:false,completenessSource:'corroborated-public-indexes-unverified',
+      // Preserve the existing explicit unverified-source signing denylist.
+      return {...snap,complete:false,completenessSource:'external-index-unverified',
         publicIndexAgreement:true,publicIndexes:['mempool.space','blockstream.info']};
     }finally{
       abort.abort();active=false;

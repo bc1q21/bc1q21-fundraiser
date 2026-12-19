@@ -44,7 +44,7 @@ test('two fixed public destinations corroborate exact rows independent of order;
   const f=fixture({network:'mainnet',secondary:[...rows].reverse().map(r=>({...r,status:{...r.status,block_time:123}}))});
   const s=await discovery(f).discover(address);
   assert.equal(s.publicIndexAgreement,true);assert.equal(s.complete,false);assert.equal(s.confirmedComplete,undefined);
-  assert.equal(s.completenessSource,'corroborated-public-indexes-unverified');
+  assert.equal(s.completenessSource,'external-index-unverified');
   assert.deepEqual(s.publicIndexes,['mempool.space','blockstream.info']);
   assert.equal(s.coreVerifiedReturnedOutputs,true);assert.equal(s.utxos.reduce((n,r)=>n+r.value,0),30000);
   assert.equal(f.calls.filter(x=>x==='gettxout').length,2);assert.equal(f.requests.length,13);

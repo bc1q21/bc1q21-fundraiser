@@ -44,7 +44,9 @@ may defer a legitimate release until they agree. A missing UTXO is not
 destroyed; it remains at the time-locked contract and can be claimed in a
 later release. That is not sufficient reason to silently describe a
 partial release as complete. The candidate always returns complete=false,
-never confirmedComplete=true, even for zero reported balance. Existing
+never confirmedComplete=true, even for zero reported balance. Preserve the
+existing external-index-unverified source classification, plus corroboration
+metadata; test that mislabelling complete=true still cannot authorize signing. Existing
 signing/receipt gates remain unchanged and this new module isn't routed
 to the public or development relay. User-facing trust/coverage decisions,
 including single-index outage fallback, require separate discussion and

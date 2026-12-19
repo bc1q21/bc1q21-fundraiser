@@ -207,3 +207,19 @@ test('temporary funding change defers extra batches explicitly instead of omitti
   assert.equal(approved.inputs.length,500);assert.equal(approved.deferred.length,1);assert.equal(approved.deferred[0].reason,'later-batch');
   assert.equal(approved.confirmedSats,approved.inputSats+approved.deferred[0].value);
 });
+
+test('two public indexes do not promote an external view to signing coverage, even if complete is mislabelled',async()=>{
+  const row={...fixture(117,30000),confirmations:2,coinbase:false};
+  const metadata={completenessSource:'external-index-unverified',publicIndexAgreement:true,publicIndexes:['mempool.space','blockstream.info']};
+  const full=snap([row]),approval=review(full);
+  for(const complete of [false,true]){
+    const external={...full,...metadata,complete};
+    assert.throws(()=>review(external,{allowConfirmedOnly:true}));
+    assert.throws(()=>sign(external,approval,{allowConfirmedOnly:true}));
+  }
+  const {reviewFundingChange}=await import('../src/contract-engine.mjs');
+  const script=hex.encode(b.OutScript.encode(b.Address(NET).decode(fundingAddress(recovery))));
+  const funding=snap([{...fixture(118,30000,true,true,script),confirmations:2,coinbase:false}]);
+  for(const complete of [false,true])assert.throws(()=>reviewFundingChange({
+    recovery,snapshot:{...funding,...metadata,complete},destination,feeRate:2,maxTotalFeeSats:5000,allowConfirmedOnly:true}));
+});
