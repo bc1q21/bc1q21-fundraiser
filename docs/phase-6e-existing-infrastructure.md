@@ -80,7 +80,10 @@ sudo -v && python3 - <<'PY'
 import json, subprocess
 
 def core(*args):
-    return json.loads(subprocess.check_output(['sudo','-n','-u','bitcoin','bitcoin-cli','-datadir=/home/bitcoin/.bitcoin',*args],text=True,timeout=15))
+    raw=subprocess.check_output(['sudo','-n','-u','bitcoin','bitcoin-cli','-datadir=/home/bitcoin/.bitcoin',*args],text=True,timeout=15).strip()
+    if not raw and args==('scantxoutset','status'):
+        return None # bitcoin-cli may render JSON null as empty stdout
+    return json.loads(raw)
 
 print('=== FUNDRAISER 6E READ-ONLY CAPACITY ===',flush=True)
 for command in [['nproc'],['free','-h'],['df','-h','/opt/bc1q21'],['vmstat','1','6'],['systemctl','is-active','nginx','bc1q21.service']]:
