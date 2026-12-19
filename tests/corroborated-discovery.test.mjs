@@ -10,12 +10,12 @@ const statsFor=rs=>({address,chain_stats:{...blank,funded_txo_count:rs.length,fu
 const json=x=>new Response(JSON.stringify(x),{headers:{'content-type':'application/json'}});
 const plain=x=>new Response(x,{headers:{'content-type':'text/plain'}});
 function fixture({primary=rows,secondary=rows,network='regtest',transform,spent=false}={}){
-  const calls=[],requests=[];
+  const calls=[],requests=[],medianTimePast=Math.floor(Date.now()/1000)-300;
   const rpc=async(method,...args)=>{
     calls.push(method);
     switch(method){
       case 'validateaddress':return {isvalid:true,address,scriptPubKey:script};
-      case 'getblockchaininfo':return {chain:network==='mainnet'?'main':'regtest',initialblockdownload:false,headers:101,blocks:101,bestblockhash:tip,mediantime:Math.floor(Date.now()/1000)-300};
+      case 'getblockchaininfo':return {chain:network==='mainnet'?'main':'regtest',initialblockdownload:false,headers:101,blocks:101,bestblockhash:tip,mediantime:medianTimePast};
       case 'getblockhash':return block;
       case 'getrawtransaction':throw Error('historical block pruned');
       case 'decoderawtransaction':return {txid:id,vin:[{txid:'22'.repeat(32)}],vout:rows.map(r=>({n:r.vout,value:r.value/1e8,scriptPubKey:{hex:script}}))};

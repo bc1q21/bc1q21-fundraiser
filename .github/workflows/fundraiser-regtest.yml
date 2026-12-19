@@ -104,3 +104,7 @@ jobs:
         if: github.event_name == 'push'
         continue-on-error: true
         run: node tools/probe-mempool-public.mjs --public-test-data-only --blockstream
+      - name: Positive mainnet P2SH public fixture cross-check (read-only)
+        if: github.event_name == 'push'
+        continue-on-error: true
+        run: node tools/probe-mainnet-positive.mjs --fixed-public-fixture-only
