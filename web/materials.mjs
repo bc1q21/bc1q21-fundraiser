@@ -32,13 +32,13 @@ export function publicMaterial(campaign,contract){
     address:contract.address,funding:'bitcoin:'+contract.address,tracking,test});
 }
 export function shareText(m){
-  return [m.test?'REGTEST DEMONSTRATION — DO NOT DONATE REAL BITCOIN':'Fundraiser · powered by bc1q21',
+  return [...(m.test?['REGTEST DEMONSTRATION — DO NOT DONATE REAL BITCOIN']:[]),
     m.title,'Beneficiary: '+m.beneficiary,m.story,'Release date: '+m.date+' (00:00 UTC; subject to Bitcoin consensus)',
     ...(m.target?[('Target: '+m.target.toLocaleString('en-US')+' sats')]:[]),
     'Funding address: '+m.address,'Track deposits: '+m.tracking+(m.test?' (demonstration only)':''),
     ...(m.beneficiaryLink?['Beneficiary link: '+m.beneficiaryLink]:[]),
     ...m.references.map((r,i)=>'Organizer-supplied reference '+(i+1)+': '+r),
-    DISCLOSURE].join('\n\n');
+    DISCLOSURE,'Create your own fundraiser: https://bc1q21.com'].join('\n\n');
 }
 export async function sanitizePhoto(file){
   if(!file)return null;
@@ -104,30 +104,18 @@ export function renderPoster(canvas,m,photo,brand){
     if(link)links.push({url:link,x,y:top,w:maxWidth,h:y-top});
   };
   const gap=n=>{y+=n;};
-  // Use the unmodified reviewed Retail logo and its official website QR.
-  // One additional PDF annotation, fixed destination (not organizer input).
-  const logoTop=y,logoW=375,logoH=211;
-  operations.push(ctx=>{
-    ctx.drawImage(brand,P,logoTop,logoW,logoH);
-    ctx.save();ctx.font='800 50px system-ui,-apple-system,"Segoe UI",sans-serif';
-    ctx.fillStyle='#375b6e';ctx.textBaseline='middle';ctx.textAlign='right';
-    ctx.fillText('Fundraiser',W-P,logoTop+logoH/2);ctx.restore();
-    ctx.fillStyle='#e5e7eb';ctx.fillRect(P,logoTop+logoH+22,available,4);
-  });
-  links.push({url:'https://bc1q21.com',x:P,y:logoTop,w:logoW,h:logoH});
-  gap(logoH+52);
   if(m.test){text('REGTEST DEMONSTRATION — DO NOT DONATE REAL BITCOIN','700 26px system-ui','#a13e13');gap(20);}
-  text(m.title,'700 58px system-ui','#264b5c',1.12);gap(14);
+  text(m.title,'800 66px system-ui','#264b5c',1.12);gap(12);
   text('Beneficiary: '+m.beneficiary,'600 32px system-ui');gap(22);
   if(photo){
-    const scale=Math.min(available/photo.width,480/photo.height),w=Math.round(photo.width*scale),h=Math.round(photo.height*scale),top=y;
-    operations.push(ctx=>ctx.drawImage(photo,P,top,w,h));gap(h+28);
+    const scale=Math.min(available/photo.width,600/photo.height),w=Math.round(photo.width*scale),h=Math.round(photo.height*scale),top=y;
+    operations.push(ctx=>ctx.drawImage(photo,Math.round((W-w)/2),top,w,h));gap(h+32);
   }
   text(m.story,'400 29px system-ui','#293e48',1.4);gap(28);
   text('Release: '+m.date+' · 00:00 UTC','700 32px system-ui');gap(8);
   text('Claim eligibility depends on Bitcoin consensus.','400 23px system-ui');gap(10);
   if(m.target){text('Target: '+m.target.toLocaleString('en-US')+' sats','600 30px system-ui');gap(16);}
-  const qrTop=y+20,qrSize=326,left=P+48,right=W/2+48;
+  const qrTop=y+20,qrSize=326,column=available/2,left=P+(column-qrSize)/2,right=left+column;
   operations.push(ctx=>{
     drawQR(ctx,m.funding,left,qrTop,qrSize);drawQR(ctx,m.tracking,right,qrTop,qrSize);
     ctx.save();ctx.fillStyle='#264b5c';ctx.font='700 28px system-ui';ctx.textBaseline='top';ctx.textAlign='center';
@@ -141,7 +129,20 @@ export function renderPoster(canvas,m,photo,brand){
   text('Tracking: '+m.tracking+(m.test?' (demo only)':''),'500 23px system-ui','#264b5c',1.35,available,P,m.tracking);gap(15);
   if(m.beneficiaryLink){text('Beneficiary: '+m.beneficiaryLink,'500 23px system-ui','#264b5c',1.35,available,P,m.beneficiaryLink);gap(8);}
   for(let i=0;i<m.references.length;i++){text('Organizer-supplied reference '+(i+1)+': '+m.references[i],'500 23px system-ui','#264b5c',1.35,available,P,m.references[i]);gap(8);}
-  gap(20);text(DISCLOSURE,'400 22px system-ui','#425963',1.35);gap(24);text('Bitcoin Layer 1 · Non-custodial','600 24px system-ui');gap(55);
+  gap(20);text(DISCLOSURE,'400 22px system-ui','#425963',1.35);gap(26);
+  // Cause first; preserve the exact official logo as a discreet attribution
+  // footer. Its small website QR is distinct from the two donation controls.
+  const logoTop=y+24,logoW=300,logoH=169;
+  operations.push(ctx=>{
+    ctx.fillStyle='#e5e7eb';ctx.fillRect(P,logoTop-24,available,3);
+    ctx.drawImage(brand,P,logoTop,logoW,logoH);
+    ctx.save();ctx.fillStyle='#375b6e';ctx.textAlign='right';ctx.textBaseline='middle';
+    ctx.font='600 27px system-ui';ctx.fillText('Create your own fundraiser',W-P,logoTop+55);
+    ctx.font='800 36px system-ui';ctx.fillText('bc1q21.com',W-P,logoTop+96);
+    ctx.restore();
+  });
+  links.push({url:'https://bc1q21.com',x:P,y:logoTop,w:available,h:logoH});
+  y=logoTop+logoH+48;
   if(y>3800)fail('Poster is too long. Shorten your story or links.');
   canvas.height=Math.ceil(y);const ctx=canvas.getContext('2d');
   ctx.fillStyle='#fff';ctx.fillRect(0,0,W,canvas.height);

@@ -5,7 +5,7 @@ import {mkdtemp,rm,readFile,mkdir,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {tmpdir} from 'node:os';
-export async function runFundraiserBrowser({url='http://127.0.0.1:8765/tests/fundraiser-ui.html',onTick=async()=>{},scopedWindowTrial=false,candidateTrial=false}={}){
+export async function runFundraiserBrowser({url='http://127.0.0.1:8765/tests/fundraiser-ui.html',onTick=async()=>{},scopedWindowTrial=false,candidateTrial=false,mountPath=""}={}){
 const profile=await mkdtemp(join(tmpdir(),'fundraiser-browser-'));
 const downloadDir=join(profile,'public-downloads');await mkdir(downloadDir);
 const browser=process.env.CHROME_BIN||'google-chrome';
@@ -29,7 +29,9 @@ try{
       const req=data.params.request;
       if(req.url.startsWith('blob:'+origin+'/')||req.url.startsWith('data:')||req.url==='about:blank')return;
       if(!req.url.startsWith(origin+'/')){privacyViolation=true;return;}
-      const path=new URL(req.url).pathname;
+      const rawPath=new URL(req.url).pathname;
+      if(mountPath&&!rawPath.startsWith(mountPath+'/')){if(rawPath==='/favicon.ico')return;privacyViolation=true;return;}
+      const path=rawPath.slice(mountPath.length);
       if(path.startsWith('/api/')){
         try{
           const body=JSON.parse(req.postData),op=path.slice(5);

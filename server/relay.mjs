@@ -65,7 +65,7 @@ async function readJson(req,maxBytes=MAX_REQUEST){
   if(!n)fail();
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
-export function createRegtestRelay({rpc,allowTestFixtures=false,minIntervalMs=100,testDiscovery,testReleaseDiscovery,testReleaseAdmission,testProductionCandidate}){
+export function createRegtestRelay({rpc,allowTestFixtures=false,minIntervalMs=100,testDiscovery,testReleaseDiscovery,testReleaseAdmission,testProductionCandidate,testMountOrigin}){
   if(typeof rpc!=='function')throw Error('Regtest RPC required');
   if(testDiscovery!==undefined&&(!allowTestFixtures||typeof testDiscovery?.discover!=='function'))throw Error('Test-only discovery configuration required');
   if(testReleaseDiscovery!==undefined&&(allowTestFixtures!==true||typeof testReleaseDiscovery?.discover!=='function'))
@@ -75,16 +75,24 @@ export function createRegtestRelay({rpc,allowTestFixtures=false,minIntervalMs=10
   if(testProductionCandidate!==undefined&&(allowTestFixtures!==true||testDiscovery||testReleaseDiscovery||testReleaseAdmission||!isProductionCandidateRegtest(testProductionCandidate)))
     throw Error('Test-only bounded candidate required');
   const candidate=Boolean(testProductionCandidate),scoped=Boolean(testReleaseDiscovery)||candidate;
+  // Explicit private reverse-proxy rehearsal only. No production origin,
+  // forwarded-host trust or automatic exposure outside the loopback.
+  if(testMountOrigin!==undefined&&(!candidate||allowTestFixtures!==true||
+    typeof testMountOrigin!=='string'||!/^http:\/\/127\.0\.0\.1:[1-9][0-9]{3,4}$/.test(testMountOrigin)||
+    Number(testMountOrigin.split(':').at(-1))>65535))throw Error('Isolated mounted rehearsal required');
+  const mount=testMountOrigin?'/fundraiser/':'/';
   const discovery=testDiscovery??createCoreDiscovery({rpc,network:'regtest',maxUtxos:10000,maxMempoolTransactions:5000});
   let active=false,last=0;
   const server=createServer({requestTimeout:15000,headersTimeout:10000,maxHeaderSize:8192},async(req,res)=>{
     res.setHeader('Cache-Control','no-store');res.setHeader('Pragma','no-cache');res.setHeader('Referrer-Policy','no-referrer');
     res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()');
     res.setHeader('X-Frame-Options',allowTestFixtures?'SAMEORIGIN':'DENY');
-    const origin='http://127.0.0.1:'+server.address()?.port;
+    const origin=testMountOrigin??('http://127.0.0.1:'+server.address()?.port);
     const reply=(code,body,maxBytes=MAX_RESPONSE)=>{const s=JSON.stringify(body);if(Buffer.byteLength(s)>maxBytes){res.writeHead(503,{'Content-Type':'application/json'});res.end('{"error":"Snapshot exceeds limit"}');return;}res.writeHead(code,{'Content-Type':'application/json'});res.end(s);};
-    if(req.headers.host!==origin.slice(7)){reply(400,{error:'Invalid host'});return;}
-    const path=req.url==='/'?'web/index.html':req.url?.slice(1);
+    if(req.socket.remoteAddress!=='127.0.0.1'||req.headers.host!==origin.slice(7)){reply(400,{error:'Invalid host'});return;}
+    if(!req.url?.startsWith(mount)){reply(404,{error:'Not found'});return;}
+    if(testMountOrigin&&req.url===mount&&req.method==='GET'){res.writeHead(302,{Location:mount+'web/index.html'});res.end();return;}
+    const path=req.url===mount?'web/index.html':req.url.slice(mount.length);
     if(req.method==='GET'&&(routes.has(path)||(allowTestFixtures&&fixtureRoutes.has(path)))){
       try{
         let b=await readFile(join(root,path));

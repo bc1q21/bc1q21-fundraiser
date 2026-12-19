@@ -76,18 +76,19 @@ async function decodePair(blob){
     const canvas=document.createElement('canvas');canvas.width=bm.width;canvas.height=bm.height;
     const ctx=canvas.getContext('2d');ctx.drawImage(bm,0,0);
     const logoCanvas=document.createElement('canvas');logoCanvas.width=400;logoCanvas.height=360;
-    const logoCtx=logoCanvas.getContext('2d');logoCtx.imageSmoothingEnabled=false;logoCtx.drawImage(canvas,68+295,60,80,72,0,0,400,360);
+    const logoCtx=logoCanvas.getContext('2d');logoCtx.imageSmoothingEnabled=false;const footerTop=canvas.height-48-169;
+    logoCtx.drawImage(canvas,68+236,footerTop,64,58,0,0,400,360);
     const pixels=logoCtx.getImageData(0,0,400,360);
     ok(globalThis.jsQR(pixels.data,pixels.width,pixels.height,{inversionAttempts:'dontInvert'})?.data==='https://bc1q21.com','official website QR mismatch');
     const payloads=[];
     for(let half=0;half<2;half++){
-      const x0=Math.floor(half*canvas.width/2),width=Math.floor(canvas.width/2),h=canvas.height;
+      const x0=Math.floor(half*canvas.width/2),width=Math.floor(canvas.width/2),h=footerTop-24;
       const pixels=ctx.getImageData(x0,0,width,h),a=pixels.data;
-      // Exclude the official branding header (including its separate QR).
+      // Exclude the official branding footer (including its separate QR).
       // Synthetic poster uses black only for funding/tracking QR modules. Crop their dark
       // bounding region plus surrounding quiet zone; no encoder metadata.
       let left=width,top=h,right=-1,bottom=-1;
-      for(let y=323;y<h;y++)for(let x=0;x<width;x++){const i=(y*width+x)*4;if(a[i]<35&&a[i+1]<35&&a[i+2]<35){left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);}}
+      for(let y=0;y<h;y++)for(let x=0;x<width;x++){const i=(y*width+x)*4;if(a[i]<35&&a[i+1]<35&&a[i+2]<35){left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);}}
       ok(right>=left&&bottom>=top,'QR pixels missing');
       const pad=24,l=Math.max(0,left-pad),t=Math.max(0,top-pad),r=Math.min(width,right+pad+1),b=Math.min(h,bottom+pad+1);
       const crop=ctx.getImageData(x0+l,t,r-l,b-t);
