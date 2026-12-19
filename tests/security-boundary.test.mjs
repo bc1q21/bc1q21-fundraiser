@@ -32,8 +32,15 @@ test('official unmodified Retail logo is pinned and the only new static asset ro
   }
 });
 
-test('provisional verified-output trial has no browser, offline or public relay entrypoint',()=>{
-  for(const p of ['web/fundraiser.mjs','web/workflow.mjs','web/node-client.mjs','offline/recovery-ui.js','server/relay.mjs','tools/serve-development.mjs']){
-    assert.doesNotMatch(read(p),/reviewCorroboratedRegtestRelease|signCorroboratedRegtestRelease|createCorroboratedRegtestWindow|externalWindowLimit/);
+test('verified-output UI and route are test-only, separate from offline, complete and production routes',()=>{
+  const ui=read('web/fundraiser.mjs'),relay=read('server/relay.mjs'),html=read('web/index.html');
+  assert.match(ui,/scopedRelease=connected&&document\.body\.dataset\.releaseWindow==='regtest'/);
+  assert.match(ui,/scopedRelease\?node\.releaseWindow\(address\):getSnapshot/);
+  assert.match(ui,/acknowledgeIncompleteCoverage:\$\('coverageApprove'\)\.checked/);
+  assert.match(relay,/allowTestFixtures!==true/);
+  assert.match(relay,/op==='release-window'&&!scoped/);
+  assert.doesNotMatch(html,/data-release-window=|data-connected=/);
+  for(const p of ['offline/recovery-ui.js','tools/serve-development.mjs','web/workflow.mjs']){
+    assert.doesNotMatch(read(p),/reviewCorroboratedRegtestRelease|signCorroboratedRegtestRelease|createCorroboratedRegtestWindow|release-window/);
   }
 });

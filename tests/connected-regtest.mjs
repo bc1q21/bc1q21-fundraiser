@@ -10,12 +10,13 @@ import {createRegtestRelay} from '../server/relay.mjs';
 import {createCoreDiscovery} from '../src/core-discovery.mjs';
 import {createOperatorConfirmedDiscovery} from '../server/operator-confirmed-discovery.mjs';
 import {createHybridDiscovery} from '../server/hybrid-discovery.mjs';
-import {createCorroboratedDiscovery} from '../server/corroborated-discovery.mjs';
+import {createCorroboratedDiscovery,createCorroboratedRegtestWindow} from '../server/corroborated-discovery.mjs';
 import {createMempoolFixture} from './mempool-fixture.mjs';
 import {runFundraiserBrowser} from './run-fundraiser-browser.mjs';
 globalThis.window=globalThis;await import('../src/contract-engine.mjs');
 const {testFeeAddress}=await import('../web/workflow.mjs');
-const hybridMode=process.argv.includes('--hybrid-fixture');
+const hybridMode=process.argv.includes('--hybrid-fixture'),windowMode=process.argv.includes('--window-fixture');
+assert.ok(!(hybridMode&&windowMode));
 const daemon=process.env.BITCOIND||'bitcoind',cli=process.env.BITCOIN_CLI||'bitcoin-cli';
 for(const t of [daemon,cli])assert.equal(spawnSync(t,['--version'],{stdio:'ignore'}).status,0);
 const port=await new Promise((resolve,reject)=>{const s=createServer();s.once('error',reject);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p));});});
@@ -35,21 +36,23 @@ try{
   rpc('setmocktime',maturity-86400);rpc('generatetoaddress',101,miner);
   const relayRpc=await createRegtestRpc({port,cookieFile:join(datadir,'regtest','.cookie')});
   const discovery=createCoreDiscovery({rpc:relayRpc,network:'regtest'});
-  const fixture=hybridMode?createMempoolFixture(rpc):null;
-  const secondFixture=hybridMode?createMempoolFixture(rpc,'https://blockstream.info'):null;
-  const corroborated=fixture?createCorroboratedDiscovery({rpc:relayRpc,network:'regtest',operatorApprovedIndexes:true,
+  const fixture=hybridMode||windowMode?createMempoolFixture(rpc):null;
+  const secondFixture=hybridMode||windowMode?createMempoolFixture(rpc,'https://blockstream.info'):null;
+  const corroborated=hybridMode?createCorroboratedDiscovery({rpc:relayRpc,network:'regtest',operatorApprovedIndexes:true,
     fetcher:(url,opts)=>new URL(url).hostname==='blockstream.info'?secondFixture.fetcher(url,opts):fixture.fetcher(url,opts)}):null;
   const note=id=>{fixture?.add(id);secondFixture?.add(id);};
   const capture=()=>{fixture?.capture();secondFixture?.capture();};
-  const hybrid=fixture?createHybridDiscovery({rpc:relayRpc,network:'regtest',operatorApprovedIndex:true,
+  const hybrid=hybridMode?createHybridDiscovery({rpc:relayRpc,network:'regtest',operatorApprovedIndex:true,
     fetcher:fixture.fetcher,verifyRegtestWithCore:true}):null;
-  const operator=fixture?createOperatorConfirmedDiscovery({rpc:relayRpc,network:'regtest',operatorApprovedIndex:true,
+  const operator=hybridMode?createOperatorConfirmedDiscovery({rpc:relayRpc,network:'regtest',operatorApprovedIndex:true,
     operatorApprovedScan:true,fetcher:fixture.fetcher}):null;
-  server=createRegtestRelay({rpc:relayRpc,allowTestFixtures:true,...(hybrid?{testDiscovery:hybrid}:{})});
+  const window=windowMode?createCorroboratedRegtestWindow({rpc:relayRpc,network:'regtest',operatorApprovedIndexes:true,windowLimit:2,
+    fetcher:(url,opts)=>new URL(url).hostname==='blockstream.info'?secondFixture.fetcher(url,opts):fixture.fetcher(url,opts)}):null;
+  server=createRegtestRelay({rpc:relayRpc,allowTestFixtures:true,...(hybrid?{testDiscovery:hybrid}:{}),...(window?{testReleaseDiscovery:window}:{})});
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
-  const state=new Set();let contractAddress;
+  const state=new Set();let contractAddress,hidden,received=0;
   const read=async (cdp,expression)=>(await cdp('Runtime.evaluate',{expression,returnByValue:true})).result?.value;
-  await runFundraiserBrowser({url:'http://127.0.0.1:'+server.address().port+'/tests/fundraiser-connected.html',onTick:async(status,cdp)=>{
+  await runFundraiserBrowser({url:'http://127.0.0.1:'+server.address().port+'/tests/fundraiser-connected.html',scopedWindowTrial:windowMode,onTick:async(status,cdp)=>{
     if(!status.startsWith('WAIT: '))return;const marker=status.slice(6);if(state.has(marker))return;state.add(marker);
     const address=await read(cdp,"document.getElementById('result').dataset.address");
     assert.ok(rpc('validateaddress',address).isvalid);
@@ -62,6 +65,7 @@ try{
       assert.equal(address,contractAddress);
       const first=donor('sendtoaddress',address,'0.00025000');note(first);
       const last=donor('sendtoaddress',address,'0.00030000');note(last);
+      if(window){hidden=last;note(donor('sendtoaddress',address,'0.00012000'));}
       if(hybrid){
         const comparedPending=await corroborated.discover(address);
         assert.equal(comparedPending.utxos.filter(x=>!x.confirmed).length,2);
@@ -71,6 +75,7 @@ try{
         assert.equal(only.pendingCoverage,'not-checked');assert.equal(only.utxos.reduce((n,x)=>n+x.value,0),10000);
       }
       rpc('generatetoaddress',1,miner);
+      if(window){fixture.omit(hidden);secondFixture.omit(hidden);}
       if(hybrid){
         fixture.omit(last);
         try{await assert.rejects(()=>corroborated.discover(address),/disagree/);}finally{fixture.omit(null);}
@@ -101,6 +106,30 @@ try{
       }
     }else if(marker==='mature'){
       rpc('setmocktime',maturity+7200);rpc('generatetoaddress',12,miner);
+      if(window){note(donor('sendtoaddress',address,'0.00017000'));secondFixture.unavailable(true);}
+    }else if(window&&marker==='restore-availability'){
+      secondFixture.unavailable(false);secondFixture.omit(null);
+    }else if(window&&marker==='restore-agreement'){
+      secondFixture.omit(hidden);
+    }else if(window&&marker==='changed-review'){
+      fixture.omit(null);secondFixture.omit(null);
+    }else if(window&&marker==='restore-hidden'){
+      fixture.omit(hidden);secondFixture.omit(hidden);
+    }else if(window&&/^confirm-window-[123]$/.test(marker)){
+      const i=Number(marker.at(-1)),amount=Number(await read(cdp,"document.getElementById('result').dataset.receipt"));
+      const gross=Number(await read(cdp,"document.getElementById('result').dataset.gross"));
+      const fees=Number(await read(cdp,"document.getElementById('result').dataset.fee"));
+      const expected=[37000,27000,30000][i-1];assert.equal(gross,expected);assert.equal(amount+fees,expected);
+      assert.equal(fees,[740,740,420][i-1]);
+      received+=amount;capture();rpc('generatetoaddress',1,miner);
+      assert.equal((await discovery.discover(address)).utxos.reduce((n,x)=>n+x.value,0),[57000,30000,0][i-1]);
+      assert.equal((await discovery.discover(recipient)).utxos.reduce((n,x)=>n+x.value,0),received);
+      assert.equal(sat(command('recipient','getbalance')),received);
+      assert.equal((await discovery.discover(testFeeAddress())).utxos.reduce((n,x)=>n+x.value,0),1000);
+    }else if(window&&marker==='reveal-omission'){
+      assert.equal((await discovery.discover(address)).utxos.reduce((n,x)=>n+x.value,0),30000);
+      const zero=await window.discover(address);assert.equal(zero.utxos.length,0);assert.equal(zero.complete,false);
+      fixture.omit(null);secondFixture.omit(null);
     }else if(marker==='confirm-release'){
       const amount=Number(await read(cdp,"document.getElementById('result').dataset.receipt"));
       assert.ok(Number.isSafeInteger(amount)&&amount>0);capture();rpc('generatetoaddress',1,miner);
@@ -115,9 +144,15 @@ try{
     }else throw Error('Unexpected connected test phase');
     await read(cdp,"document.getElementById('result').dataset.recipient="+JSON.stringify(recipient)+";document.getElementById('result').dataset.ready="+JSON.stringify(marker));
   }});
+  if(window){
+    assert.deepEqual([...state],['fund','confirm-funding','donate','mature','restore-availability','restore-agreement','changed-review','restore-hidden','confirm-window-1','confirm-window-2','reveal-omission','confirm-window-3']);
+    assert.equal(received,92100);assert.ok(fixture.count()>0&&secondFixture.count()>0);
+    console.log('PASS scoped browser release: 94,000 regtest sats across three batches; 92,100 received; 1,900 mining fees; no repeat setup fee; common omission recovered after zero view');
+  }else{
   assert.deepEqual([...state],['fund','confirm-funding','donate','mature','confirm-release']);
   if(hybrid){assert.ok(fixture.count()>0);console.log('PASS hybrid browser loopback, external HTTPS-shaped fixture, independently verified Core lifecycle; no external traffic');}
   console.log('PASS real isolated Core confirmed funding and one fee, 65,000-sat multi-input release, beneficiary receipt and zero remaining');
+  }
 }finally{
   if(server)await new Promise(r=>server.close(r));
   if(started){try{rpc('stop');}catch{}}

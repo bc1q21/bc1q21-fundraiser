@@ -85,3 +85,49 @@ test('provisional external snapshot cannot pass existing relay or browser gates;
   const client=createNodeClient({fetcher:async()=>new Response(JSON.stringify(snapshot))});
   await assert.rejects(()=>client.snapshot('bcrt1'+'a'.repeat(35)),/Invalid snapshot/);
 });
+
+test('scoped release route requires explicit fixture opt-in, regtest, exact public schema and separate incomplete view',async()=>{
+  const {rpc,calls}=fakeRpc();
+  const address='2SyntheticIndexAddress';
+  const snapshot={network:'regtest',fresh:true,complete:false,coverage:'verified-known-outputs',
+    completenessSource:'external-index-unverified',publicIndexAgreement:true,coreVerifiedReturnedOutputs:true,address,utxos:[]};
+  let result=snapshot;let lookups=0;
+  const testReleaseDiscovery={discover:async(a)=>{assert.equal(a,address);lookups++;return result;}};
+  assert.throws(()=>createRegtestRelay({rpc,testReleaseDiscovery}),/Test-only/);
+  assert.throws(()=>createRegtestRelay({rpc,allowTestFixtures:'yes',testReleaseDiscovery}),/Test-only/);
+  const defaultServer=createRegtestRelay({rpc,minIntervalMs:0});
+  await new Promise(r=>defaultServer.listen(0,'127.0.0.1',r));
+  const originOf=s=>'http://127.0.0.1:'+s.address().port;
+  const post=(s,path,body,origin=originOf(s))=>fetch(originOf(s)+path,{method:'POST',headers:{'content-type':'application/json',origin},body:JSON.stringify(body)});
+  try{
+    assert.equal((await post(defaultServer,'/api/release-window',{address})).status,404);
+    assert.doesNotMatch(await (await fetch(originOf(defaultServer)+'/web/index.html')).text(),/data-release-window/);
+  }finally{await new Promise(r=>defaultServer.close(r));}
+  const server=createRegtestRelay({rpc,allowTestFixtures:true,minIntervalMs:0,testReleaseDiscovery});
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  try{
+    assert.match(await (await fetch(originOf(server)+'/web/index.html')).text(),/data-release-window="regtest"/);
+    assert.equal((await post(server,'/api/release-window',{address},'https://evil.invalid')).status,403);
+    assert.equal((await post(server,'/api/release-window',{address,words:'SYNTHETIC PRIVATE SENTINEL'})).status,400);
+    assert.equal((await post(server,'/api/release-window',{address:'a'.repeat(600)})).status,400);
+    assert.equal(lookups,0);
+    const good=await post(server,'/api/release-window',{address});assert.equal(good.status,200);assert.equal(good.headers.get('cache-control'),'no-store');
+    assert.deepEqual(await good.json(),snapshot);
+    for(const bad of [{...snapshot,network:'mainnet'},{...snapshot,complete:true},{...snapshot,confirmedComplete:true},{...snapshot,address:'other'},{...snapshot,publicIndexAgreement:false},{...snapshot,utxos:Array(101).fill({})}]){
+      result=bad;assert.equal((await post(server,'/api/release-window',{address})).status,503);
+    }
+    assert.ok(!calls.some(c=>c[0]==='sendrawtransaction'));
+    const wrong=fakeRpc({chain:'main'});
+    await assert.rejects(()=>executePublic({rpc:wrong.rpc,op:'release-window',data:{address},testReleaseDiscovery}),/non-regtest/);
+    const normal={discover:async()=>({...snapshot,complete:true})};
+    await assert.rejects(()=>executePublic({rpc,op:'snapshot',data:{address},discovery:normal}),/Incomplete/);
+  }finally{await new Promise(r=>server.close(r));}
+  result=snapshot;
+  const sent=[];const client=createNodeClient({fetcher:async(url,opts)=>{sent.push([url,JSON.parse(opts.body)]);return new Response(JSON.stringify(result));}});
+  assert.deepEqual(await client.releaseWindow(address),snapshot);
+  assert.deepEqual(sent,[['../api/release-window',{address}]]);
+  await assert.rejects(()=>client.snapshot(address),/Invalid snapshot/);
+  for(const bad of [{...snapshot,network:'mainnet'},{...snapshot,complete:true},{...snapshot,coreVerifiedReturnedOutputs:false},{...snapshot,address:'different'}]){
+    result=bad;await assert.rejects(()=>client.releaseWindow(address),/Invalid scoped/);
+  }
+});

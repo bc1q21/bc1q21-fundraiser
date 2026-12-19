@@ -11,7 +11,7 @@ const routes=new Set(['web/index.html','web/bc1q21-logo.png','web/fundraiser.css
   'vendor/bip39.bundle.js','vendor/scure.wordlist.english.js']);
 const fixtureRoutes=new Set(['tests/fundraiser-connected.html','tests/fundraiser-connected.mjs']);
 const mime={html:'text/html; charset=utf-8',css:'text/css; charset=utf-8',js:'text/javascript; charset=utf-8',mjs:'text/javascript; charset=utf-8',png:'image/png'};
-const MAX_REQUEST=210000,MAX_RESPONSE=128000000,MAX_FEE_SATS=1000000;
+const MAX_REQUEST=210000,MAX_RESPONSE=128000000,MAX_WINDOW_RESPONSE=18000000,MAX_FEE_SATS=1000000;
 const CSP="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'self'";
 const fail=()=>{throw Error('Invalid request');};
 export function exactKeys(value,keys){
@@ -20,7 +20,7 @@ export function exactKeys(value,keys){
   return value;
 }
 export function validatePublicRequest(op,data){
-  if(op==='snapshot'){
+  if(op==='snapshot'||op==='release-window'){
     exactKeys(data,['address']);if(typeof data.address!=='string'||!/^[0-9A-Za-z]{14,90}$/.test(data.address))fail();
   }else if(op==='tip'){exactKeys(data,[]);}
   else if(op==='preflight'||op==='broadcast'){
@@ -40,13 +40,23 @@ async function requireRegtest(rpc){
 }
 // Preflight and broadcast are separate. Re-check accepted bytes, exact fee
 // and network on the same node immediately before explicit submission.
-export async function executePublic({rpc,discovery,op,data}){
+export async function executePublic({rpc,discovery,testReleaseDiscovery,op,data}){
   validatePublicRequest(op,data);
   const tip=await requireRegtest(rpc);
   if(op==='tip')return tip;
+  if(op==='release-window'){
+    if(typeof testReleaseDiscovery?.discover!=='function')throw Error('Test-only release window unavailable');
+    const snap=await testReleaseDiscovery.discover(data.address);
+    if(snap?.network!=='regtest'||snap.fresh!==true||snap.complete!==false||snap.confirmedComplete!==undefined||
+      snap.coverage!=='verified-known-outputs'||snap.completenessSource!=='external-index-unverified'||
+      snap.coreVerifiedReturnedOutputs!==true||snap.publicIndexAgreement!==true||
+      snap.address!==data.address||!Array.isArray(snap.utxos)||snap.utxos.length>100)
+      throw Error('Invalid scoped discovery');
+    return snap;
+  }
   if(op==='snapshot'){
     const snap=await discovery.discover(data.address);
-    if(snap.network!=='regtest'||snap.fresh!==true||snap.complete!==true)throw Error('Incomplete discovery');
+    if(snap.network!=='regtest'||snap.fresh!==true||snap.complete!==true||snap.coverage==='verified-known-outputs'||snap.completenessSource==='external-index-unverified')throw Error('Incomplete discovery');
     return snap;
   }
   const accept=await preflightSignedTransaction({rpc,network:'regtest',hex:data.hex,expectedTxid:data.txid});
@@ -60,17 +70,20 @@ export async function executePublic({rpc,discovery,op,data}){
   if(txid!==data.txid)throw Error('Node returned unexpected transaction ID');
   return {accepted:true,txid};
 }
-async function readJson(req){
+async function readJson(req,maxBytes=MAX_REQUEST){
   if(req.headers['content-type']!=='application/json'||req.headers['content-encoding']!==undefined)fail();
-  if(req.headers['content-length']!==undefined&&(!/^\d+$/.test(req.headers['content-length'])||Number(req.headers['content-length'])>MAX_REQUEST))fail();
+  if(req.headers['content-length']!==undefined&&(!/^\d+$/.test(req.headers['content-length'])||Number(req.headers['content-length'])>maxBytes))fail();
   const chunks=[];let n=0;
-  for await(const chunk of req){n+=chunk.length;if(n>MAX_REQUEST){req.destroy();fail();}chunks.push(chunk);}
+  for await(const chunk of req){n+=chunk.length;if(n>maxBytes){req.destroy();fail();}chunks.push(chunk);}
   if(!n)fail();
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
-export function createRegtestRelay({rpc,allowTestFixtures=false,minIntervalMs=100,testDiscovery}){
+export function createRegtestRelay({rpc,allowTestFixtures=false,minIntervalMs=100,testDiscovery,testReleaseDiscovery}){
   if(typeof rpc!=='function')throw Error('Regtest RPC required');
   if(testDiscovery!==undefined&&(!allowTestFixtures||typeof testDiscovery?.discover!=='function'))throw Error('Test-only discovery configuration required');
+  if(testReleaseDiscovery!==undefined&&(allowTestFixtures!==true||typeof testReleaseDiscovery?.discover!=='function'))
+    throw Error('Test-only release discovery configuration required');
+  const scoped=Boolean(testReleaseDiscovery);
   const discovery=testDiscovery??createCoreDiscovery({rpc,network:'regtest',maxUtxos:10000,maxMempoolTransactions:5000});
   let active=false,last=0;
   const server=createServer({requestTimeout:15000,headersTimeout:10000,maxHeaderSize:8192},async(req,res)=>{
@@ -78,29 +91,29 @@ export function createRegtestRelay({rpc,allowTestFixtures=false,minIntervalMs=10
     res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()');
     res.setHeader('X-Frame-Options',allowTestFixtures?'SAMEORIGIN':'DENY');
     const origin='http://127.0.0.1:'+server.address()?.port;
-    const reply=(code,body)=>{const s=JSON.stringify(body);if(Buffer.byteLength(s)>MAX_RESPONSE){res.writeHead(503,{'Content-Type':'application/json'});res.end('{"error":"Snapshot exceeds limit"}');return;}res.writeHead(code,{'Content-Type':'application/json'});res.end(s);};
+    const reply=(code,body,maxBytes=MAX_RESPONSE)=>{const s=JSON.stringify(body);if(Buffer.byteLength(s)>maxBytes){res.writeHead(503,{'Content-Type':'application/json'});res.end('{"error":"Snapshot exceeds limit"}');return;}res.writeHead(code,{'Content-Type':'application/json'});res.end(s);};
     if(req.headers.host!==origin.slice(7)){reply(400,{error:'Invalid host'});return;}
     const path=req.url==='/'?'web/index.html':req.url?.slice(1);
     if(req.method==='GET'&&(routes.has(path)||(allowTestFixtures&&fixtureRoutes.has(path)))){
       try{
         let b=await readFile(join(root,path));
         if(path==='web/index.html'){
-          b=Buffer.from(b.toString('utf8').replace("connect-src 'none'","connect-src 'self'").replace('<body>','<body data-connected="regtest">'));
+          b=Buffer.from(b.toString('utf8').replace("connect-src 'none'","connect-src 'self'").replace('<body>',scoped?'<body data-connected="regtest" data-release-window="regtest">':'<body data-connected="regtest">'));
           res.setHeader('Content-Security-Policy',allowTestFixtures?CSP:CSP.replace("frame-ancestors 'self'","frame-ancestors 'none'"));
         }
         res.setHeader('Content-Type',mime[path.split('.').at(-1)]);res.end(b);
       }catch{res.writeHead(404);res.end();}return;
     }
-    const op=/^api\/(tip|snapshot|preflight|broadcast)$/.exec(path||'')?.[1];
-    if(req.method!=='POST'||!op){reply(404,{error:'Not found'});return;}
+    const op=/^api\/(tip|snapshot|release-window|preflight|broadcast)$/.exec(path||'')?.[1];
+    if(req.method!=='POST'||!op||(op==='release-window'&&!scoped)){reply(404,{error:'Not found'});return;}
     if(req.headers.origin!==origin||req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'){reply(403,{error:'Origin rejected'});return;}
     if(active||Date.now()-last<minIntervalMs){reply(429,{error:'Node busy; retry'});return;}
     active=true;
     try{
       req.setTimeout(10000,()=>req.destroy());
       let body;
-      try{body=validatePublicRequest(op,await readJson(req));}catch{if(!res.destroyed)reply(400,{error:'Invalid public request'});return;}
-      try{reply(200,await executePublic({rpc,discovery,op,data:body}));}
+      try{body=validatePublicRequest(op,await readJson(req,op==='release-window'?512:MAX_REQUEST));}catch{if(!res.destroyed)reply(400,{error:'Invalid public request'});return;}
+      try{reply(200,await executePublic({rpc,discovery,testReleaseDiscovery,op,data:body}),op==='release-window'?MAX_WINDOW_RESPONSE:MAX_RESPONSE);}
       catch{if(!res.destroyed)reply(503,{error:'Node data unavailable or transaction state uncertain; refresh before retrying'});}
     }finally{active=false;last=Date.now();}
   });

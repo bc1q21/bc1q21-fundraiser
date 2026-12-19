@@ -1,4 +1,4 @@
-import {createContract,fundingAddress,reviewInitialFunding,signReviewedInitialFunding,reviewRelease,signReviewedRelease} from '../src/contract-engine.mjs';
+import {createContract,fundingAddress,reviewInitialFunding,signReviewedInitialFunding,reviewRelease,signReviewedRelease,reviewCorroboratedRegtestRelease,signCorroboratedRegtestRelease} from '../src/contract-engine.mjs';
 import {campaignData,publicMaterial,shareText,sanitizePhoto,renderPoster,rasterPDF,drawQR} from './materials.mjs';
 import {TEST_NETWORK,testFeeAddress,checkPrivatePackage,verifySavedPackage,privateCard,verifyFundingReceipt,recoverPaper} from './workflow.mjs';
 
@@ -9,10 +9,12 @@ const json=o=>JSON.stringify(o,null,2);
 import {createNodeClient} from './node-client.mjs';
 const fee=testFeeAddress();
 const connected=document.body.dataset.connected==='regtest';
+const scopedRelease=connected&&document.body.dataset.releaseWindow==='regtest';
 let sessionAbort=new AbortController();
 const node=createNodeClient({signal:()=>sessionAbort.signal});
 let fundChecked=false,releaseChecked=false,releaseTx=null;
 const getSnapshot=(id,address)=>connected?node.snapshot(address):readFile(id);
+const getReleaseSnapshot=(id,address)=>scopedRelease?node.releaseWindow(address):getSnapshot(id,address);
 if(connected){
   $('testNotice').textContent='Connected development · isolated Bitcoin regtest only. No real Bitcoin or campaign hosting.';
   document.querySelectorAll('.manual-snapshot').forEach(e=>{e.hidden=true;});
@@ -22,9 +24,9 @@ if(connected){
 let epoch=0,busy=false,active='creation',stage=1,recovery=null,contract=null,campaign=null,photo=null;
 let fundingReview=null,fundingTx=null,claimReview=null,posterLinks=[],publicData=null;
 let exportsSaved=new Set();const urls=new Map();
-const inputs=['title','beneficiary','story','date','target','photo','beneficiaryLink','reference1','reference2','permission','backupCheck','savedPrivate','contribution','fundRate','fundMax','fundSnapshot','fundFresh','fundApprove','receipt','savedPublic','releaseFile','paperWords','paperDate','paperAddress','destination','releaseRate','releaseMax','releaseSnapshot','releaseFresh','releaseApprove','savedRelease'];
+const inputs=['title','beneficiary','story','date','target','photo','beneficiaryLink','reference1','reference2','permission','backupCheck','savedPrivate','contribution','fundRate','fundMax','fundSnapshot','fundFresh','fundApprove','receipt','savedPublic','releaseFile','paperWords','paperDate','paperAddress','destination','releaseRate','releaseMax','releaseSnapshot','releaseFresh','releaseApprove','coverageApprove','savedRelease'];
 const fundFields=['contribution','fundRate','fundMax','fundSnapshot','reviewFund','fundFresh','fundApprove'];
-const releaseFields=['releaseFile','loadRelease','paperWords','paperDate','paperAddress','loadPaper','destination','releaseRate','releaseMax','releaseSnapshot','reviewRelease','releaseFresh','releaseApprove'];
+const releaseFields=['releaseFile','loadRelease','paperWords','paperDate','paperAddress','loadPaper','destination','releaseRate','releaseMax','releaseSnapshot','reviewRelease','releaseFresh','releaseApprove','coverageApprove'];
 function revoke(id){const url=urls.get(id);if(url)URL.revokeObjectURL(url);urls.delete(id);if($(id))$(id).removeAttribute('href');}
 function urlFor(id,blob){revoke(id);const u=URL.createObjectURL(blob);urls.set(id,u);return u;}
 function makeLink(id,blob){$(id).href=urlFor(id,blob);}
@@ -37,7 +39,11 @@ const makeText=s=>new Blob([s],{type:'text/plain;charset=utf-8'});
 const showStep=n=>{stage=n;for(let i=1;i<=4;i++)$('step'+i).classList.toggle('active',i===n);
   ['details','backupPanel','fundPanel','sharePanel'].forEach((id,i)=>show(id,i===n-1));};
 function invalidateFund(){fundingReview=null;$('fundReview').textContent='';$('fundApprove').checked=false;$('fundFresh').value='';$('signFund').disabled=true;}
-function invalidateClaim(){claimReview=null;$('releaseReview').textContent='';$('releaseApprove').checked=false;$('releaseFresh').value='';$('signRelease').disabled=true;}
+function invalidateClaim(){
+  claimReview=null;$('releaseReview').textContent='';$('releaseApprove').checked=false;$('releaseFresh').value='';$('signRelease').disabled=true;
+  $('coverageApprove').checked=false;$('coverageApprove').disabled=true;show('coverageApproveLabel',false);show('coverageSummary',false);
+  for(const id of ['coverageGross','coverageFees','coverageNet','coverageCounts','coverageDeferred'])$(id).textContent='';
+}
 function clear(to=active){
   epoch++;sessionAbort.abort();sessionAbort=new AbortController();busy=false;$('creation').inert=false;$('release').inert=false;
   for(const id of [...urls.keys()])revoke(id);
@@ -48,7 +54,7 @@ function clear(to=active){
   for(const [id,v] of Object.entries({contribution:10000,fundRate:2,fundMax:10000,releaseRate:2,releaseMax:10000}))$(id).value=v;
   for(const id of ['contractAddress','contractDate','fundAddress','fundReview','fundTx','releaseContract','releaseReview','releaseTx'])$(id).textContent='';
   $('publicText').value='';for(const id of [...fundFields,...releaseFields])$(id).disabled=false;
-  invalidateFund();invalidateClaim();for(const id of ['broadcastFund','broadcastRelease'])$(id).disabled=true;for(const id of ['preflightFund','preflightRelease'])$(id).disabled=false;show('fundRelay',false);show('releaseRelay',false);show('fundSigned',false);show('changeNotice',false);$('changeNotice').textContent='';show('releaseControls',false);show('releaseSigned',false);show('cancel',false);
+  invalidateFund();invalidateClaim();for(const id of ['broadcastFund','broadcastRelease'])$(id).disabled=true;for(const id of ['preflightFund','preflightRelease'])$(id).disabled=false;show('fundRelay',false);show('releaseRelay',false);show('fundSigned',false);show('changeNotice',false);$('changeNotice').textContent='';show('releaseControls',false);show('releaseSigned',false);show('coverageWarning',false);show('coverageNext',false);show('cancel',false);
   active=to;show('creation',to==='creation');show('release',to==='release');$('createTab').classList.toggle('current',to==='creation');$('releaseTab').classList.toggle('current',to==='release');showStep(1);
   $('date').min=new Date(Date.now()+86400000).toISOString().slice(0,10);status('');
 }
@@ -137,10 +143,10 @@ $('finish').onclick=()=>{if(stage!==4||!$('savedPublic').checked||!exportsSaved.
 function loadPrivate(candidate){
   const c=checkPrivatePackage(candidate);invalidateClaim();recovery=candidate;contract=c;
   $('releaseFile').value='';for(const id of ['paperWords','paperDate','paperAddress'])$(id).value='';
-  $('releaseContract').textContent=c.address+' · '+c.date+' UTC';show('releaseControls',true);show('cancel',true);
-  status(connected?'Regtest recovery verified. Review current deposits from the node.':'Regtest recovery verified. Import current public contract data.');
+  $('releaseContract').textContent=c.address+' · '+c.date+' UTC';show('releaseControls',true);show('coverageWarning',scopedRelease);show('cancel',true);
+  status(scopedRelease?'Regtest recovery verified. Check for reported deposits and review a verified batch.':connected?'Regtest recovery verified. Review current deposits from the node.':'Regtest recovery verified. Import current public contract data.');
 }
-function discardPrivate(){invalidateClaim();recovery=null;contract=null;show('releaseControls',false);}
+function discardPrivate(){invalidateClaim();recovery=null;contract=null;show('releaseControls',false);show('coverageWarning',false);}
 bind('loadRelease',async guard=>{
   checkLive();discardPrivate();const candidate=await readFile('releaseFile',65536);guard();loadPrivate(candidate);
 },'Invalid recovery package or wrong network. Only regtest is accepted here.');
@@ -151,25 +157,47 @@ bind('loadPaper',async guard=>{
 $('releaseFile').addEventListener('change',discardPrivate);
 for(const id of ['paperWords','paperDate','paperAddress'])$(id).addEventListener('input',discardPrivate);
 for(const id of ['destination','releaseRate','releaseMax','releaseSnapshot'])$(id).addEventListener(id==='releaseSnapshot'?'change':'input',invalidateClaim);
-const releaseEnable=()=>{$('signRelease').disabled=!(claimReview?.mature&&claimReview.batches.length&&recovery&&$('releaseApprove').checked&&(connected||$('releaseFresh').files[0]));};
-$('releaseApprove').onchange=releaseEnable;$('releaseFresh').onchange=releaseEnable;
+const releaseEnable=()=>{$('signRelease').disabled=!(claimReview?.mature&&claimReview.batches.length&&recovery&&$('releaseApprove').checked&&(!scopedRelease||$('coverageApprove').checked)&&(connected||$('releaseFresh').files[0]));};
+$('releaseApprove').onchange=releaseEnable;$('coverageApprove').onchange=releaseEnable;$('releaseFresh').onchange=releaseEnable;
 bind('reviewRelease',async guard=>{
   if(!recovery||!contract)throw Error('Recovery needed');invalidateClaim();
-  const snap=await getSnapshot('releaseSnapshot',contract.address);guard();
-  claimReview=reviewRelease({contract,snapshot:snap,destination:value('destination').trim(),feeRate:Number(value('releaseRate')),maxTotalFeeSats:Number(value('releaseMax'))});
-  $('releaseReview').textContent=json({contractAddress:claimReview.contractAddress,destination:claimReview.destination,confirmedSats:claimReview.confirmedSats,pendingSats:claimReview.pendingSats,mature:claimReview.mature,deferred:claimReview.deferred,batches:claimReview.batches.length,totalMiningFees:claimReview.totalFeeSats,totalNet:claimReview.netSats,firstBatch:claimReview.batches[0]||null});
-  status(!claimReview.mature?'Not mature according to the supplied chain median time.':!claimReview.batches.length?'No eligible economic inputs. Retain your backup for later deposits.':'Review exact destination, amounts, deferred outputs and first batch. Refresh the snapshot before signing.');
-},'Unable to review. Check the snapshot, destination and fee limits.');
+  const snap=await getReleaseSnapshot('releaseSnapshot',contract.address);guard();
+  claimReview=(scopedRelease?reviewCorroboratedRegtestRelease:reviewRelease)({contract,snapshot:snap,destination:value('destination').trim(),feeRate:Number(value('releaseRate')),maxTotalFeeSats:Number(value('releaseMax'))});
+  if(scopedRelease){
+    const r=claimReview,b=r.batches[0],fmt=n=>n.toLocaleString('en-US');
+    $('coverageGross').textContent='Eligible batch inputs: '+fmt(b?.inputSats??0)+' sats';
+    $('coverageFees').textContent='Batch mining fee: '+fmt(b?.feeSats??0)+' sats';
+    $('coverageNet').textContent='Net to receiving address: '+fmt(b?.outputSats??0)+' sats';
+    $('coverageCounts').textContent='Explorers report '+fmt(r.reportedConfirmedCount)+' confirmed and '+fmt(r.reportedPendingCount)+' pending outputs. Independently checked '+fmt(r.verifiedOutputCount)+' confirmed outputs in this window; '+fmt(r.unverifiedReportedConfirmedCount)+' other reported confirmed outputs not checked. Pending deposits and any unreported deposits are not verified.';
+    $('coverageDeferred').textContent='Verified outputs deferred in this window: '+fmt(r.deferred.length+r.pending.length)+' (locked, uneconomic or immature). This is not the fundraiser balance.';
+    show('coverageSummary',true);
+    show('coverageApproveLabel',Boolean(r.mature&&b));$('coverageApprove').disabled=!(r.mature&&b);
+    $('releaseReview').textContent=json({contractAddress:r.contractAddress,destination:r.destination,coverage:r.coverage,completeness:r.completeness,
+      reportedConfirmedCount:r.reportedConfirmedCount,reportedPendingCount:r.reportedPendingCount,verifiedOutputCount:r.verifiedOutputCount,
+      unverifiedReportedConfirmedCount:r.unverifiedReportedConfirmedCount,verifiedConfirmedSats:r.confirmedSats,
+      verifiedImmatureCoinbaseSats:r.pendingSats,mature:r.mature,deferred:r.deferred,immature:r.pending,
+      totalMiningFees:r.totalFeeSats,totalNet:r.netSats,firstBatch:b||null});
+    status(!r.mature?'Not mature according to the supplied chain median time.':!b?'No eligible verified batch found. Other deposits may exist; keep your recovery package and recheck.':'Review exact destination, amounts and coverage. Confirm both acknowledgements before signing this batch.');
+  }else{
+    $('releaseReview').textContent=json({contractAddress:claimReview.contractAddress,destination:claimReview.destination,confirmedSats:claimReview.confirmedSats,pendingSats:claimReview.pendingSats,mature:claimReview.mature,deferred:claimReview.deferred,batches:claimReview.batches.length,totalMiningFees:claimReview.totalFeeSats,totalNet:claimReview.netSats,firstBatch:claimReview.batches[0]||null});
+    status(!claimReview.mature?'Not mature according to the supplied chain median time.':!claimReview.batches.length?'No eligible economic inputs. Retain your backup for later deposits.':'Review exact destination, amounts, deferred outputs and first batch. Refresh the snapshot before signing.');
+  }
+},scopedRelease?'Unable to verify a batch. The services may be unavailable or disagree. This is not a zero balance; retain your recovery package and retry after checking the destination and fee limits.':'Unable to review. Check the snapshot, destination and fee limits.');
 bind('signRelease',async guard=>{
-  if(!recovery||!claimReview||!$('releaseApprove').checked)throw Error('Approval needed');
-  const snap=await getSnapshot('releaseFresh',contract.address);guard();
+  if(!recovery||!claimReview||!$('releaseApprove').checked||(scopedRelease&&!$('coverageApprove').checked))throw Error('Approval needed');
+  let snap;
+  try{snap=await getReleaseSnapshot('releaseFresh',contract.address);guard();}
+  catch(e){if(scopedRelease){guard();invalidateClaim();}throw e;}
   if(value('destination').trim()!==claimReview.destination||Number(value('releaseRate'))!==claimReview.feeRate||Number(value('releaseMax'))!==claimReview.maxTotalFeeSats)throw Error('Changed terms');
-  const tx=signReviewedRelease({recovery,snapshot:snap,approvedReview:claimReview,batchIndex:0});releaseTx=tx;
+  let tx;
+  try{tx=scopedRelease?signCorroboratedRegtestRelease({recovery,snapshot:snap,approvedReview:claimReview,acknowledgeIncompleteCoverage:$('coverageApprove').checked}):signReviewedRelease({recovery,snapshot:snap,approvedReview:claimReview,batchIndex:0});}
+  catch(e){if(scopedRelease)invalidateClaim();throw e;}
+  releaseTx=tx;
   makeLink('releaseExport',makeJson({network:TEST_NETWORK,...tx,destination:claimReview.destination}));
   $('releaseTx').textContent=json({...tx,destination:claimReview.destination,hex:'[in signed JSON file]'});
-  recovery=null;contract=null;claimReview=null;$('releaseFile').value='';$('paperWords').value='';$('releaseFresh').value='';$('releaseSnapshot').value='';$('releaseApprove').checked=false;$('signRelease').disabled=true;
+  recovery=null;contract=null;claimReview=null;$('releaseFile').value='';$('paperWords').value='';$('releaseFresh').value='';$('releaseSnapshot').value='';$('releaseApprove').checked=false;$('coverageApprove').checked=false;$('signRelease').disabled=true;
   for(const id of releaseFields)$(id).disabled=true;
-  show('releaseSigned',true);show('releaseRelay',connected);status(connected?'Signed locally, not broadcast. Check the transaction and separately approve broadcast.':'Signed locally, not broadcast. Save and preflight using your node. Reload the private package for any remaining deposits.');
+  show('releaseSigned',true);show('releaseRelay',connected);show('coverageNext',scopedRelease);status(connected?'Signed locally, not broadcast. Check the transaction and separately approve broadcast.':'Signed locally, not broadcast. Save and preflight using your node. Reload the private package for any remaining deposits.');
 },'Release signing failed. Recheck the latest snapshot and review again.');
 // Explicit two-stage submission. Only the exact locally signed bytes and
 // approved fee cross the boundary; an uncertain result never auto-retries.
@@ -191,7 +219,7 @@ bind('preflightRelease',async guard=>{
 bind('broadcastRelease',async guard=>{
   if(!connected||!releaseChecked||!releaseTx)throw Error('Preflight required');
   releaseChecked=false;$('broadcastRelease').disabled=true;await node.broadcast(releaseTx);guard();
-  $('preflightRelease').disabled=true;status('Test release broadcast accepted. Keep the recovery package and verify receipt on your isolated node.');
+  $('preflightRelease').disabled=true;status(scopedRelease?'Test release broadcast accepted. Not yet confirmed. Verify receipt and return to check for further deposits.':'Test release broadcast accepted. Keep the recovery package and verify receipt on your isolated node.');
 },'Submission was rejected or uncertain. Retain the signed transaction and check the latest node state before retrying.');
-$('finishRelease').onclick=()=>{if(!$('savedRelease').checked){status('Confirm the signed transaction and private recovery package are saved.');return;}clear('release');status('Release session cleared. Keep your original private recovery package.');};
+$('finishRelease').onclick=()=>{if(!$('savedRelease').checked){status('Confirm the signed transaction and private recovery package are saved.');return;}clear('release');status(scopedRelease?'Release session cleared. Keep your original private recovery package; reload it to check for further deposits.':'Release session cleared. Keep your original private recovery package.');};
 clear();
