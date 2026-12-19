@@ -175,3 +175,16 @@ References (checked for design, not live installations):
 - https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html
 - https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html
 - [Reconciled infrastructure review](../infrastructure/production-candidate/deployment-review.md)
+
+
+## Formal Phase 7F closure
+
+Owner explicitly approved closure and Phase 7G private runtime preparation.
+Both full CI suites passed at exact commit
+327f1c7ba4589246c4a4de9d26f61c15fd24a96a
+([push](https://github.com/bc1q21/bc1q21-fundraiser/actions/runs/50552583641),
+[PR](https://github.com/bc1q21/bc1q21-fundraiser/actions/runs/50552589133)).
+124 JavaScript tests, five inventory tests, local substituted-path unit
+syntax and pinned libraries passed. Phase 7F closed as preparation only.
+No actual runtime installation, funded pilot, server change, merge or
+deployment occurred.
