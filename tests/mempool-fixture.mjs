@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 const json=x=>new Response(JSON.stringify(x),{headers:{'content-type':'application/json'}});
 const plain=x=>new Response(x,{headers:{'content-type':'text/plain'}});
 const blank=()=>({funded_txo_count:0,spent_txo_count:0,funded_txo_sum:0,spent_txo_sum:0,tx_count:0});
-export function createMempoolFixture(rpc){
+export function createMempoolFixture(rpc,origin="https://mempool.space"){
+  assert.ok(["https://mempool.space","https://blockstream.info"].includes(origin));
   const known=new Set();let omitted=null,unavailable=false,requests=0;
   return {
     capture(){for(const id of rpc('getrawmempool'))known.add(id);},
@@ -15,7 +16,7 @@ export function createMempoolFixture(rpc){
     count(){return requests;},
     async fetcher(url,opts){
       assert.ok(opts.signal&&!opts.signal.aborted);
-      const u=new URL(url);assert.equal(u.origin,'https://mempool.space');
+      const u=new URL(url);assert.equal(u.origin,origin);
       assert.equal(u.search,'');assert.equal(u.hash,'');assert.equal(opts.method,'GET');
       assert.equal(opts.credentials,'omit');assert.equal(opts.redirect,'error');
       assert.equal(opts.referrerPolicy,'no-referrer');assert.deepEqual(Object.keys(opts.headers),['Accept']);

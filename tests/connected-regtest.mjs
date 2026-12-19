@@ -10,6 +10,7 @@ import {createRegtestRelay} from '../server/relay.mjs';
 import {createCoreDiscovery} from '../src/core-discovery.mjs';
 import {createOperatorConfirmedDiscovery} from '../server/operator-confirmed-discovery.mjs';
 import {createHybridDiscovery} from '../server/hybrid-discovery.mjs';
+import {createCorroboratedDiscovery} from '../server/corroborated-discovery.mjs';
 import {createMempoolFixture} from './mempool-fixture.mjs';
 import {runFundraiserBrowser} from './run-fundraiser-browser.mjs';
 globalThis.window=globalThis;await import('../src/contract-engine.mjs');
@@ -35,6 +36,11 @@ try{
   const relayRpc=await createRegtestRpc({port,cookieFile:join(datadir,'regtest','.cookie')});
   const discovery=createCoreDiscovery({rpc:relayRpc,network:'regtest'});
   const fixture=hybridMode?createMempoolFixture(rpc):null;
+  const secondFixture=hybridMode?createMempoolFixture(rpc,'https://blockstream.info'):null;
+  const corroborated=fixture?createCorroboratedDiscovery({rpc:relayRpc,network:'regtest',operatorApprovedIndexes:true,
+    fetcher:(url,opts)=>new URL(url).hostname==='blockstream.info'?secondFixture.fetcher(url,opts):fixture.fetcher(url,opts)}):null;
+  const note=id=>{fixture?.add(id);secondFixture?.add(id);};
+  const capture=()=>{fixture?.capture();secondFixture?.capture();};
   const hybrid=fixture?createHybridDiscovery({rpc:relayRpc,network:'regtest',operatorApprovedIndex:true,
     fetcher:fixture.fetcher,verifyRegtestWithCore:true}):null;
   const operator=fixture?createOperatorConfirmedDiscovery({rpc:relayRpc,network:'regtest',operatorApprovedIndex:true,
@@ -47,22 +53,41 @@ try{
     if(!status.startsWith('WAIT: '))return;const marker=status.slice(6);if(state.has(marker))return;state.add(marker);
     const address=await read(cdp,"document.getElementById('result').dataset.address");
     assert.ok(rpc('validateaddress',address).isvalid);
-    if(marker==='fund'){const id=donor('sendtoaddress',address,'0.00030000');fixture?.add(id);rpc('generatetoaddress',1,miner);}
+    if(marker==='fund'){const id=donor('sendtoaddress',address,'0.00030000');note(id);rpc('generatetoaddress',1,miner);}
     else if(marker==='confirm-funding'){
-      contractAddress=address;fixture?.capture();rpc('generatetoaddress',1,miner);
+      contractAddress=address;capture();rpc('generatetoaddress',1,miner);
       const snap=await discovery.discover(address);assert.equal(snap.utxos.length,1);assert.equal(snap.utxos[0].value,10000);
       const fee=await discovery.discover(testFeeAddress());assert.equal(fee.utxos.reduce((n,x)=>n+x.value,0),1000);
     }else if(marker==='donate'){
       assert.equal(address,contractAddress);
-      const first=donor('sendtoaddress',address,'0.00025000');fixture?.add(first);
-      const last=donor('sendtoaddress',address,'0.00030000');fixture?.add(last);
+      const first=donor('sendtoaddress',address,'0.00025000');note(first);
+      const last=donor('sendtoaddress',address,'0.00030000');note(last);
       if(hybrid){
+        const comparedPending=await corroborated.discover(address);
+        assert.equal(comparedPending.utxos.filter(x=>!x.confirmed).length,2);
+        assert.equal(comparedPending.complete,false);
         const pending=await hybrid.discover(address);assert.equal(pending.utxos.filter(x=>!x.confirmed).length,2);
         const only=await operator.discover(address);assert.equal(only.confirmedComplete,true);assert.equal(only.complete,false);
         assert.equal(only.pendingCoverage,'not-checked');assert.equal(only.utxos.reduce((n,x)=>n+x.value,0),10000);
       }
       rpc('generatetoaddress',1,miner);
       if(hybrid){
+        fixture.omit(last);
+        try{await assert.rejects(()=>corroborated.discover(address),/disagree/);}finally{fixture.omit(null);}
+        secondFixture.omit(last);
+        try{await assert.rejects(()=>corroborated.discover(address),/disagree/);}finally{secondFixture.omit(null);}
+        fixture.omit(last);secondFixture.omit(last);
+        try{
+          const missed=await corroborated.discover(address);
+          assert.equal(missed.utxos.length,2);assert.equal(missed.complete,false);
+        }finally{fixture.omit(null);secondFixture.omit(null);}
+        secondFixture.unavailable(true);
+        try{await assert.rejects(()=>corroborated.discover(address),/unavailable/);}
+        finally{secondFixture.unavailable(false);}
+        const compared=await corroborated.discover(address);
+        assert.equal(compared.utxos.reduce((n,x)=>n+x.value,0),65000);
+        assert.equal(compared.publicIndexAgreement,true);assert.equal(compared.complete,false);
+        console.log('PASS dual public fixtures + actual Core: 65,000 sats corroborated, either omission/outage blocked, common omission still provisional, no new node or external traffic');
         fixture.omit(last);
         try{await assert.rejects(()=>hybrid.discover(address),/disagrees/);await assert.rejects(()=>operator.discover(address),/omission/);}finally{fixture.omit(null);}
         fixture.unavailable(true);
@@ -78,12 +103,15 @@ try{
       rpc('setmocktime',maturity+7200);rpc('generatetoaddress',12,miner);
     }else if(marker==='confirm-release'){
       const amount=Number(await read(cdp,"document.getElementById('result').dataset.receipt"));
-      assert.ok(Number.isSafeInteger(amount)&&amount>0);fixture?.capture();rpc('generatetoaddress',1,miner);
+      assert.ok(Number.isSafeInteger(amount)&&amount>0);capture();rpc('generatetoaddress',1,miner);
       assert.equal((await discovery.discover(contractAddress)).utxos.length,0);
       assert.equal((await discovery.discover(recipient)).utxos.reduce((n,x)=>n+x.value,0),amount);
       assert.equal((await discovery.discover(testFeeAddress())).utxos.reduce((n,x)=>n+x.value,0),1000);
       assert.equal(sat(command('recipient','getbalance')),amount);
-      if(hybrid){const remaining=await hybrid.discover(contractAddress);assert.equal(remaining.utxos.length,0);assert.equal(remaining.complete,true);}
+      if(hybrid){
+        const remaining=await hybrid.discover(contractAddress);assert.equal(remaining.utxos.length,0);assert.equal(remaining.complete,true);
+        const compared=await corroborated.discover(contractAddress);assert.equal(compared.utxos.length,0);assert.equal(compared.complete,false);
+      }
     }else throw Error('Unexpected connected test phase');
     await read(cdp,"document.getElementById('result').dataset.recipient="+JSON.stringify(recipient)+";document.getElementById('result').dataset.ready="+JSON.stringify(marker));
   }});

@@ -19,7 +19,7 @@ test('reviewed application sources avoid persistence and DOM HTML injection sink
     assert.doesNotMatch(source,/\b(?:localStorage|sessionStorage|indexedDB|serviceWorker|sendBeacon)\b|\.innerHTML\s*=|document\.cookie/);
   }
   const relay=read('server/relay.mjs'),dev=read('tools/serve-development.mjs');
-  for(const source of [relay,dev])assert.doesNotMatch(source,/operator-confirmed-discovery|operator-hybrid-snapshot|probe-mempool-public/);
+  for(const source of [relay,dev])assert.doesNotMatch(source,/operator-confirmed-discovery|operator-hybrid-snapshot|probe-mempool-public|corroborated-discovery/);
 });
 
 test('official unmodified Retail logo is pinned and the only new static asset route',()=>{

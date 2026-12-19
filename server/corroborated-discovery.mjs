@@ -1,0 +1,75 @@
+// Development-only option: two separately operated public index endpoints
+// plus existing Core per-output validation. NOT a completeness proof,
+// not imported by any relay, no public scan or production signing route.
+import {createMempoolIndex,createBlockstreamIndex} from './mempool-index.mjs';
+import {createIndexedDiscovery} from './indexed-discovery.mjs';
+const fail=s=>{throw Error(s);};
+const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const ID=/^[0-9a-f]{64}$/;
+const int=(n,min,max)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
+const fields=['funded_txo_count','funded_txo_sum','spent_txo_count','spent_txo_sum','tx_count'];
+function statsView(s,address){
+  if(s?.address!==address)fail('Invalid public index address stats');
+  const project=o=>{
+    if(!o||!fields.every(k=>int(o[k],0,2100000000000000)))fail('Invalid public index stats');
+    return fields.map(k=>o[k]);
+  };
+  return [project(s.chain_stats),project(s.mempool_stats)];
+}
+function rowView(rows,maxUtxos){
+  if(!Array.isArray(rows)||rows.length>maxUtxos)fail('Invalid public index output list');
+  const seen=new Set();
+  return rows.map(r=>{
+    if(typeof r?.txid!=='string'||!ID.test(r.txid)||!int(r.vout,0,0xfffffffe)||
+      !int(r.value,0,2100000000000000)||typeof r.status?.confirmed!=='boolean')fail('Invalid public index output');
+    const key=r.txid+':'+r.vout;if(seen.has(key))fail('Duplicate public index output');seen.add(key);
+    if(r.status.confirmed&&(!int(r.status.block_height,0,0xffffffff)||
+      typeof r.status.block_hash!=='string'||!ID.test(r.status.block_hash)))fail('Invalid public index block');
+    return {key,value:r.value,confirmed:r.status.confirmed,...(r.status.confirmed?
+      {height:r.status.block_height,hash:r.status.block_hash}:{})};
+  }).sort((a,b)=>a.key.localeCompare(b.key));
+}
+export function createCorroboratedDiscovery({rpc,network,operatorApprovedIndexes=false,fetcher,
+  deadlineMs=40000,maxUtxos=2000,maxRawBytes=8000000,maxRequests=2100}={}){
+  if(typeof rpc!=='function'||operatorApprovedIndexes!==true||!['mainnet','regtest'].includes(network)||
+    (network==='regtest'&&typeof fetcher!=='function')||
+    !int(deadlineMs,100,60000)||!int(maxUtxos,1,10000)||!int(maxRawBytes,1024,16000000)||
+    !int(maxRequests,12,10000))fail('Explicit bounded two-index configuration required');
+  const options={operatorApproved:true,fetcher:fetcher??globalThis.fetch};
+  const primary=createMempoolIndex(options),secondary=createBlockstreamIndex(options);
+  let active=false;
+  return {async discover(address){
+    if(active)fail('Corroborated discovery busy');active=true;
+    const abort=new AbortController(),signal=AbortSignal.any([abort.signal,AbortSignal.timeout(deadlineMs)]);
+    const deadline=performance.now()+deadlineMs;let requests=0;
+    const check=()=>{if(signal.aborted||performance.now()>=deadline)fail('Corroborated discovery deadline exceeded');};
+    const core=async(method,...args)=>{check();const value=await rpc(method,...args);check();return value;};
+    const call=async(provider,method,args)=>{
+      check();if(++requests>maxRequests)fail('Corroborated discovery request budget exceeded');
+      const result=await provider[method](...args,signal);check();return result;
+    };
+    const matched=async(method,args,project)=>{
+      const [first,second]=await Promise.all([call(primary,method,args),call(secondary,method,args)]);
+      if(!equal(project(first),project(second)))fail('Public indexes disagree; retry later');
+      return first;
+    };
+    const index={
+      tip:()=>matched('tip',[],x=>{if(typeof x!=='string'||!ID.test(x))fail('Invalid index tip');return x;}),
+      utxos:a=>matched('utxos',[a],x=>rowView(x,maxUtxos)),
+      stats:a=>matched('stats',[a],x=>statsView(x,a)),
+      // Confirmed parent fallback is already ID/script/amount checked by Core.
+      // No silent fallback to one provider for enumeration. A raw parent
+      // failure is also fail-closed; backup raw fetch can be reviewed later.
+      raw:id=>call(primary,'raw',[id])
+    };
+    try{
+      const snap=await createIndexedDiscovery({rpc:core,index,network,operatorApprovedIndex:true,
+        externalIndex:true,maxUtxos,maxRawBytes}).discover(address);
+      check();
+      return {...snap,complete:false,completenessSource:'corroborated-public-indexes-unverified',
+        publicIndexAgreement:true,publicIndexes:['mempool.space','blockstream.info']};
+    }finally{
+      abort.abort();active=false;
+    }
+  }};
+}

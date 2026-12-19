@@ -100,3 +100,7 @@ jobs:
         if: github.event_name == 'push'
         continue-on-error: true
         run: node tools/probe-mempool-public.mjs --public-test-data-only
+      - name: Live Blockstream HTTPS compatibility probe (public fixtures ONLY)
+        if: github.event_name == 'push'
+        continue-on-error: true
+        run: node tools/probe-mempool-public.mjs --public-test-data-only --blockstream
