@@ -203,3 +203,7 @@ Bitcoin Core regtest and browser CI regressions without real funds.
 - No live release prior to independent review, physical device lifecycle,
   separately approved controlled pilot, explicit owner-only production
   deployment and final poster design approval.
+
+## Owner decision, 2026-12-19
+
+The owner accepted the explicitly provisional verified-output policy and approved Phase 6F development and controlled testing on existing infrastructure. See [Phase 6F](phase-6f-bounded-production-rehearsal.md). No authorization to deploy or enable mainnet.

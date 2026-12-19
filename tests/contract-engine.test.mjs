@@ -267,3 +267,28 @@ test('provisional output window has separate regtest-only review, explicit ackno
   assert.throws(()=>scoped({...snapshot,network:'mainnet',address:main.address},{contract:main,destination:b.p2wpkh(hex.decode(other.contract.publicKey)).address}),/regtest only/);
   assert.throws(()=>scopedSign(snapshot,approval,{recovery:{...main,words:recovery.words}}),/Regtest/);
 });
+
+test('scoped regtest initial funding requires distinct explicit approval, exact reviewed scope and exact funding receipt',async()=>{
+  const {reviewInitialFunding,signReviewedInitialFunding,reviewCorroboratedRegtestInitialFunding,signCorroboratedRegtestInitialFunding}=await import('../src/contract-engine.mjs');
+  const {testFeeAddress,verifyExactRegtestFundingReceipt}=await import('../web/workflow.mjs');
+  const funding=fundingAddress(recovery),script=hex.encode(b.OutScript.encode(b.Address(NET).decode(funding))),feeAddress=testFeeAddress();
+  const row={...fixture(70,30000,true,false,script),confirmations:1,coinbase:false};
+  const snapshot={...snap([row],contract.locktime-100),complete:false,coverage:'verified-known-outputs',completenessSource:'external-index-unverified',
+    publicIndexes:['mempool.space','blockstream.info'],coreVerifiedReturnedOutputs:true,publicIndexAgreement:true,pendingCoverage:'not-verified',
+    address:funding,chainHeight:100,windowLimit:2,reportedOutputCount:1,reportedConfirmedCount:1,reportedPendingCount:0,unverifiedReportedConfirmedCount:0};
+  const options={recovery,snapshot,feeAddress,contributionSats:10000,feeRate:2,maxTotalFeeSats:10000};
+  assert.throws(()=>reviewInitialFunding(options));
+  const reviewed=reviewCorroboratedRegtestInitialFunding(options);
+  assert.equal(reviewed.inputSats,30000);assert.equal(reviewed.completeness,'not-proven');
+  const signing={recovery,snapshot,approvedReview:reviewed,configuredFeeAddress:feeAddress};
+  assert.throws(()=>signReviewedInitialFunding(signing));assert.throws(()=>signCorroboratedRegtestInitialFunding(signing));
+  signing.acknowledgeIncompleteCoverage=true;
+  assert.throws(()=>signCorroboratedRegtestInitialFunding({...signing,snapshot:{...snapshot,tip:{...snapshot.tip,hash:'22'.repeat(32)}}}),/changed/);
+  assert.throws(()=>signCorroboratedRegtestInitialFunding({...signing,snapshot:{...snapshot,complete:true}}));
+  const signed=signCorroboratedRegtestInitialFunding(signing);
+  assert.equal(signed.contractSats,10000);assert.equal(signed.setupFeeSats,1000);
+  const point={network:'regtest',coverage:'exact-confirmed-outpoint',txid:signed.txid,vout:0,confirmed:true,unspent:true,confirmations:1,value:10000,scriptPubKey:contract.scriptPubKey,tip:snapshot.tip,chainHeight:100};
+  const receipt={contract,signed,snapshot:point,contribution:10000,feeAddress};
+  assert.equal(verifyExactRegtestFundingReceipt(receipt).txid,signed.txid);
+  for(const bad of [{...point,value:1},{...point,vout:1},{...point,unspent:false},{...point,scriptPubKey:script},{...point,txid:'44'.repeat(32)}])assert.throws(()=>verifyExactRegtestFundingReceipt({...receipt,snapshot:bad}));
+});

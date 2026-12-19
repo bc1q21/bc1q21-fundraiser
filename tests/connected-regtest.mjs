@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createServer} from 'node:net';
 import {createRegtestRpc} from '../server/regtest-rpc.mjs';
+import {createProductionCandidateRegtest} from '../server/production-candidate-regtest.mjs';
 import {createRegtestRelay} from '../server/relay.mjs';
 import {createCoreDiscovery} from '../src/core-discovery.mjs';
 import {createOperatorConfirmedDiscovery} from '../server/operator-confirmed-discovery.mjs';
@@ -15,7 +16,7 @@ import {createMempoolFixture} from './mempool-fixture.mjs';
 import {runFundraiserBrowser} from './run-fundraiser-browser.mjs';
 globalThis.window=globalThis;await import('../src/contract-engine.mjs');
 const {testFeeAddress}=await import('../web/workflow.mjs');
-const hybridMode=process.argv.includes('--hybrid-fixture'),windowMode=process.argv.includes('--window-fixture');
+const hybridMode=process.argv.includes('--hybrid-fixture'),candidateMode=process.argv.includes('--candidate-fixture'),windowMode=candidateMode||process.argv.includes('--window-fixture');
 assert.ok(!(hybridMode&&windowMode));
 const daemon=process.env.BITCOIND||'bitcoind',cli=process.env.BITCOIN_CLI||'bitcoin-cli';
 for(const t of [daemon,cli])assert.equal(spawnSync(t,['--version'],{stdio:'ignore'}).status,0);
@@ -48,21 +49,27 @@ try{
     operatorApprovedScan:true,fetcher:fixture.fetcher}):null;
   const window=windowMode?createCorroboratedRegtestWindow({rpc:relayRpc,network:'regtest',operatorApprovedIndexes:true,windowLimit:2,
     fetcher:(url,opts)=>new URL(url).hostname==='blockstream.info'?secondFixture.fetcher(url,opts):fixture.fetcher(url,opts)}):null;
-  server=createRegtestRelay({rpc:relayRpc,allowTestFixtures:true,...(hybrid?{testDiscovery:hybrid}:{}),...(window?{testReleaseDiscovery:window}:{})});
+  const methods=new Set();
+  const candidate=candidateMode?createProductionCandidateRegtest({network:'regtest',operatorApproved:true,enabled:()=>true,windowLimit:2,intervalMs:1000,maxLookups:10,maxOther:40,
+    rpc:(method,...args)=>{methods.add(method);return relayRpc(method,...args);},
+    fetcher:(url,opts)=>new URL(url).hostname==='blockstream.info'?secondFixture.fetcher(url,opts):fixture.fetcher(url,opts)}):null;
+  server=createRegtestRelay({rpc:relayRpc,allowTestFixtures:true,...(hybrid?{testDiscovery:hybrid}:{}),...(candidate?{testProductionCandidate:candidate}:window?{testReleaseDiscovery:window}:{})});
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
   const state=new Set();let contractAddress,hidden,received=0;
   const read=async (cdp,expression)=>(await cdp('Runtime.evaluate',{expression,returnByValue:true})).result?.value;
-  await runFundraiserBrowser({url:'http://127.0.0.1:'+server.address().port+'/tests/fundraiser-connected.html',scopedWindowTrial:windowMode,onTick:async(status,cdp)=>{
+  await runFundraiserBrowser({url:'http://127.0.0.1:'+server.address().port+'/tests/fundraiser-connected.html',scopedWindowTrial:windowMode,candidateTrial:candidateMode,onTick:async(status,cdp)=>{
     if(!status.startsWith('WAIT: '))return;const marker=status.slice(6);if(state.has(marker))return;state.add(marker);
     const address=await read(cdp,"document.getElementById('result').dataset.address");
     assert.ok(rpc('validateaddress',address).isvalid);
-    if(marker==='fund'){const id=donor('sendtoaddress',address,'0.00030000');note(id);rpc('generatetoaddress',1,miner);}
+    if(marker==='fund'){const id=donor('sendtoaddress',address,'0.00030000');note(id);if(candidate){const omitted=donor('sendtoaddress',address,'0.00003000');note(omitted);fixture.omit(omitted);secondFixture.omit(omitted);}rpc('generatetoaddress',1,miner);}
+    else if(candidate&&marker==='funding-reveal'){fixture.omit(null);secondFixture.omit(null);}
     else if(marker==='confirm-funding'){
       contractAddress=address;capture();rpc('generatetoaddress',1,miner);
       const snap=await discovery.discover(address);assert.equal(snap.utxos.length,1);assert.equal(snap.utxos[0].value,10000);
+      if(candidate){fixture.omit(snap.utxos[0].txid);secondFixture.omit(snap.utxos[0].txid);}
       const fee=await discovery.discover(testFeeAddress());assert.equal(fee.utxos.reduce((n,x)=>n+x.value,0),1000);
     }else if(marker==='donate'){
-      assert.equal(address,contractAddress);
+      assert.equal(address,contractAddress);if(candidate){fixture.omit(null);secondFixture.omit(null);}
       const first=donor('sendtoaddress',address,'0.00025000');note(first);
       const last=donor('sendtoaddress',address,'0.00030000');note(last);
       if(window){hidden=last;note(donor('sendtoaddress',address,'0.00012000'));}
@@ -145,7 +152,8 @@ try{
     await read(cdp,"document.getElementById('result').dataset.recipient="+JSON.stringify(recipient)+";document.getElementById('result').dataset.ready="+JSON.stringify(marker));
   }});
   if(window){
-    assert.deepEqual([...state],['fund','confirm-funding','donate','mature','restore-availability','restore-agreement','changed-review','restore-hidden','confirm-window-1','confirm-window-2','reveal-omission','confirm-window-3']);
+    assert.deepEqual([...state],['fund',...(candidate?['funding-reveal']:[]),'confirm-funding','donate','mature','restore-availability','restore-agreement','changed-review','restore-hidden','confirm-window-1','confirm-window-2','reveal-omission','confirm-window-3']);
+    if(candidate){assert.ok(methods.has('gettxout')&&methods.has('sendrawtransaction')&&!methods.has('scantxoutset')&&!methods.has('getrawmempool'));console.log('PASS candidate full lifecycle: no public-triggered scans or mempool enumeration; hidden initial output verified by exact receipt');}
     assert.equal(received,92100);assert.ok(fixture.count()>0&&secondFixture.count()>0);
     console.log('PASS scoped browser release: 94,000 regtest sats across three batches; 92,100 received; 1,900 mining fees; no repeat setup fee; common omission recovered after zero view');
   }else{

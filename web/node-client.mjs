@@ -1,5 +1,5 @@
 // Same-origin regtest transport. Never accepts a private package or campaign.
-export function createNodeClient({fetcher=globalThis.fetch,signal=()=>undefined}={}){
+export function createNodeClient({fetcher=globalThis.fetch,signal=()=>undefined,productionCandidate=false}={}){
   async function call(op,body,maxBytes=128000000){
     const controller=new AbortController(),outer=signal();
     const abort=()=>controller.abort();if(outer?.aborted)abort();else outer?.addEventListener('abort',abort,{once:true});
@@ -15,19 +15,24 @@ export function createNodeClient({fetcher=globalThis.fetch,signal=()=>undefined}
     }finally{clearTimeout(timer);outer?.removeEventListener('abort',abort);}
   }
   function txBody(tx){return {hex:tx.hex,txid:tx.txid,feeSats:tx.feeSats};}
+  async function scoped(op,address){
+    const data=await call(op,{address},18000000);
+    if(data?.network!=='regtest'||data.fresh!==true||data.complete!==false||data.confirmedComplete!==undefined||
+      data.coverage!=='verified-known-outputs'||data.completenessSource!=='external-index-unverified'||
+      data.coreVerifiedReturnedOutputs!==true||data.publicIndexAgreement!==true||
+      data.address!==address||!Array.isArray(data.utxos)||data.utxos.length>100)throw Error('Invalid scoped snapshot');
+    return data;
+  }
   return {
     async tip(){const data=await call('tip',{});if(data.network!=='regtest'||!Number.isSafeInteger(data.medianTimePast))throw Error('Incorrect network');return data;},
     async snapshot(address){const data=await call('snapshot',{address});if(data.network!=='regtest'||data.fresh!==true||data.complete!==true||data.coverage==='verified-known-outputs'||data.completenessSource==='external-index-unverified')throw Error('Invalid snapshot');return data;},
     // A separate test-only call. Never fall back to a full or a single-index
     // view, and never send a private package or arbitrary request object.
-    async releaseWindow(address){
-      const data=await call('release-window',{address},18000000);
-      if(data?.network!=='regtest'||data.fresh!==true||data.complete!==false||data.confirmedComplete!==undefined||
-        data.coverage!=='verified-known-outputs'||data.completenessSource!=='external-index-unverified'||
-        data.coreVerifiedReturnedOutputs!==true||data.publicIndexAgreement!==true||
-        data.address!==address||!Array.isArray(data.utxos)||data.utxos.length>100)throw Error('Invalid scoped snapshot');
-      return data;
-    },
+    async releaseWindow(address){return scoped('release-window',address);},
+    async fundingWindow(address){if(!productionCandidate)throw Error('Candidate only');return scoped('funding-window',address);},
+    async receipt(txid){if(!productionCandidate)throw Error('Candidate only');const data=await call('receipt',{txid},65536);
+      if(data?.network!=='regtest'||data.coverage!=='exact-confirmed-outpoint'||data.txid!==txid||data.vout!==0)throw Error('Invalid exact receipt');
+      return data;},
     async preflight(tx){const data=await call('preflight',txBody(tx));if(data.allowed!==true||data.txid!==tx.txid||data.feeSats!==tx.feeSats)throw Error('Preflight not accepted');return data;},
     async broadcast(tx){const data=await call('broadcast',{...txBody(tx),approved:true});if(data.accepted!==true||data.txid!==tx.txid)throw Error('Submission not confirmed');return data;}
   };

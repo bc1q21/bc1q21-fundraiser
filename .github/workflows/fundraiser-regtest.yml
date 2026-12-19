@@ -98,6 +98,8 @@ jobs:
         run: node tests/connected-regtest.mjs --hybrid-fixture
       - name: Verified-output release browser and isolated Bitcoin Core (external API fixtures only)
         run: node tests/connected-regtest.mjs --window-fixture
+      - name: Bounded candidate complete browser lifecycle (isolated fixtures only)
+        run: node tests/connected-regtest.mjs --candidate-fixture
       - name: Live Mempool HTTPS compatibility probe (public fixtures ONLY)
         if: github.event_name == 'push'
         continue-on-error: true

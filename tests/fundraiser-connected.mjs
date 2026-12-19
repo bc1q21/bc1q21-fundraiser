@@ -19,7 +19,7 @@ try{
   const select=(id,data)=>{const dt=new w.DataTransfer();dt.items.add(new w.File([JSON.stringify(data)],id+'.json',{type:'application/json'}));$(id).files=dt.files;$(id).dispatchEvent(new w.Event('change'));};
   const readLink=async id=>(await fetch($(id).href)).json();
   ok(d.body.dataset.connected==='regtest','Not connected regtest');
-  const scoped=d.body.dataset.releaseWindow==='regtest';
+  const scoped=d.body.dataset.releaseWindow==='regtest',candidate=d.body.dataset.productionCandidate==='regtest';
   phase='create and verify private backup';
   set('title','Synthetic connected fundraiser');set('beneficiary','Synthetic beneficiary');set('story','Synthetic story, never transmitted.');set('date','2030-01-01');
   check('permission');click('generate');await ready('Contract created locally.');
@@ -27,7 +27,16 @@ try{
   const funding=$('fundAddress').textContent;
   phase='fund real regtest address';
   await nodeAction('fund',funding);
-  click('reviewFund');await ready('Review all amounts');check('fundApprove');ok(!$('signFund').disabled,'Connected approval not enabled');
+  click('reviewFund');await ready('Review all amounts');check('fundApprove');
+  if(candidate){
+    ok(!$('fundCoverageWarning').hidden&&$('signFund').disabled,'Missing funding coverage approval');
+    ok(JSON.parse($('fundReview').textContent).inputSats===30000,'Initial omitted view mismatch');
+    check('fundCoverageApprove');await nodeAction('funding-reveal',funding);
+    click('signFund');await ready('Signing failed');ok($('signFund').disabled&&!$('fundCoverageApprove').checked&&!$('fundApprove').checked,'Stale funding approval retained');
+    click('reviewFund');await ready('Review all amounts');ok(JSON.parse($('fundReview').textContent).inputSats===33000,'Revealed funding not included');
+    check('fundCoverageApprove');check('fundApprove');
+  }
+  ok(!$('signFund').disabled,'Connected approval not enabled');
   click('signFund');await ready('Signed locally, not broadcast.');ok($('broadcastFund').disabled,'Broadcast enabled without node preflight');
   const initial=await readLink('fundExport');ok(initial.contractSats===10000&&initial.setupFeeSats===1000,'Initial fee mismatch');
   click('preflightFund');await ready('Node accepted the funding preflight');click('broadcastFund');await ready('Test funding broadcast accepted.');
@@ -35,7 +44,7 @@ try{
   // The node has not mined funding yet. Public sharing must remain gated.
   click('verifyReceipt');await ready('Initial funding is not confirmed');ok($('sharePanel').hidden,'Unconfirmed funding enabled public export');
   await nodeAction('confirm-funding',recovery.address);
-  click('verifyReceipt');await ready('Initial contribution and one-time fee verified');ok(!$('sharePanel').hidden,'Public export missing');
+  click('verifyReceipt');await ready(candidate?'Exact initial output confirmed':'Initial contribution and one-time fee verified');ok(!$('sharePanel').hidden,'Public export missing');
   const poster=$('publicText').value;ok(poster.includes(recovery.address)&&!poster.includes(recovery.words),'Public content mismatch');
   // Capture actual public export locally; no public poster goes to relay.
   const caps={},orig=w.HTMLAnchorElement.prototype.click;w.HTMLAnchorElement.prototype.click=function(){caps[this.download]=this.href;};

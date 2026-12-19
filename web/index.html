@@ -7,7 +7,7 @@
 <title>Fundraiser | bc1q21</title>
 <link rel="stylesheet" href="./fundraiser.css" integrity="sha384-LAysd1gURJXvEZCcHjRSzB78d9pbi5JS7HH08RKBWNkEMpaFsJCByGUIB9kLmYvl" crossorigin="anonymous">
 <script src="../vendor/qrcode.min.js" integrity="sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU" crossorigin="anonymous" defer></script>
-<script type="module" src="./fundraiser.mjs" integrity="sha384-0T5T2PYXNSrVcxOfZpUqHMsgsQ2qFOhST+bhAA1JnC9Y5r+ff9urivsSJbn8q7vR" crossorigin="anonymous"></script>
+<script type="module" src="./fundraiser.mjs" integrity="sha384-ihYqyx4qykGfem0iSXnooaFJxliowKjA8I1siFspSw/tG59GPk65X4kCYeT9d8wM" crossorigin="anonymous"></script>
 </head>
 <body>
 <header class="site-header"><div class="brand"><a href="https://bc1q21.com" target="_blank" rel="noopener noreferrer" aria-label="bc1q21 website"><img id="retailLogo" src="./bc1q21-logo.png" width="375" height="211" alt="Smart Contract Giving, powered by bc1q21.com"></a><h1>Fundraiser</h1></div><nav aria-label="Fundraiser actions"><button id="createTab" class="nav current">Start a Fundraiser</button><button id="releaseTab" class="nav">Release funds</button></nav></header>
@@ -45,9 +45,11 @@
 <div class="summary"><small>Regtest funding address</small><code id="fundAddress"></code><canvas id="initialQR" aria-label="Temporary regtest funding QR" width="0" height="0"></canvas><small>Minimum contract contribution</small><strong>10,000 sats + 1,000 setup sats + mining fee</strong><small>Any change returns to the temporary funding address, not the time-locked contract. The original words also control that unlocked address. Use the independent recovery tool in temporary funding change mode to reclaim unused funding before handing over the recovery words. Keep your private backup; only mining fees apply.</small></div>
 <div class="fields"><label>Contract contribution (sats)<input id="contribution" type="number" min="10000" step="1" value="10000"></label><label>Mining fee rate (sat/vB)<input id="fundRate" type="number" min="1" max="1000" value="2"></label><label>Maximum mining fee (sats)<input id="fundMax" type="number" min="1" value="10000"></label></div>
 <label class="manual-snapshot">Public funding-address snapshot from your regtest node<input id="fundSnapshot" type="file" accept=".json,application/json"></label>
+<p id="fundCoverageWarning" class="warning" hidden>Only reported confirmed outputs verified by Bitcoin Core can be used. Other funding may remain, including pending or omitted deposits. Keep your private backup and recover unused funding separately.</p>
 <button id="reviewFund">Review funding</button><pre id="fundReview" class="review"></pre>
 <label class="manual-snapshot">Refreshed funding snapshot<input id="fundFresh" type="file" accept=".json,application/json"></label>
 <label class="check"><input type="checkbox" id="fundApprove"> I checked the contract contribution, one-time fee, mining fee and any change.</label>
+<label id="fundCoverageApproveLabel" class="check" hidden><input type="checkbox" id="fundCoverageApprove" disabled> I understand this review does not prove all funds were found.</label>
 <button id="signFund" class="primary" disabled>Sign funding locally</button>
 <div id="fundSigned" hidden><p id="fundSignedHelp">Signed, not broadcast. Save the signed transaction, preflight and submit on your isolated node. Once confirmed, obtain a new snapshot of the contract address.</p><a id="fundExport" class="button" download="fundraiser-signed-funding.json">Save signed funding transaction</a><pre id="fundTx"></pre><div id="fundRelay" hidden><button id="preflightFund">Check transaction with node</button> <button id="broadcastFund" class="primary" disabled>Broadcast test funding</button></div><label class="manual-snapshot">Confirmed contract snapshot<input id="receipt" type="file" accept=".json,application/json"></label><button id="verifyReceipt" class="primary">Verify initial funding and fee</button></div>
 </div>

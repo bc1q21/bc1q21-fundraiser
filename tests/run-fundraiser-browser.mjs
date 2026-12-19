@@ -5,7 +5,7 @@ import {mkdtemp,rm,readFile,mkdir,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {tmpdir} from 'node:os';
-export async function runFundraiserBrowser({url='http://127.0.0.1:8765/tests/fundraiser-ui.html',onTick=async()=>{},scopedWindowTrial=false}={}){
+export async function runFundraiserBrowser({url='http://127.0.0.1:8765/tests/fundraiser-ui.html',onTick=async()=>{},scopedWindowTrial=false,candidateTrial=false}={}){
 const profile=await mkdtemp(join(tmpdir(),'fundraiser-browser-'));
 const downloadDir=join(profile,'public-downloads');await mkdir(downloadDir);
 const browser=process.env.CHROME_BIN||'google-chrome';
@@ -33,7 +33,7 @@ try{
       if(path.startsWith('/api/')){
         try{
           const body=JSON.parse(req.postData),op=path.slice(5);
-          const fields={tip:[],snapshot:['address'],...(scopedWindowTrial?{'release-window':['address']}:{}),preflight:['hex','txid','feeSats'],broadcast:['hex','txid','feeSats','approved']}[op];
+          const fields={tip:[],...(candidateTrial?{'funding-window':['address'],receipt:['txid']}:{snapshot:['address']}),...(scopedWindowTrial?{'release-window':['address']}:{}),preflight:['hex','txid','feeSats'],broadcast:['hex','txid','feeSats','approved']}[op];
           if(req.method!=='POST'||!fields||Object.keys(body).length!==fields.length||!fields.every(k=>Object.hasOwn(body,k)))privacyViolation=true;
           observed.push(op);
         }catch{privacyViolation=true;}
@@ -53,7 +53,7 @@ try{
   if(privacyViolation)throw Error('Unexpected browser network payload or external request');
   if(url.endsWith('/tests/fundraiser-connected.html')){
     const expected=scopedWindowTrial?4:2;
-    if(observed.filter(x=>x==='preflight').length!==expected||observed.filter(x=>x==='broadcast').length!==expected||!observed.includes('snapshot')||scopedWindowTrial!==observed.includes('release-window'))throw Error('Connected network trace incomplete');
+    if(observed.filter(x=>x==='preflight').length!==expected||observed.filter(x=>x==='broadcast').length!==expected||(candidateTrial?(observed.includes('snapshot')||!observed.includes('funding-window')||!observed.includes('receipt')):!observed.includes('snapshot'))||scopedWindowTrial!==observed.includes('release-window'))throw Error('Connected network trace incomplete');
     console.log('PASS: real browser network trace limited to same-origin public API schemas');
   }else if(observed.length)throw Error('Offline UI made relay calls');
   if(url.endsWith('/tests/fundraiser-ui.html')){

@@ -1,6 +1,6 @@
 // Development-only option: two separately operated public index endpoints
 // plus existing Core per-output validation. NOT a completeness proof,
-// not imported by any relay, no public scan or production signing route.
+// used by explicit isolated fixtures only; no public scan or production signing route.
 import {createMempoolIndex,createBlockstreamIndex} from './mempool-index.mjs';
 import {createIndexedDiscovery} from './indexed-discovery.mjs';
 const fail=s=>{throw Error(s);};
@@ -52,7 +52,9 @@ export function createCorroboratedDiscovery({rpc,network,operatorApprovedIndexes
       const result=await provider[method](...args,signal);check();return result;
     };
     const matched=async(method,args,project)=>{
-      const [first,second]=await Promise.all([call(primary,method,args),call(secondary,method,args)]);
+      const results=await Promise.allSettled([call(primary,method,args),call(secondary,method,args)]);
+      const rejected=results.find(r=>r.status==='rejected');if(rejected)throw rejected.reason;
+      const [first,second]=results.map(r=>r.value);
       if(!equal(project(first),project(second)))fail('Public indexes disagree; retry later');
       return first;
     };

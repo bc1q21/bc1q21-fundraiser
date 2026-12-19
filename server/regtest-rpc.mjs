@@ -1,6 +1,11 @@
 // Narrow loopback JSON-RPC transport. Only isolated regtest configuration.
 // Never accept URLs, method names, credentials, or wallet methods from HTTP.
 import {readFile} from 'node:fs/promises';
+// Only an authenticated, matching, well-formed RPC error is a definite
+// reply. Other failures may leave work running, so the candidate latches.
+export class RegtestRpcRejected extends Error {
+  constructor(code){super('Regtest RPC request rejected');this.code=code;}
+}
 const METHODS=new Set(['getblockchaininfo','getrawmempool','validateaddress','scantxoutset',
   'getblockhash','getrawtransaction','decoderawtransaction','gettxout','testmempoolaccept','sendrawtransaction']);
 export async function createRegtestRpc({port,cookieFile,timeoutMs=30000,maxBytes=64000000}){
@@ -20,7 +25,9 @@ export async function createRegtestRpc({port,cookieFile,timeoutMs=30000,maxBytes
     let size=0;const chunks=[];
     for await(const chunk of response.body){size+=chunk.length;if(size>maxBytes)throw Error('RPC response too large');chunks.push(chunk);}
     let parsed;try{parsed=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw Error('Invalid RPC response');}
-    if(!response.ok||parsed.id!==id||parsed.error||!Object.hasOwn(parsed,'result'))throw Error('Regtest RPC request failed');
+    if(parsed?.id!==id)throw Error('Regtest RPC response mismatch');
+    if(parsed.error&&Number.isSafeInteger(parsed.error.code))throw new RegtestRpcRejected(parsed.error.code);
+    if(!response.ok||parsed.error||!Object.hasOwn(parsed,'result'))throw Error('Regtest RPC request failed');
     return parsed.result;
   };
   const info=await rpc('getblockchaininfo');

@@ -6,32 +6,18 @@ import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createCoreDiscovery,preflightSignedTransaction} from '../src/core-discovery.mjs';
 import {isRegtestReleaseAdmission} from './regtest-release-admission.mjs';
+import {isProductionCandidateRegtest} from './production-candidate-regtest.mjs';
+import {validatePublicRequest} from './public-request.mjs';
+export {exactKeys,validatePublicRequest} from './public-request.mjs';
 const root=dirname(dirname(fileURLToPath(import.meta.url)));
 const routes=new Set(['web/index.html','web/bc1q21-logo.png','web/fundraiser.css','web/fundraiser.mjs','web/materials.mjs','web/workflow.mjs','web/node-client.mjs',
   'src/contract-engine.mjs','src/contract-plan.mjs','vendor/qrcode.min.js','vendor/btc-signer.js','vendor/bip32.bundle.js',
   'vendor/bip39.bundle.js','vendor/scure.wordlist.english.js']);
 const fixtureRoutes=new Set(['tests/fundraiser-connected.html','tests/fundraiser-connected.mjs']);
 const mime={html:'text/html; charset=utf-8',css:'text/css; charset=utf-8',js:'text/javascript; charset=utf-8',mjs:'text/javascript; charset=utf-8',png:'image/png'};
-const MAX_REQUEST=210000,MAX_RESPONSE=128000000,MAX_WINDOW_RESPONSE=18000000,MAX_FEE_SATS=1000000;
+const MAX_REQUEST=210000,MAX_RESPONSE=128000000,MAX_WINDOW_RESPONSE=18000000;
 const CSP="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'self'";
 const fail=()=>{throw Error('Invalid request');};
-export function exactKeys(value,keys){
-  if(!value||Object.getPrototypeOf(value)!==Object.prototype||Object.keys(value).length!==keys.length||
-    !keys.every(key=>Object.hasOwn(value,key)))fail();
-  return value;
-}
-export function validatePublicRequest(op,data){
-  if(op==='snapshot'||op==='release-window'){
-    exactKeys(data,['address']);if(typeof data.address!=='string'||!/^[0-9A-Za-z]{14,90}$/.test(data.address))fail();
-  }else if(op==='tip'){exactKeys(data,[]);}
-  else if(op==='preflight'||op==='broadcast'){
-    exactKeys(data,op==='broadcast'?['hex','txid','feeSats','approved']:['hex','txid','feeSats']);
-    if(typeof data.hex!=='string'||data.hex.length>200000||!/^(?:[0-9a-f]{2})+$/.test(data.hex)||
-      typeof data.txid!=='string'||!/^[0-9a-f]{64}$/.test(data.txid)||!Number.isSafeInteger(data.feeSats)||
-      data.feeSats<=0||data.feeSats>MAX_FEE_SATS||(op==='broadcast'&&data.approved!==true))fail();
-  }else fail();
-  return data;
-}
 async function requireRegtest(rpc){
   const b=await rpc('getblockchaininfo');
   if(b?.chain!=='regtest'||b.initialblockdownload!==false||!Number.isSafeInteger(b.blocks)||b.blocks<0||
@@ -79,14 +65,16 @@ async function readJson(req,maxBytes=MAX_REQUEST){
   if(!n)fail();
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
-export function createRegtestRelay({rpc,allowTestFixtures=false,minIntervalMs=100,testDiscovery,testReleaseDiscovery,testReleaseAdmission}){
+export function createRegtestRelay({rpc,allowTestFixtures=false,minIntervalMs=100,testDiscovery,testReleaseDiscovery,testReleaseAdmission,testProductionCandidate}){
   if(typeof rpc!=='function')throw Error('Regtest RPC required');
   if(testDiscovery!==undefined&&(!allowTestFixtures||typeof testDiscovery?.discover!=='function'))throw Error('Test-only discovery configuration required');
   if(testReleaseDiscovery!==undefined&&(allowTestFixtures!==true||typeof testReleaseDiscovery?.discover!=='function'))
     throw Error('Test-only release discovery configuration required');
   if(testReleaseAdmission!==undefined&&(allowTestFixtures!==true||!testReleaseDiscovery||!isRegtestReleaseAdmission(testReleaseAdmission)))
     throw Error('Test-only shared regtest admission required');
-  const scoped=Boolean(testReleaseDiscovery);
+  if(testProductionCandidate!==undefined&&(allowTestFixtures!==true||testDiscovery||testReleaseDiscovery||testReleaseAdmission||!isProductionCandidateRegtest(testProductionCandidate)))
+    throw Error('Test-only bounded candidate required');
+  const candidate=Boolean(testProductionCandidate),scoped=Boolean(testReleaseDiscovery)||candidate;
   const discovery=testDiscovery??createCoreDiscovery({rpc,network:'regtest',maxUtxos:10000,maxMempoolTransactions:5000});
   let active=false,last=0;
   const server=createServer({requestTimeout:15000,headersTimeout:10000,maxHeaderSize:8192},async(req,res)=>{
@@ -101,21 +89,26 @@ export function createRegtestRelay({rpc,allowTestFixtures=false,minIntervalMs=10
       try{
         let b=await readFile(join(root,path));
         if(path==='web/index.html'){
-          b=Buffer.from(b.toString('utf8').replace("connect-src 'none'","connect-src 'self'").replace('<body>',scoped?'<body data-connected="regtest" data-release-window="regtest">':'<body data-connected="regtest">'));
+          b=Buffer.from(b.toString('utf8').replace("connect-src 'none'","connect-src 'self'").replace('<body>',candidate?'<body data-connected="regtest" data-release-window="regtest" data-production-candidate="regtest">':scoped?'<body data-connected="regtest" data-release-window="regtest">':'<body data-connected="regtest">'));
           res.setHeader('Content-Security-Policy',allowTestFixtures?CSP:CSP.replace("frame-ancestors 'self'","frame-ancestors 'none'"));
         }
         res.setHeader('Content-Type',mime[path.split('.').at(-1)]);res.end(b);
       }catch{res.writeHead(404);res.end();}return;
     }
-    const op=/^api\/(tip|snapshot|release-window|preflight|broadcast)$/.exec(path||'')?.[1];
-    if(req.method!=='POST'||!op||(op==='release-window'&&!scoped)){reply(404,{error:'Not found'});return;}
+    const op=/^api\/(tip|snapshot|release-window|funding-window|receipt|preflight|broadcast)$/.exec(path||'')?.[1];
+    if(req.method!=='POST'||!op||(op==='release-window'&&!scoped)||(!candidate&&['funding-window','receipt'].includes(op))||(candidate&&op==='snapshot')){reply(404,{error:'Not found'});return;}
     if(req.headers.origin!==origin||req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'){reply(403,{error:'Origin rejected'});return;}
     if(active||Date.now()-last<minIntervalMs){reply(429,{error:'Node busy; retry'});return;}
     active=true;let releaseAdmission;
     try{
       req.setTimeout(10000,()=>req.destroy());
       let body;
-      try{body=validatePublicRequest(op,await readJson(req,op==='release-window'?512:MAX_REQUEST));}catch{if(!res.destroyed)reply(400,{error:'Invalid public request'});return;}
+      try{body=validatePublicRequest(op,await readJson(req,['release-window','funding-window','receipt','tip'].includes(op)?512:MAX_REQUEST));}catch{if(!res.destroyed)reply(400,{error:'Invalid public request'});return;}
+      if(candidate){
+        const result=await testProductionCandidate.execute(op,body);
+        if(!res.destroyed)reply(result.status,result.body,['release-window','funding-window'].includes(op)?MAX_WINDOW_RESPONSE:65536);
+        return;
+      }
       if(op==='release-window'&&testReleaseAdmission){
         try{releaseAdmission=testReleaseAdmission.tryAcquire();}
         catch{reply(503,{error:'Release admission unavailable; retry later'});return;}
