@@ -39,7 +39,7 @@ is authorized. Repository remains draft PR #2.
   not guaranteed throughput.
 - Public poster: lead with cause title, beneficiary, centered large photo,
   story, release and target; align funding and tracking QR in symmetric
-  columns. Use exact audited Retail logo at smaller size in bottom footer,
+  columns. Use exact audited Retail logo at its original pixel size in bottom footer (the smaller trial failed independent website QR decoding),
   with clear website/creation attribution rather than brand-led header.
   Web application header retains its official branding. PDF/PNG and
   public text keep the existing funding/tracking payloads and disclosures.

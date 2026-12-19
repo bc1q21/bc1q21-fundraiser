@@ -76,7 +76,7 @@ test('both QR captions are centered within their own code rectangles; subsequent
   try{
     const m=publicMaterial(c,contract),brand={naturalWidth:375,naturalHeight:211},links=renderPoster(canvas,m,null,brand);
     const footer=links.at(-1);
-    assert.equal(footer.url,"https://bc1q21.com");assert.deepEqual(calls.find(x=>x.image===brand),{image:brand,x:68,y:canvas.height-48-169,w:300,h:169});
+    assert.equal(footer.url,"https://bc1q21.com");assert.deepEqual(calls.find(x=>x.image===brand),{image:brand,x:68,y:canvas.height-48-211,w:375,h:211});
     assert.equal(calls.find(x=>x.text==="bc1q21.com").align,"right");
     assert.ok(calls.find(x=>x.text===m.title).y<footer.y);
     assert.equal(calls.find(x=>x.text===m.title).y,114);

@@ -132,13 +132,13 @@ export function renderPoster(canvas,m,photo,brand){
   gap(20);text(DISCLOSURE,'400 22px system-ui','#425963',1.35);gap(26);
   // Cause first; preserve the exact official logo as a discreet attribution
   // footer. Its small website QR is distinct from the two donation controls.
-  const logoTop=y+24,logoW=300,logoH=169;
+  const logoTop=y+24,logoW=375,logoH=211;
   operations.push(ctx=>{
     ctx.fillStyle='#e5e7eb';ctx.fillRect(P,logoTop-24,available,3);
     ctx.drawImage(brand,P,logoTop,logoW,logoH);
     ctx.save();ctx.fillStyle='#375b6e';ctx.textAlign='right';ctx.textBaseline='middle';
-    ctx.font='600 27px system-ui';ctx.fillText('Create your own fundraiser',W-P,logoTop+55);
-    ctx.font='800 36px system-ui';ctx.fillText('bc1q21.com',W-P,logoTop+96);
+    ctx.font='600 27px system-ui';ctx.fillText('Create your own fundraiser',W-P,logoTop+72);
+    ctx.font='800 36px system-ui';ctx.fillText('bc1q21.com',W-P,logoTop+115);
     ctx.restore();
   });
   links.push({url:'https://bc1q21.com',x:P,y:logoTop,w:available,h:logoH});
