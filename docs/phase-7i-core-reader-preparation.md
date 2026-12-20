@@ -102,3 +102,76 @@ PASS-marker assertion (exit 1), like the earlier intermittent failure. Cause
 remains unproven; no waiver. New commit will run the existing workflow;
 resolve/reconcile the browser assertion before launch, not by changing the
 live VPS. Revised local targeted tests: 5 passed.
+
+## Owner reconciliation evidence and controlled maintenance procedure
+
+Owner's revised diagnostic: data-path compatible (bitcoin primary group
+exclusive to enumerated bitcoin/root identities, no POSIX ACL), mainnet
+synced, loopback-only 8332, bitcoind.service running (stop timeout 10min,
+start timeout 1min 30s), no settings override, Retail and Professional HTTP
+and authenticated Retail Core API all pass, no stage unit or config path.
+Only the exact literal comparison of rpcallowip was false. Owner's targeted
+read-only query confirmed `rpcallowip=127.0.0.1`. This is the same address
+as 127.0.0.1/32; Bitcoin Core 30 explicitly supports single-address as well
+as CIDR syntax (https://github.com/bitcoin/bitcoin/blob/v30.0/src/httpserver.cpp,
+InitHTTPAllowList). Accept either exact single-loopback form; reject broad
+or duplicate allow entries. Preserve the original bytes, including that
+setting. The previous check returned early on the literal mismatch, so the
+corrected comprehensive guard is to run immediately before any authorized
+write, not require another manual read-only round trip now.
+
+The actual install/restart helper is tools/install-core-reader.py. Owner
+approval for configuration change AND maintenance window, including one
+rollback restart if safely needed, is separate from previous preparation
+approval. No script may execute before that gate. It reuses the pinned
+corrected prep guard, verifies the exact observed active unit/timeouts,
+exclusive account membership, absence of an unrelated active process
+using the bitcoin group, no pending systemd job, protected config
+mode/owner/group/link count and no unexpected xattrs. All existing
+configuration bytes must be valid and compatible; never reconcile
+unexpected settings automatically.
+
+1. Create new /etc/bc1q21-fundraiser root:root 0700 exclusively; create
+   root-only 0600 exact original config backup, random reader credential and
+   state metadata (owner/group/mode, digests of original/candidate/credential).
+   No public output of those digests or contents. fsync files and directory.
+2. Append only the three reader configuration lines as specified above.
+   Atomic same-directory replacement, retaining original bitcoin owner,
+   group and 0600 permissions, compare original bytes and inode/metadata
+   immediately before replacement; no chmod of existing directories.
+3. Restart only bitcoind.service once; no nginx or product restart. Allow
+   up to 720 seconds for the observed service stop/start and approximately
+   five additional minutes of bounded health polling (individual RPC/HTTP
+   probes may extend this slightly). This is a safety ceiling, not an outage
+   prediction. Do not interrupt owner command; abstain from creating or
+   releasing gifts during the maintenance interval.
+4. Verify synchronized validated pruned mainnet and legacy RPC, one
+   loopback listener and same active unit, existing Retail Core API and
+   both product pages; dedicated reader allowed getblockchaininfo and
+   getchainstates, denied harmless getnetworkinfo with HTTP 403. No wallet
+   RPC, submission, scan, writer credential, service unit load or public
+   activation. Verify resulting config and credential bytes.
+5. If step 2–4 fails after secure backup preparation, the explicitly approved
+   rollback restores exact original configuration bytes and original
+   owner/group/mode only if there is no pending Core job, no concurrent
+   config edit, no later stage, and account/file guards still hold. If a
+   restart was attempted, restart the same unit once and verify legacy
+   health; remove the unused credential only after restoration succeeds.
+   Backup/state retained root-only for owner review. If rollback cannot
+   proceed, stop and keep backup; do not issue further speculative restarts.
+   If interrupted/review required, separately approve the exact recovery
+   command `--owner-approved-reader-rollback` after reconciling state.
+   An interruption or host failure cannot be made transactionally atomic;
+   original file timestamps are not promised (bytes/owner/group/mode are).
+
+No implementation or installation of Fundraiser unit, route, writer,
+wallet or public application in this phase. Future systemd LoadCredential
+source requires root-only credential created here. Private stage activation
+remains separately gated. The 5 corrected preparation and 7 installer
+synthetic tests pass locally (exact HMAC, no plaintext password in config,
+atomic replacement/restore, concurrent edit refusal, private file guards,
+HTTP deny test, pending-job guard, mocked single rollback on failure and
+pinned helper). No actual restart in tests. Existing CI runs automatically;
+at preceding ca46f01 commit PR run 50636241224 passed, push run
+50636236389 again failed standalone offline recovery interface assertion.
+This recurring CI inconsistency must be resolved before launch, not waived.

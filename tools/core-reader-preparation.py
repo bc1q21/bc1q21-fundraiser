@@ -63,11 +63,11 @@ def config_ready(raw):
     cfg = flat_config(raw)
     # Preserve existing legacy and cookie behavior; no default or whitelist
     # changes if any nonstandard auth, namespace, or override exists.
-    expected = {"rpcbind": ["127.0.0.1"], "rpcallowip": ["127.0.0.1/32"],
-                "rpcport": ["8332"]}
-    if any(cfg.get(k) != v for k, v in expected.items()):
+    expected = {"rpcbind": ["127.0.0.1"], "rpcport": ["8332"]}
+    if (any(cfg.get(k) != v for k, v in expected.items()) or
+            cfg.get("rpcallowip") not in (["127.0.0.1"], ["127.0.0.1/32"])):
         return False
-    if any(sensitive_key(k) and k not in {*expected, "rpcuser", "rpcpassword",
+    if any(sensitive_key(k) and k not in {*expected, "rpcallowip", "rpcuser", "rpcpassword",
                                          "rpcworkqueue", "rpcthreads", "rpcclienttimeout",
                                          "rpcservertimeout"} for k in cfg):
         return False
@@ -197,7 +197,7 @@ def data_path_review(uid):
 def config_summary(raw):
     cfg = flat_config(raw)
     return {"rpcbind_matches": cfg.get("rpcbind") == ["127.0.0.1"],
-            "rpcallowip_matches": cfg.get("rpcallowip") == ["127.0.0.1/32"],
+            "rpcallowip_matches": cfg.get("rpcallowip") in (["127.0.0.1"], ["127.0.0.1/32"]),
             "rpcport_matches": cfg.get("rpcport") == ["8332"],
             "legacy_pair_present": len(cfg.get("rpcuser", [])) == len(cfg.get("rpcpassword", [])) == 1,
             "compatible": config_ready(raw)}

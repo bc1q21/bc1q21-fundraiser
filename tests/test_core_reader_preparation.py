@@ -16,6 +16,8 @@ class PreparationTests(unittest.TestCase):
     def test_compatible_existing_config(self):
         self.assertTrue(mod.config_ready(BASE))
         self.assertTrue(mod.config_ready(BASE + "# preserved comment\n"))
+        self.assertTrue(mod.config_ready(BASE.replace("127.0.0.1/32", "127.0.0.1")))
+        self.assertFalse(mod.config_ready(BASE.replace("127.0.0.1/32", "0.0.0.0/0")))
 
     def test_unsafe_config(self):
         for extra in ("rpcwhitelistdefault=0", "rpcauth=other:abc", "rpcwhitelist=other:help",
