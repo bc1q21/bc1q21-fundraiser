@@ -166,6 +166,30 @@ def product_latencies():
     return result
 
 
+def establish_baseline():
+    # HTTP probes themselves create CPU load on the shared host. Keep their
+    # latency and resource checks, but measure quiet capacity separately.
+    base = resource_sample()
+    require(resources_ok(base, base), "shared-host-baseline")
+    observations = [product_latencies() for _ in range(5)]
+    baseline = [statistics.median(row[i] for row in observations) for i in range(2)]
+    quiet_start = resource_sample()
+    require(resources_ok(quiet_start, base), "shared-host-baseline-probe-resources")
+    time.sleep(5)
+    before = resource_sample()
+    idle, wait = cpu_sample(quiet_start, before)
+    print("PRIVATE_STAGE_QUIET_BASELINE", json.dumps({
+        "cpuIdlePct": round(idle, 2), "ioWaitPct": round(wait, 2),
+        "availableMiB": before["mem"] // 2**20,
+        "diskFreeGiB": before["disk"] // 2**30,
+        "swapUnchanged": before["swap"] == base["swap"],
+        "resourcesOK": resources_ok(before, base),
+    }, sort_keys=True), flush=True)
+    require(resources_ok(before, base) and idle >= 50 and wait <= 10,
+            "shared-host-baseline-load")
+    return base, baseline
+
+
 def cgroup_sample():
     group = Path("/sys/fs/cgroup/system.slice") / UNIT
     try:
@@ -272,13 +296,7 @@ def supervise():
                 for u in ("bitcoind.service", "bc1q21.service", "nginx.service")), "existing-unit-reload-pending")
     review = (stage["RELEASE"] / UNIT_RELATIVE).read_bytes()
     unit = render_unit(review, stage["FILES"][UNIT_RELATIVE])
-    base = resource_sample()
-    require(resources_ok(base, base), "shared-host-baseline")
-    observations = [product_latencies() for _ in range(5)]
-    baseline = [statistics.median(row[i] for row in observations) for i in range(2)]
-    before = resource_sample()
-    idle, wait = cpu_sample(base, before)
-    require(resources_ok(before, base) and idle >= 50 and wait <= 10, "shared-host-baseline-load")
+    base, baseline = establish_baseline()
 
     control_created = unit_created = approval_created = loaded = False
     started = None

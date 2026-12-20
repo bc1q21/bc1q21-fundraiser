@@ -48,7 +48,12 @@ collision, no pending daemon reload for the three existing services.
 Do not enable the unit at startup or create a persistent file in /etc.
 
 1. Establish five ordinary HTTP GET latencies for each existing product,
-   current available memory/disk, swap counters and CPU idle/wait sample.
+   current available memory/disk and swap counters. Check resources before
+   and after the probes, then measure CPU idle/wait over a separate five-second
+   quiet interval without issuing the HTTP probes. Retain the original
+   resource and swap baseline for the entire observation. Require idle >=50%,
+   I/O wait <=10%, available memory >=4GiB, disk >=20GiB and unchanged swap
+   counters. Print only the sanitized aggregate quiet-baseline measurements.
 2. Install only a temporary /run/systemd/system/ fund-raiser stage unit,
    exclusive root-owned mode 0644, plus separate control view. Verify
    systemd syntax on VPS, daemon-reload (manager unit definitions ONLY;
@@ -119,3 +124,23 @@ After one actual supervised observation, formally assess/close this phase;
 proceed toward private production-shaped integration, independent security
 review, small owner-operated physical end-to-end multi-deposit pilot,
 and separate final deployment approval.
+
+## Owner diagnostic and baseline correction — 20 December 2026
+
+The owner authorized one supervised activation. Both checksum-verified
+attempts at e00576c9 stopped at `shared-host-baseline-load`, before creating
+the control directory, approval or temporary unit. No stage started. The
+owner then reported 98–100% CPU idle over ordinary one-second samples,
+6.6 GiB available memory, 99 GiB free disk, zero new swap and active
+Core/Retail/nginx. Exact read-only diagnostic replicated the five double
+HTTP checks three times: windows of 0.63, 0.53, 0.53 seconds, CPU idle
+48.39%, 48.08%, 48.11%, I/O wait zero, memory 6729/6727/6728 MiB,
+disk 98 GiB (integer floor), no new swap, resource checks true. The CPU
+idle threshold was the sole observed failure, during the probe burst.
+This is not evidence of sustained CPU pressure or an absolute capacity
+guarantee. Separate quiet capacity measurement from the HTTP probes as
+described above; no numerical limit or live observation guard is relaxed.
+Regression tests cover the observed short-burst scenario and continued
+refusal on sustained CPU, I/O, memory, disk or swap pressure. No further
+actual VPS activation authorized by this correction alone; submit exact
+new helper for owner review and use only after tests. No public deployment.

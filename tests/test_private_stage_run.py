@@ -60,6 +60,43 @@ class PrivateStageTests(unittest.TestCase):
         self.assertEqual(mod.cpu_sample(base, {**base, "cpu": (20, 0, 0, 75, 5, 0, 0, 0)}),
                          (75.0, 5.0))
 
+    def test_baseline_separates_probe_burst_from_quiet_capacity(self):
+        original = {"mem": mod.MEM_MIN, "disk": mod.DISK_MIN, "swap": (0, 0),
+                    "cpu": (0,)*8}
+        # Owner observed ~48% idle while issuing consecutive HTTPS requests.
+        after_probes = {**original, "cpu": (52, 0, 0, 48, 0, 0, 0, 0)}
+        after_quiet = {**original, "cpu": (72, 0, 0, 1028, 0, 0, 0, 0)}
+        with patch.object(mod, "resource_sample", side_effect=[original, after_probes, after_quiet]), \
+             patch.object(mod, "product_latencies", side_effect=[[.1, .2]]*5) as probes, \
+             patch.object(mod.time, "sleep") as sleep, patch("builtins.print"):
+            self.assertEqual(mod.establish_baseline(), (original, [.1, .2]))
+            self.assertEqual(probes.call_count, 5)
+            sleep.assert_called_once_with(5)
+
+    def test_baseline_still_rejects_sustained_cpu_wait_or_resource_pressure(self):
+        original = {"mem": mod.MEM_MIN, "disk": mod.DISK_MIN, "swap": (0, 0),
+                    "cpu": (0,)*8}
+        healthy = {**original, "cpu": (2, 0, 0, 98, 0, 0, 0, 0)}
+        for probe in ({**original, "swap": (1, 0)}, {**original, "mem": mod.MEM_MIN-1},
+                      {**original, "disk": mod.DISK_MIN-1}):
+            with self.subTest(probe=probe), \
+                 patch.object(mod, "resource_sample", side_effect=[original, probe]), \
+                 patch.object(mod, "product_latencies", return_value=[.1, .1]), \
+                 patch.object(mod.time, "sleep") as sleep:
+                with self.assertRaisesRegex(mod.Guard, "shared-host-baseline-probe-resources"):
+                    mod.establish_baseline()
+                sleep.assert_not_called()
+        for after in ({**healthy, "cpu": (51, 0, 0, 49, 0, 0, 0, 0)},
+                      {**healthy, "cpu": (1, 0, 0, 88, 11, 0, 0, 0)},
+                      {**healthy, "swap": (0, 1)}, {**healthy, "mem": mod.MEM_MIN-1},
+                      {**healthy, "disk": mod.DISK_MIN-1}):
+            with self.subTest(after=after), \
+                 patch.object(mod, "resource_sample", side_effect=[original, original, after]), \
+                 patch.object(mod, "product_latencies", return_value=[.1, .1]), \
+                 patch.object(mod.time, "sleep"), patch("builtins.print"):
+                with self.assertRaisesRegex(mod.Guard, "shared-host-baseline-load"):
+                    mod.establish_baseline()
+
     def test_one_start_cleanup_on_failure_or_success(self):
         for failed in (True, False):
             with self.subTest(failed=failed), tempfile.TemporaryDirectory() as directory:
@@ -96,6 +133,7 @@ class PrivateStageTests(unittest.TestCase):
                      patch.object(mod, "resource_sample", return_value=sample), \
                      patch.object(mod, "cpu_sample", return_value=(90, 0)), \
                      patch.object(mod, "product_latencies", return_value=[.1, .1]), \
+                     patch.object(mod.time, "sleep"), \
                      patch.object(mod, "run", side_effect=command), \
                      patch.object(mod.subprocess, "Popen", return_value=process) as start, \
                      patch.object(mod, "observe", side_effect=mod.Guard("synthetic") if failed else None,
