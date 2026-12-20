@@ -1,0 +1,42 @@
+# REVIEW ONLY. Same unit identity for either mode; no Install section.
+[Unit]
+Description=bc1q21 Fundraiser owner-only private service
+[Service]
+Type=exec
+User=bc1q21-fundraiser
+Group=bc1q21-fundraiser
+WorkingDirectory=/opt/bc1q21-fundraiser/private/release
+ExecStart=/opt/bc1q21-fundraiser/runtime/bin/node --max-old-space-size=128 /opt/bc1q21-fundraiser/private/release/tools/run-private-pilot.mjs --owner-approved-private-read-only
+LoadCredential=core-reader:/etc/bc1q21-fundraiser/core-reader
+RuntimeDirectory=bc1q21-fundraiser-private
+RuntimeDirectoryMode=0700
+InaccessiblePaths=/etc/bc1q21-fundraiser
+UnsetEnvironment=NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+CapabilityBoundingSet=
+UMask=0077
+MemoryHigh=192M
+MemoryMax=256M
+CPUQuota=25%
+CPUWeight=25
+TasksMax=32
+LimitNOFILE=128
+TimeoutStartSec=70s
+TimeoutStopSec=5s
+RuntimeMaxSec=900
+Restart=no
+StandardOutput=journal
+StandardError=journal

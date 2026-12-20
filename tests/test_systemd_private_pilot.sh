@@ -1,0 +1,112 @@
+#!/bin/bash
+# Disposable GitHub Ubuntu runner only. Real unit, actual credential mount
+# and Unix socket permissions; all Bitcoin RPC is synthetic, network isolated.
+set -euo pipefail
+test "${GITHUB_ACTIONS:-}" = true
+unit=bc1q21-fundraiser-private.service
+unitpath=/run/systemd/system/$unit
+control=/run/bc1q21-fundraiser-private-control
+state=/var/lib/bc1q21-fundraiser-private
+runtime=/run/bc1q21-fundraiser-private
+socket=$runtime/owner.sock
+test "$(systemctl show -p LoadState --value "$unit")" = not-found
+for p in "$unitpath" "$control" "$state" "$runtime"; do sudo test ! -e "$p" && sudo test ! -L "$p"; done
+d=$(sudo mktemp -d /run/bc1q21-ci-private.XXXXXXXX)
+cleanup(){
+    sudo systemctl stop "$unit" >/dev/null 2>&1 || true
+    sudo systemctl reset-failed "$unit" >/dev/null 2>&1 || true
+    sudo rm -f -- "$unitpath" "$control/permit-read" "$control/permit-write" "$state/submission-pending"
+    sudo systemctl daemon-reload
+    sudo rmdir "$control" "$state" 2>/dev/null || true
+    sudo rm -r -- "$d"
+}
+trap cleanup EXIT
+sudo chmod 755 "$d"
+sudo mkdir -m 755 "$d/release"
+# Copy exactly the committed manifest source set.
+while IFS= read -r rel; do sudo install -D -o root -g root -m 0444 "$rel" "$d/release/$rel"; done < <(
+    python3 -B - <<'PY'
+import runpy
+for p in runpy.run_path("tools/install-private-pilot-release.py")["FILES"]: print(p)
+PY
+)
+sudo mkdir -m 700 "$d/credentials"
+printf 'bc1q21fundraiser:%064d\n' 0 | sudo tee "$d/credentials/core-reader" >/dev/null
+printf 'bc1q21fundraiser-submit:%064d\n' 1 | sudo tee "$d/credentials/core-submitter" >/dev/null
+node --input-type=module -e 'import {createHash} from "node:crypto";console.log(JSON.stringify({purpose:"bc1q21-mainnet-one-shot-v1",txid:"aa".repeat(32),digest:createHash("sha256").update("abcd").digest("hex"),feeSats:200,expiresMs:Date.now()+600000}));' | sudo tee "$d/credentials/pilot-approval" >/dev/null
+sudo chmod 600 "$d/credentials/core-reader" "$d/credentials/core-submitter" "$d/credentials/pilot-approval"
+sudo mkdir -m 755 "$control"
+sudo install -o root -g root -m 0444 /dev/null "$control/permit-read"
+sudo tee "$d/mock.mjs" >/dev/null <<'JS'
+import assert from 'node:assert/strict';
+const hash='11'.repeat(32),txid='aa'.repeat(32),now=Math.floor(Date.now()/1000);
+globalThis.fetch=async(url,options)=>{
+  assert.equal(url,'http://127.0.0.1:8332/');
+  const reader=options.headers.authorization==='Basic '+Buffer.from('bc1q21fundraiser:'+'0'.repeat(64)).toString('base64');
+  const writer=options.headers.authorization==='Basic '+Buffer.from('bc1q21fundraiser-submit:'+'0'.repeat(63)+'1').toString('base64');
+  assert.ok(reader||writer);
+  const q=JSON.parse(options.body);
+  if(q.method==='getnetworkinfo'||(reader&&q.method==='testmempoolaccept')||(writer&&q.method==='gettxout'))return new Response(null,{status:403});
+  const result=q.method==='getblockchaininfo'?{chain:'main',initialblockdownload:false,blocks:123,headers:123,bestblockhash:hash,mediantime:now}:
+    q.method==='getchainstates'?{headers:123,chainstates:[{validated:true,blocks:123,bestblockhash:hash}]}:
+    writer&&q.method==='decoderawtransaction'?{txid,vsize:100}:
+    writer&&q.method==='testmempoolaccept'?[{txid,vsize:100,allowed:true,fees:{base:0.000002}}]:
+    writer&&q.method==='sendrawtransaction'?txid:undefined;
+  if(result===undefined)throw Error('Unexpected synthetic RPC');
+  if(q.method==='sendrawtransaction')assert.deepEqual(q.params,['abcd',0.01,0]);
+  return Response.json({id:q.id,result});
+};
+JS
+sudo chmod 444 "$d/mock.mjs"
+install_unit(){
+    local kind=$1
+    # Apply ONLY runner-specific substitutions to the reviewed unit. Keep
+    # real sandbox, limits, credential names and runtime/state directories.
+    sed -e 's/^User=bc1q21-fundraiser$/User=nobody/' -e 's/^Group=bc1q21-fundraiser$/Group=nogroup/' \
+        -e "s|/opt/bc1q21-fundraiser/runtime/bin/node|$(command -v node) --import=$d/mock.mjs|" \
+        -e "s|/opt/bc1q21-fundraiser/private/release|$d/release|g" \
+        -e "s|/etc/bc1q21-fundraiser|$d/credentials|g" \
+        "infrastructure/production-candidate/bc1q21-fundraiser-private-$kind.service.review" > "$RUNNER_TEMP/fundraiser-owner-unit"
+    printf '\nPrivateNetwork=yes\n' >> "$RUNNER_TEMP/fundraiser-owner-unit"
+    sudo install -o root -g root -m 0644 "$RUNNER_TEMP/fundraiser-owner-unit" "$unitpath"
+    sudo systemctl daemon-reload
+    sudo systemctl start "$unit"
+    for i in $(seq 1 100); do if sudo test -S "$socket"; then break; fi; sleep .2; done
+    sudo test -S "$socket" || { sudo journalctl -u "$unit" --no-pager -n 20; return 1; }
+    test "$(sudo stat -c '%a:%U:%G' "$runtime")" = '700:nobody:nogroup'
+    test "$(sudo stat -c '%a:%U:%G' "$socket")" = '700:nobody:nogroup'
+}
+status(){ sudo curl -q -sS --max-time 10 --unix-socket "$socket" -H 'Content-Type: application/json' -d "$2" -o /dev/null -w '%{http_code}' "http://localhost/$1"; }
+install_unit reader
+test "$(status tip '{}')" = 200
+test "$(status preflight '{}')" = 400
+if sudo -u daemon curl -q -fsS --max-time 2 --unix-socket "$socket" -H 'Content-Type: application/json' -d '{}' http://localhost/tip >/dev/null 2>&1; then exit 1; fi
+sudo rm "$control/permit-read"
+test "$(status tip '{}')" = 503
+sudo systemctl stop "$unit"
+sudo test ! -e "$runtime"
+echo PRIVATE_OWNER_SOCKET_READER_REAL_UNIT_PASS
+sudo install -o root -g root -m 0444 /dev/null "$control/permit-read"
+sudo install -o root -g root -m 0444 /dev/null "$control/permit-write"
+install_unit pilot
+tx='{"hex":"abcd","txid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","feeSats":200}'
+approved="${tx%?},\"approved\":true}"
+test "$(status broadcast "$approved")" = 503
+test "$(status preflight "$tx")" = 200
+sudo rm "$control/permit-write"
+test "$(status broadcast "$approved")" = 503
+sudo install -o root -g root -m 0444 /dev/null "$control/permit-write"
+test "$(status preflight "$tx")" = 503
+# The pilot admission path must require fresh preflight after observed stop;
+# a new unit instance has no previous in-memory ticket.
+sudo systemctl stop "$unit"
+install_unit pilot
+test "$(status broadcast "$approved")" = 503
+test "$(status preflight "$tx")" = 200
+test "$(status broadcast "$approved")" = 200
+test "$(sudo stat -c '%a:%s:%U:%G' "$state/submission-pending")" = '600:0:nobody:nogroup'
+test "$(status preflight "$tx")" = 503
+test "$(status tip '{}')" = 200
+sudo systemctl stop "$unit"
+sudo test -f "$state/submission-pending"
+echo PRIVATE_OWNER_SOCKET_PILOT_REAL_UNIT_AND_DURABLE_MARKER_PASS
