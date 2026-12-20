@@ -190,3 +190,21 @@ ancestral directory checks on the live CLI remain pending the corrected
 owner preflight. Re-run full regression suites and obtain owner approval
 of revised helper commit before retry. No actual installer execution or
 persistent production changes from this correction.
+
+## Formal closure of Phase 7G — 19 December 2026
+
+Owner accepted the corrected installation result and formally approved
+Phase 7G closure and progression to 7H. At exact corrected commit
+31458434f6d8877b92708777b5ccdaa756698ebb both CI runs succeeded
+(push 50556948967, PR 50556956629). Owner-provided VPS output confirms
+all three helper hashes, core_cli_safe true, fresh baseline, verified
+Node v24.24.0 with previously pinned signer/archive/binary digest,
+PRE_INSTALL_BASELINE_PASS, PRIVATE_RUNTIME_INSTALLED,
+RESTRICTED_ACCOUNT_PASS, RETAIL_PROFESSIONAL_CORE_POSTCHECK_PASS
+and NO_APP_SERVICE_OR_CORE_CONFIGURATION_INSTALLED. Account and runtime
+verification performed by the reviewed script. Permanent changes only
+dedicated runtime and restricted service identity; no application,
+systemd unit, Core credentials/config or public deployment. Health
+checks are owner-reported, narrow observations, not full production
+security or performance validation. 7G is closed; next separately
+gated work is [private stage source preparation](phase-7h-private-stage-release.md).
