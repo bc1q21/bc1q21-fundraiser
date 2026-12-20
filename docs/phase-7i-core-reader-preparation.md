@@ -202,3 +202,45 @@ revised pinned helper after automated checks, under the existing explicit
 owner approval of the same config/restart and safe rollback. 6 preparation
 and 8 installer tests pass locally; baseline rejection output test proves
 no writes/restart. No actual config change, restart or app activation yet.
+
+## Correct server layout — owner-confirmed
+
+The second approved attempt also stopped before any backup, credential,
+configuration write or restart. Sanitized baseline showed all checks
+except datadir matching passed. Owner read-only evidence establishes:
+- Running bitcoind.service explicit `-conf=/home/bitcoin/.bitcoin/bitcoin.conf`;
+  no -datadir argument. Primary config contains `datadir=/var/lib/bitcoind`.
+- /home/bitcoin/.bitcoin is its own resolved directory, mode 0775;
+  bitcoin.conf mode 0600, no settings.json.
+- /var/lib/bitcoind is its own resolved directory, mode 0700;
+  no bitcoin.conf, existing settings.json mode 0600.
+- Active daemon file descriptors include /var/lib/bitcoind/.lock,
+  blocks/.lock, debug.log and chainstate/LOCK.
+
+Previous references to the configuration directory as the blockchain
+data directory, and to absence of an active settings file, were incorrect.
+No prior directory mode or configuration was changed. Core v30 resolves
+the settings file against the network-specific data directory (see
+https://github.com/bitcoin/bitcoin/blob/v30.0/src/common/args.cpp,
+GetSettingsPath). The revised prep separately validates CONFIG_DIR
+/home/bitcoin/.bitcoin (existing narrow group-write exception) and DATA
+/var/lib/bitcoind (bitcoin-owned 0700, no POSIX ACL); requires the exact
+datadir setting, explicit correct daemon -conf argument, observed active
+data and chainstate locks, and readable private settings.json in the true
+data directory with no relevant overrides. Reject alternative config or
+settings locations. Legacy CLI explicitly selects the correct config and
+data directory; v30 CLI uses the existing named credentials where
+rpcpassword is set (https://github.com/bitcoin/bitcoin/blob/v30.0/src/bitcoin-cli.cpp).
+Installer and rollback recheck both paths and actual settings; post-restart
+check confirms the same running service/data locks and settings. No data
+migration, directory permission change, new node or settings modification.
+Same approved scope: append only the three reader lines to the original
+home-directory configuration, backup, controlled restart/rollback.
+Nine local preparation and eight installation tests pass, including
+distinct directory identities, actual settings path and alternate-file
+refusal, explicit service arguments and active data lock checks. Existing
+full automated suite runs; previous 76203db commit push and PR CI passed
+(PR after one unchanged rerun of the intermittent offline UI assertion).
+No actual Core configuration or restart yet. No extra manual read-only
+round trip required; corrected installer reports complete baseline and
+stops before any write on an unexpected discrepancy.

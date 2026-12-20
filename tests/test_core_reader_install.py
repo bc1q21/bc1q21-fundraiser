@@ -105,6 +105,8 @@ class ReaderInstallTests(unittest.TestCase):
         baseline = {"ready_for_installation_review": True, "core_service":
                     {"unit": mod.UNIT, "stop_timeout": "10min", "start_timeout": "1min 30s"}}
         prep = {"inventory": lambda: baseline, "data_path_review": lambda uid: {"compatible": True},
+                "config_path_review": lambda uid: {"compatible": True},
+                "settings_summary": lambda uid: {"compatible": True},
                 "config_ready": lambda raw: True}
         directory = MagicMock()
         with patch.object(mod, "ROOT", directory), \

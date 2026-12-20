@@ -9,8 +9,9 @@ import stat
 import subprocess
 from pathlib import Path
 
-DATA = Path("/home/bitcoin/.bitcoin")
-CONF = DATA / "bitcoin.conf"
+CONFIG_DIR = Path("/home/bitcoin/.bitcoin")
+DATA = Path("/var/lib/bitcoind")
+CONF = CONFIG_DIR / "bitcoin.conf"
 CLI = Path("/usr/local/bin/bitcoin-cli")
 ROLES = {"bc1q21fundraiser", "bc1q21fundraiser-submit"}
 METHODS = ("getblockchaininfo", "getchainstates", "validateaddress",
@@ -60,9 +61,9 @@ def sensitive_key(key):
 
 
 def config_data_path_ready(cfg):
-    # Core's existing config explicitly identifies its own already observed
-    # data directory. Accept only the known path (or omission/trailing slash).
-    return cfg.get("datadir") in (None, [str(DATA)], [str(DATA) + "/"])
+    # Owner verified the daemon loads CONF and uses a distinct DATA path.
+    # Require the explicit known path; no omission or alternate data root.
+    return cfg.get("datadir") in ([str(DATA)], [str(DATA) + "/"])
 
 
 def unexpected_sensitive_options(cfg):
@@ -94,17 +95,33 @@ def settings_ready(value):
 
 
 def args_ready(args):
+    conf_count = data_count = 0
     for arg in args:
         option, sep, value = arg.partition("=")
         key = option.lstrip("-")
         if sensitive_key(key):
-            if sep and ((key == "datadir" and value.rstrip("/") == str(DATA))
-                        or (key == "conf" and value in ("bitcoin.conf", str(CONF)))):
+            if sep and key == "conf" and value == str(CONF):
+                conf_count += 1
+                continue
+            if sep and key == "datadir" and value in (str(DATA), str(DATA) + "/"):
+                data_count += 1
                 continue
             return False
         if not arg.startswith("-"):
             return False
-    return True
+    return conf_count == 1 and data_count <= 1
+
+
+def active_data_locks(proc):
+    # Read fd symlink targets only, never data or logs. Require the active
+    # daemon lock and chainstate lock in the actual mainnet data directory.
+    targets = set()
+    for fd in (proc / "fd").iterdir():
+        try:
+            targets.add(os.readlink(fd))
+        except OSError:
+            continue
+    return {str(DATA / ".lock"), str(DATA / "chainstate/LOCK")} <= targets
 
 
 def core(method):
@@ -115,7 +132,7 @@ def core(method):
         if s.st_uid != 0 or s.st_mode & 0o022 or not (stat.S_ISREG(s.st_mode) if path == CLI else stat.S_ISDIR(s.st_mode)):
             raise ValueError("unsafe CLI path")
     return json.loads(run("/usr/sbin/runuser", "-u", "bitcoin", "--", str(CLI),
-                          "-datadir=" + str(DATA), method))
+                          "-conf=" + str(CONF), "-datadir=" + str(DATA), method))
 
 
 def daemon_unit(uid):
@@ -132,6 +149,8 @@ def daemon_unit(uid):
     args = (proc / "cmdline").read_bytes().decode().rstrip("\0").split("\0")
     if proc.stat().st_uid != uid or not args_ready(args[1:]):
         raise ValueError("daemon override")
+    if not active_data_locks(proc):
+        raise ValueError("unexpected active data directory")
     cgroup = (proc / "cgroup").read_text()
     m = re.search(r"(?m)^0::/system.slice/([A-Za-z0-9_.@-]+\.service)$", cgroup)
     if not m:
@@ -172,24 +191,22 @@ def check(fn):
         return False
 
 
-def data_path_review(uid):
-    # The owner's actual data directory is 0775, not 0755. A group-write
-    # exception is confined to THAT directory and the bitcoin primary group,
-    # with no additional known members or POSIX ACL. Do not chmod anything.
-    # Report the membership observation separately; any uncertainty blocks
-    # installation review. Root and bitcoin are already trusted owners.
+def config_path_review(uid):
+    # The configuration directory (not blockchain data) is 0775. A
+    # group-write exception is confined to this directory and the exclusive
+    # bitcoin primary group. Do not chmod either directory.
     account = pwd.getpwnam("bitcoin")
     ancestors_ok = all(
         stat.S_ISDIR(s.st_mode) and s.st_uid in (0, uid) and not s.st_mode & 0o022
-        for s in (path.lstat() for path in DATA.parents)
+        for s in (path.lstat() for path in CONFIG_DIR.parents)
     )
-    s = DATA.lstat()
+    s = CONFIG_DIR.lstat()
     identity_ok = (ancestors_ok and stat.S_ISDIR(s.st_mode)
                    and s.st_uid == uid and not s.st_mode & 0o002)
     group_write = bool(s.st_mode & 0o020)
     group_match = s.st_gid == account.pw_gid
     acl_absent = not any(x in ("system.posix_acl_access", "system.posix_acl_default")
-                         for x in os.listxattr(DATA, follow_symlinks=False))
+                         for x in os.listxattr(CONFIG_DIR, follow_symlinks=False))
     exclusive = False
     if group_match:
         group = grp.getgrgid(s.st_gid)
@@ -202,6 +219,34 @@ def data_path_review(uid):
             "group_exclusive_to_bitcoin_and_root": exclusive, "posix_acl_absent": acl_absent,
             "compatible": identity_ok and acl_absent and
             (not group_write or (group_match and exclusive))}
+
+
+
+def data_path_review(uid):
+    # Actual blockchain and active settings directory, observed 0700.
+    # Since it is owner-only, group identity does not confer access.
+    ancestors_ok = all(stat.S_ISDIR(s.st_mode) and s.st_uid in (0, uid)
+                       and not s.st_mode & 0o022
+                       for s in (path.lstat() for path in DATA.parents))
+    s = DATA.lstat()
+    identity_ok = ancestors_ok and stat.S_ISDIR(s.st_mode) and s.st_uid == uid
+    acl_absent = not any(x in ("system.posix_acl_access", "system.posix_acl_default")
+                         for x in os.listxattr(DATA, follow_symlinks=False))
+    return {"identity_safe": identity_ok, "data_mode": format(stat.S_IMODE(s.st_mode), "04o"),
+            "posix_acl_absent": acl_absent,
+            "compatible": identity_ok and acl_absent and stat.S_IMODE(s.st_mode) == 0o700}
+
+
+def settings_summary(uid):
+    # The running node's mainnet settings are under DATA, not CONFIG_DIR.
+    # Require the exact observed split; neither alternate file may appear.
+    layout_ok = not os.path.lexists(CONFIG_DIR / "settings.json") and not os.path.lexists(DATA / "bitcoin.conf")
+    raw, st = read_private(DATA / "settings.json", uid)
+    info = json.loads(raw)
+    return {"layout_matches": layout_ok, "settings_file_private": stat.S_IMODE(st.st_mode) == 0o600,
+            "no_sensitive_overrides": isinstance(info, dict) and settings_ready(info),
+            "compatible": layout_ok and stat.S_IMODE(st.st_mode) == 0o600
+                          and isinstance(info, dict) and settings_ready(info)}
 
 
 def config_summary(raw):
@@ -249,8 +294,10 @@ def inventory():
         result[label] = value
         return value
 
-    path = observe("data_path", lambda: data_path_review(uid))
-    result["config_path_compatible"] = bool(path and path["compatible"])
+    config_path = observe("config_path", lambda: config_path_review(uid))
+    data_path = observe("data_path", lambda: data_path_review(uid))
+    result["config_path_compatible"] = bool(config_path and config_path["compatible"])
+    result["data_path_compatible"] = bool(data_path and data_path["compatible"])
 
     def primary():
         raw, s = read_private(CONF, uid)
@@ -258,22 +305,17 @@ def inventory():
                 "owner": "bitcoin" if s.st_uid == uid else "root",
                 **config_summary(raw)}
 
-    def settings():
-        try:
-            raw, _ = read_private(DATA / "settings.json", uid)
-        except FileNotFoundError:
-            return True
-        data = json.loads(raw)
-        return isinstance(data, dict) and settings_ready(data)
-
-    # Safe, read-only inspections may continue even when the group-membership
-    # gate fails. Never traverse an unexpected directory identity.
-    if path and path["identity_safe"]:
+    # Independently report both path checks and the actual settings file.
+    # Never traverse either unexpected directory identity.
+    if config_path and config_path["identity_safe"]:
         cfg = observe("primary_config", primary)
         result["primary_config_compatible"] = bool(cfg and cfg["compatible"])
-        observe("settings_compatible", settings)
     else:
         result["primary_config_compatible"] = False
+    if config_path and config_path["identity_safe"] and data_path and data_path["identity_safe"]:
+        settings = observe("effective_settings", lambda: settings_summary(uid))
+        result["settings_compatible"] = bool(settings and settings["compatible"])
+    else:
         result["settings_compatible"] = False
 
     observe("core_service", lambda: daemon_unit(uid))

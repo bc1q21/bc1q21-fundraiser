@@ -17,7 +17,7 @@ import tempfile
 import time
 from pathlib import Path
 
-PREP_SHA = "fd2f3d2a8957b1ca6686a668e1c3c674bc3179afc31f855ca5b45f16422e55aa"
+PREP_SHA = "5825461e39e207ef19d9316874478899d48b362c05d5e13d9c1b3d889c6b8b67"
 CONF = Path("/home/bitcoin/.bitcoin/bitcoin.conf")
 ROOT = Path("/etc/bc1q21-fundraiser")
 BACKUP = ROOT / "bitcoin.conf.before-reader"
@@ -189,6 +189,8 @@ def reader_checks(credential):
 def product_checks(prep, credential=None):
     uid = pwd.getpwnam("bitcoin").pw_uid
     require(prep["daemon_unit"](uid)["unit"] == UNIT and prep["core_synced"](), "legacy-core")
+    require(prep["config_path_review"](uid)["compatible"] and prep["data_path_review"](uid)["compatible"]
+            and prep["settings_summary"](uid)["compatible"], "post-restart-core-paths-settings")
     require(all(prep["run"]("systemctl", "is-active", unit) == "active"
                 for unit in ("nginx", "bc1q21.service")), "existing-services")
     listeners = [line.split()[3] for line in prep["run"]("ss", "-H", "-ltn").splitlines()
@@ -228,7 +230,9 @@ def restore(prep, restart_needed):
     require(state["uid"] == account.pw_uid and state["gid"] == account.pw_gid
             and state["mode"] == 0o600 and digest(old) == state["original_sha256"]
             and prep["config_ready"](old.decode("utf-8"))
-            and prep["data_path_review"](account.pw_uid)["compatible"], "rollback-backup")
+            and prep["config_path_review"](account.pw_uid)["compatible"]
+            and prep["data_path_review"](account.pw_uid)["compatible"]
+            and prep["settings_summary"](account.pw_uid)["compatible"], "rollback-backup")
     if prep["run"]("systemctl", "show", "--property=LoadState", "--value",
                    "bc1q21-fundraiser-stage.service") != "not-found":
         raise Guard("rollback-stage-unit-present")
@@ -266,7 +270,9 @@ def install(prep):
         print(json.dumps(baseline, sort_keys=True, indent=2), flush=True)
         raise Guard("pre-install-baseline")
     account = pwd.getpwnam("bitcoin")
-    require(prep["data_path_review"](account.pw_uid)["compatible"], "data-path")
+    require(prep["config_path_review"](account.pw_uid)["compatible"]
+            and prep["data_path_review"](account.pw_uid)["compatible"]
+            and prep["settings_summary"](account.pw_uid)["compatible"], "core-paths-settings")
     check_live_group(account.pw_uid, account.pw_gid)
     require(no_core_job(), "core-job-in-progress")
     old, st = read_file(CONF, account.pw_uid, account.pw_gid)
