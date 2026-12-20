@@ -80,6 +80,9 @@ status(){ sudo curl -q -sS --max-time 10 --unix-socket "$socket" -H 'Content-Typ
 install_unit reader
 test "$(status tip '{}')" = 200
 test "$(status preflight '{}')" = 400
+# Exercise the future owner supervisor's exact Unix HTTP client against
+# the actual synthetic systemd reader. It never receives a writer secret.
+sudo /usr/bin/python3 -I -B -c 'import runpy; m=runpy.run_path("tools/run-private-reader-observation.py"); code,body=m["socket_request"]("tip",{}); assert code==200 and body["network"]=="mainnet"; assert m["socket_request"]("preflight",{})[0]==400'
 if sudo -u daemon curl -q -fsS --max-time 2 --unix-socket "$socket" -H 'Content-Type: application/json' -d '{}' http://localhost/tip >/dev/null 2>&1; then exit 1; fi
 sudo rm "$control/permit-read"
 test "$(status tip '{}')" = 503
