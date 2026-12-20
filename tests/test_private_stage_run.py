@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import tempfile
+import shutil
 import unittest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
@@ -16,6 +17,18 @@ REVIEW_SHA = "3a65a1539d3d6f11acbda8136fef80cad1dd832f9c3f3e81cad758f3d78e7e7d"
 
 
 class PrivateStageTests(unittest.TestCase):
+    def historical_release(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        root = Path(d.name)
+        for rel in mod.load("install-stage-release.py")["FILES"]:
+            archive = REVIEW.parents[2]/"tests/fixtures/phase-7h"/rel
+            source = archive if archive.is_file() else REVIEW.parents[2]/rel
+            target = root/rel
+            target.parent.mkdir(parents=True,exist_ok=True)
+            shutil.copyfile(source,target)
+        return root
+
     def test_render_only_readonly_bind_and_preload_no_enablement(self):
         old = REVIEW.read_bytes()
         rendered = mod.render_unit(old, REVIEW_SHA)
@@ -29,7 +42,7 @@ class PrivateStageTests(unittest.TestCase):
 
     def test_credential_overlays_are_exact_pinned_changes(self):
         stage = mod.load("install-stage-release.py")
-        stage["RELEASE"] = REVIEW.parents[2]
+        stage["RELEASE"] = self.historical_release()
         files = mod.credential_overlays(stage)
         self.assertEqual({p.name for p in files}, {mod.ACL_HELPER_NAME,
                          Path(mod.RUNNER_REL).name, Path(mod.RPC_REL).name})
@@ -186,7 +199,7 @@ if(await fetch(url,options)!==response)throw Error('changed response');
                            "run": lambda *a, **k: "v24.24.0"}
                 stage = {"pinned_runtime": lambda: runtime, "check_runtime_tree": lambda *a: None,
                          "check_release": lambda *a: None, "NODE": Path("/synthetic/node"),
-                         "RELEASE": REVIEW.parents[2], "FILES": mod.load("install-stage-release.py")["FILES"]}
+                         "RELEASE": self.historical_release(), "FILES": mod.load("install-stage-release.py")["FILES"]}
                 reader = {"prep_module": lambda: {}, "read_file": lambda p, *a: (p.read_bytes(), None),
                           "product_checks": lambda *a: None}
                 sample = {"mem": mod.MEM_MIN, "disk": mod.DISK_MIN, "swap": (0, 0),

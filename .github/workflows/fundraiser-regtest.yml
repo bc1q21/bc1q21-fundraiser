@@ -126,8 +126,8 @@ jobs:
             timeout 90 sudo apt-get update -qq
             timeout 90 sudo apt-get install -y --no-install-recommends nginx
           fi
-      - name: Mounted isolated nginx, restricted Core credential and browser lifecycle
-        run: node tests/connected-regtest.mjs --mounted-fixture
+      - name: Mounted isolated nginx, role-separated Core submission and browser lifecycle
+        run: node tests/connected-regtest.mjs --role-separated-mount
       - name: Live Mempool HTTPS compatibility probe (public fixtures ONLY)
         if: github.event_name == 'push'
         continue-on-error: true

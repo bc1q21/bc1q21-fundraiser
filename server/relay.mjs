@@ -7,6 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {createCoreDiscovery,preflightSignedTransaction} from '../src/core-discovery.mjs';
 import {isRegtestReleaseAdmission} from './regtest-release-admission.mjs';
 import {isProductionCandidateRegtest} from './production-candidate-regtest.mjs';
+import {isRoleSeparatedRegtest} from './production-submission-regtest.mjs';
 import {validatePublicRequest} from './public-request.mjs';
 export {exactKeys,validatePublicRequest} from './public-request.mjs';
 const root=dirname(dirname(fileURLToPath(import.meta.url)));
@@ -65,8 +66,12 @@ async function readJson(req,maxBytes=MAX_REQUEST){
   if(!n)fail();
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
-export function createRegtestRelay({rpc,allowTestFixtures=false,minIntervalMs=100,testDiscovery,testReleaseDiscovery,testReleaseAdmission,testProductionCandidate,testMountOrigin}){
-  if(typeof rpc!=='function')throw Error('Regtest RPC required');
+export function createRegtestRelay({rpc,allowTestFixtures=false,minIntervalMs=100,testDiscovery,testReleaseDiscovery,testReleaseAdmission,testProductionCandidate,testMountOrigin,testRoleSeparatedCandidate}){
+  const separated=testRoleSeparatedCandidate!==undefined;
+  if(separated&&(allowTestFixtures!==true||!testMountOrigin||rpc!==undefined||testDiscovery||testReleaseDiscovery||
+    testReleaseAdmission||testProductionCandidate||!isRoleSeparatedRegtest(testRoleSeparatedCandidate)))
+    throw Error('Mounted role-separated regtest required');
+  if(!separated&&typeof rpc!=='function')throw Error('Regtest RPC required');
   if(testDiscovery!==undefined&&(!allowTestFixtures||typeof testDiscovery?.discover!=='function'))throw Error('Test-only discovery configuration required');
   if(testReleaseDiscovery!==undefined&&(allowTestFixtures!==true||typeof testReleaseDiscovery?.discover!=='function'))
     throw Error('Test-only release discovery configuration required');
@@ -74,14 +79,15 @@ export function createRegtestRelay({rpc,allowTestFixtures=false,minIntervalMs=10
     throw Error('Test-only shared regtest admission required');
   if(testProductionCandidate!==undefined&&(allowTestFixtures!==true||testDiscovery||testReleaseDiscovery||testReleaseAdmission||!isProductionCandidateRegtest(testProductionCandidate)))
     throw Error('Test-only bounded candidate required');
-  const candidate=Boolean(testProductionCandidate),scoped=Boolean(testReleaseDiscovery)||candidate;
+  const candidateService=testRoleSeparatedCandidate??testProductionCandidate;
+  const candidate=Boolean(candidateService),scoped=Boolean(testReleaseDiscovery)||candidate;
   // Explicit private reverse-proxy rehearsal only. No production origin,
   // forwarded-host trust or automatic exposure outside the loopback.
   if(testMountOrigin!==undefined&&(!candidate||allowTestFixtures!==true||
     typeof testMountOrigin!=='string'||!/^http:\/\/127\.0\.0\.1:[1-9][0-9]{3,4}$/.test(testMountOrigin)||
     Number(testMountOrigin.split(':').at(-1))>65535))throw Error('Isolated mounted rehearsal required');
   const mount=testMountOrigin?'/fundraiser/':'/';
-  const discovery=testDiscovery??createCoreDiscovery({rpc,network:'regtest',maxUtxos:10000,maxMempoolTransactions:5000});
+  const discovery=separated?null:(testDiscovery??createCoreDiscovery({rpc,network:'regtest',maxUtxos:10000,maxMempoolTransactions:5000}));
   let active=false,last=0;
   const server=createServer({requestTimeout:15000,headersTimeout:10000,maxHeaderSize:8192},async(req,res)=>{
     res.setHeader('Cache-Control','no-store');res.setHeader('Pragma','no-cache');res.setHeader('Referrer-Policy','no-referrer');
@@ -89,7 +95,7 @@ export function createRegtestRelay({rpc,allowTestFixtures=false,minIntervalMs=10
     res.setHeader('X-Frame-Options',allowTestFixtures?'SAMEORIGIN':'DENY');
     const origin=testMountOrigin??('http://127.0.0.1:'+server.address()?.port);
     const reply=(code,body,maxBytes=MAX_RESPONSE)=>{const s=JSON.stringify(body);if(Buffer.byteLength(s)>maxBytes){res.writeHead(503,{'Content-Type':'application/json'});res.end('{"error":"Snapshot exceeds limit"}');return;}res.writeHead(code,{'Content-Type':'application/json'});res.end(s);};
-    if(req.socket.remoteAddress!=='127.0.0.1'||req.headers.host!==origin.slice(7)){reply(400,{error:'Invalid host'});return;}
+    if(server.address()?.address!=='127.0.0.1'||req.socket.remoteAddress!=='127.0.0.1'||req.headers.host!==origin.slice(7)){reply(400,{error:'Invalid host'});return;}
     if(!req.url?.startsWith(mount)){reply(404,{error:'Not found'});return;}
     if(testMountOrigin&&req.url===mount&&req.method==='GET'){res.writeHead(302,{Location:mount+'web/index.html'});res.end();return;}
     const path=req.url===mount?'web/index.html':req.url.slice(mount.length);
@@ -113,7 +119,7 @@ export function createRegtestRelay({rpc,allowTestFixtures=false,minIntervalMs=10
       let body;
       try{body=validatePublicRequest(op,await readJson(req,['release-window','funding-window','receipt','tip'].includes(op)?512:MAX_REQUEST));}catch{if(!res.destroyed)reply(400,{error:'Invalid public request'});return;}
       if(candidate){
-        const result=await testProductionCandidate.execute(op,body);
+        const result=await candidateService.execute(op,body);
         if(!res.destroyed)reply(result.status,result.body,['release-window','funding-window'].includes(op)?MAX_WINDOW_RESPONSE:65536);
         return;
       }
@@ -124,7 +130,8 @@ export function createRegtestRelay({rpc,allowTestFixtures=false,minIntervalMs=10
       }
       try{reply(200,await executePublic({rpc,discovery,testReleaseDiscovery,op,data:body}),op==='release-window'?MAX_WINDOW_RESPONSE:MAX_RESPONSE);}
       catch{if(!res.destroyed)reply(503,{error:'Node data unavailable or transaction state uncertain; refresh before retrying'});}
-    }finally{releaseAdmission?.();active=false;last=Date.now();}
+    }catch{if(!res.destroyed&&!res.headersSent)reply(503,{error:'Candidate unavailable'});}
+    finally{releaseAdmission?.();active=false;last=Date.now();}
   });
   server.maxConnections=16;server.keepAliveTimeout=2000;
   return server;

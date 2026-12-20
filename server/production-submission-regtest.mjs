@@ -14,6 +14,8 @@ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const digest=hex=>createHash('sha256').update(hex).digest('hex');
 const readOps=new Set(['tip','funding-window','release-window','receipt']),writeOps=new Set(['preflight','broadcast']);
 const methods=new Set(CORE_SUBMISSION_METHODS);
+const roleSeparatedServices=new WeakSet();
+export const isRoleSeparatedRegtest=service=>roleSeparatedServices.has(service);
 const result=(status,body)=>({status,body});
 const unavailable=()=>result(503,{error:'Submission unavailable; review again',outcome:'not-submitted'});
 const uncertain=()=>result(503,{error:'Submissions locked; independently verify transaction state',outcome:'uncertain'});
@@ -102,12 +104,18 @@ export function createProductionSubmissionRegtest({network,operatorApproved=fals
 // Actual loopback Core role credentials, still isolated regtest. External
 // index results MUST be injected test fixtures. No live provider or server.
 export async function createRoleSeparatedRegtest({network,operatorApproved=false,port,readerCredential,writerCredential,stateDirectory,
-  enabled,writesEnabled,fixtureFetcher}={}){
+  enabled,writesEnabled,fixtureFetcher,trialLimits}={}){
   if(network!=='regtest'||operatorApproved!==true||typeof enabled!=='function'||typeof writesEnabled!=='function'||
      typeof fixtureFetcher!=='function'||readerCredential===writerCredential||enabled()!==true)fail();
   const interlock=createSubmissionInterlock(stateDirectory);
   const reader=await createDedicatedRegtestRpc({network,operatorApproved,role:'reader',port,credentialFile:readerCredential});
   const writer=await createDedicatedRegtestRpc({network,operatorApproved,role:'submitter',port,credentialFile:writerCredential});
-  const read=createProductionCandidateRegtest({network,operatorApproved,rpc:reader,enabled,fetcher:fixtureFetcher});
-  return createProductionSubmissionRegtest({network,operatorApproved,read,writer,interlock,enabled,writesEnabled});
+  // Explicit disposable test timing overrides only; no spread of unknown
+  // properties, and no network/credentials or method changes.
+  const readLimits=trialLimits?{windowLimit:trialLimits.windowLimit,intervalMs:trialLimits.intervalMs,
+    maxLookups:trialLimits.maxLookups,maxOther:trialLimits.maxOther}:{};
+  const writeLimits=trialLimits?{intervalMs:trialLimits.intervalMs,maxWrites:trialLimits.maxWrites}:{};
+  const read=createProductionCandidateRegtest({network,operatorApproved,rpc:reader,enabled,fetcher:fixtureFetcher,...readLimits});
+  const service=createProductionSubmissionRegtest({network,operatorApproved,read,writer,interlock,enabled,writesEnabled,...writeLimits});
+  roleSeparatedServices.add(service);return service;
 }

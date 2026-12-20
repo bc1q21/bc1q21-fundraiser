@@ -14,6 +14,10 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("stage", ROOT/"tools/install-stage-release.py")
 stage = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(stage)
+def historical_source(relative):
+    archived = ROOT/"tests/fixtures/phase-7h"/relative
+    return archived if archived.is_file() else ROOT/relative
+
 DATA = b"synthetic file"
 HASH = hashlib.sha256(DATA).hexdigest()
 GOOD = {
@@ -33,7 +37,7 @@ class StageTests(unittest.TestCase):
         self.assertEqual(len({stage.flat_name(f) for f in stage.FILES}),11)
         self.assertEqual(sum(f.endswith(".mjs") for f in stage.FILES),10)
         for name, expected in stage.FILES.items():
-            self.assertEqual(stage.digest(ROOT/name),expected,name)
+            self.assertEqual(stage.digest(historical_source(name)),expected,name)
         self.assertEqual(stage.digest(ROOT/"tools/install-private-runtime.py"),stage.RUNTIME_HELPER_SHA)
         r=stage.pinned_runtime()
         self.assertEqual(stage.digest(ROOT/"tools/vps-runtime-preflight.py"),r["PREFLIGHT_SHA256"])
@@ -89,7 +93,7 @@ class StageTests(unittest.TestCase):
             handoff=p/"stage-source";handoff.mkdir(mode=0o700)
             for rel in stage.FILES:
                 src=handoff/stage.flat_name(rel)
-                src.write_bytes((ROOT/rel).read_bytes());src.chmod(0o600)
+                src.write_bytes(historical_source(rel).read_bytes());src.chmod(0o600)
             staging=base/"stage";release=staging/"release"
             with ExitStack() as stack:
                 for k,v in dict(BASE=base,RUNTIME=runtime,NODE=runtime/"bin/node",STAGE=staging,RELEASE=release).items():

@@ -3,6 +3,7 @@
 import {open,constants} from 'node:fs/promises';
 import {isAbsolute} from 'node:path';
 import {RegtestRpcRejected} from './regtest-rpc.mjs';
+import {PRIVATE_READER_CREDENTIAL,validPrivateReaderCredential} from './systemd-reader-credential.mjs';
 
 export const CORE_READ_METHODS=Object.freeze(['getblockchaininfo','getchainstates','validateaddress','getblockhash','getrawtransaction','decoderawtransaction','gettxout']);
 export const CORE_REGTEST_METHODS=Object.freeze([...CORE_READ_METHODS,'testmempoolaccept','sendrawtransaction']);
@@ -26,13 +27,14 @@ function methodParams(method,p,strictSubmission=false){
     default:return false;
   }
 }
-async function credential(path,user){
+async function credential(path,user,privateReader=false){
   if(typeof path!=='string'||!isAbsolute(path))fail();
   const f=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW);
   try{
     const st=await f.stat();
-    if(!st.isFile()||st.size>128||st.size<65||(st.mode&0o077)!==0||
-      (typeof process.getuid==='function'&&st.uid!==0&&st.uid!==process.getuid()))fail();
+    if(!st.isFile()||st.size>128||st.size<65)fail();
+    if(privateReader){if(!await validPrivateReaderCredential(f,path,st))fail();}
+    else if((st.mode&0o077)!==0||(typeof process.getuid==='function'&&st.uid!==0&&st.uid!==process.getuid()))fail();
     const s=(await f.readFile('utf8')).trim();
     if(!new RegExp('^'+user+':[0-9a-f]{64}$').test(s))fail();
     return Buffer.from(s).toString('base64');
@@ -54,12 +56,12 @@ export async function verifyRestrictedCoreReadiness(rpc,network,{now=()=>Date.no
   return Object.freeze({network,height:tip.blocks,hash:tip.bestblockhash,validated:true});
 }
 export async function createRestrictedCoreRpc({network,operatorApproved=false,mainnetReadOnly=false,port,credentialFile,
-  timeoutMs=5000,maxBytes=4000000}={}){
-  if(operatorApproved!==true||!['mainnet','regtest'].includes(network)||
+  timeoutMs=5000,maxBytes=4000000,privateReader=false}={}){
+  if(typeof privateReader!=='boolean'||(privateReader&&(network!=='mainnet'||port!==8332||credentialFile!==PRIVATE_READER_CREDENTIAL))||operatorApproved!==true||!['mainnet','regtest'].includes(network)||
     (network==='mainnet'&&mainnetReadOnly!==true)||(network==='regtest'&&(mainnetReadOnly||port===8332))||
     !int(port,1024,65535)||!int(timeoutMs,1000,10000)||!int(maxBytes,1024,8000000))fail();
   const user=network==='mainnet'?'bc1q21fundraiser':'bc1q21fundraiser-test';
-  return createTransport({network,user,port,credentialFile,timeoutMs,maxBytes,methods:new Set(network==='mainnet'?CORE_READ_METHODS:CORE_REGTEST_METHODS)});
+  return createTransport({network,user,port,credentialFile,timeoutMs,maxBytes,privateReader,methods:new Set(network==='mainnet'?CORE_READ_METHODS:CORE_REGTEST_METHODS)});
 }
 
 // Phase 7D: actual authenticated HTTP on disposable regtest only. No code
@@ -73,8 +75,8 @@ export async function createDedicatedRegtestRpc({network,role,operatorApproved=f
     methods:new Set(write?CORE_SUBMISSION_METHODS:CORE_READ_METHODS),strictSubmission:write,
     extraDeny:write?['gettxout','00'.repeat(32),0,true]:['testmempoolaccept',['00'],0.01]});
 }
-async function createTransport({network,user,port,credentialFile,timeoutMs,maxBytes,methods,strictSubmission=false,extraDeny}){
-  const auth=await credential(credentialFile,user),url='http://127.0.0.1:'+port+'/';
+async function createTransport({network,user,port,credentialFile,timeoutMs,maxBytes,methods,strictSubmission=false,extraDeny,privateReader=false}){
+  const auth=await credential(credentialFile,user,privateReader),url='http://127.0.0.1:'+port+'/';
   let sequence=0,active=false;
   async function post(method,params,denyProbe=false){
     if(active)fail();active=true;

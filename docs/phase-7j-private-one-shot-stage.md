@@ -260,3 +260,18 @@ LoadCredential on disposable Ubuntu CI. Live compatibility and fixed
 fixture results remain unverified pending passing CI and one owner-approved
 supervised run. Future production release must integrate the credential
 check explicitly rather than rely on these temporary staging overlays.
+
+## Formal closure — 20 December 2026
+
+Both GitHub workflows passed at commit 7fd15bc6c2017a92e459cf470a9400e735edbe85
+(push 50668743104, PR 50668748671). Owner-operated checksum-verified
+one-shot on the existing VPS: seven checksums OK; all guards met; exit 0;
+9 outputs, 318987 sats, 43 Core calls, 21 index requests, 1949 ms lookup,
+2638 ms total, complete=false (fixed public fixture only). Observed cgroup
+limits, 41.29 MiB memory peak, 738.75 ms CPU, 6834 MiB minimum shared
+available memory. Final 6874 MiB, 98 GiB free, 1468 KiB swap-in, zero
+swap-out, resource checks passed. Temporary approval removed/unit unloaded;
+Core/Retail/Professional postcheck passed. No writer, public route, Core
+restart or funded pilot. Evidence recorded in PR #2 comment 7893090814.
+Owner explicitly approved formal closure and Phase 7K preparation;
+this does not authorize live installation or public deployment.

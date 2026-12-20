@@ -1,7 +1,7 @@
 // Actual browser + loopback HTTP relay + pinned isolated Bitcoin Core.
 import assert from 'node:assert/strict';
 import {execFileSync,spawnSync} from 'node:child_process';
-import {mkdtempSync,rmSync,readFileSync,writeFileSync,unlinkSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,existsSync,rmSync,readFileSync,writeFileSync,unlinkSync} from 'node:fs';
 import {randomBytes,createHmac} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -10,7 +10,8 @@ import {createRegtestRpc} from '../server/regtest-rpc.mjs';
 import {createProductionCandidateRegtest} from '../server/production-candidate-regtest.mjs';
 import {createRegtestRelay} from '../server/relay.mjs';
 import {createMountedRegtestRehearsal} from '../server/mounted-rehearsal.mjs';
-import {CORE_REGTEST_METHODS} from '../server/restricted-core-rpc.mjs';
+import {CORE_REGTEST_METHODS,CORE_READ_METHODS,CORE_SUBMISSION_METHODS} from '../server/restricted-core-rpc.mjs';
+import {createPrivateRoleSeparatedRegtest} from '../server/private-role-separated-regtest.mjs';
 import {createCoreDiscovery} from '../src/core-discovery.mjs';
 import {createOperatorConfirmedDiscovery} from '../server/operator-confirmed-discovery.mjs';
 import {createHybridDiscovery} from '../server/hybrid-discovery.mjs';
@@ -19,7 +20,7 @@ import {createMempoolFixture} from './mempool-fixture.mjs';
 import {runFundraiserBrowser} from './run-fundraiser-browser.mjs';
 globalThis.window=globalThis;await import('../src/contract-engine.mjs');
 const {testFeeAddress}=await import('../web/workflow.mjs');
-const hybridMode=process.argv.includes('--hybrid-fixture'),mountedMode=process.argv.includes('--mounted-fixture'),candidateMode=mountedMode||process.argv.includes('--candidate-fixture'),windowMode=candidateMode||process.argv.includes('--window-fixture');
+const hybridMode=process.argv.includes('--hybrid-fixture'),roleSeparatedMode=process.argv.includes('--role-separated-mount'),mountedMode=roleSeparatedMode||process.argv.includes('--mounted-fixture'),candidateMode=mountedMode||process.argv.includes('--candidate-fixture'),windowMode=candidateMode||process.argv.includes('--window-fixture');
 assert.ok(!(hybridMode&&windowMode));
 const daemon=process.env.BITCOIND||'bitcoind',cli=process.env.BITCOIN_CLI||'bitcoin-cli';
 for(const t of [daemon,cli])assert.equal(spawnSync(t,['--version'],{stdio:'ignore'}).status,0);
@@ -29,8 +30,17 @@ const datadir=mkdtempSync(join(tmpdir(),'fundraiser-connected-')),base=['-regtes
 let started=false,server,nginxStarted=false,nginxConfig,frontPort;
 const nginx=process.env.NGINX_BIN||'nginx',credentialFile=join(datadir,'fundraiser-rpc'),shutdownMarker=join(datadir,'fundraiser-stop');
 const secret=mountedMode?randomBytes(32).toString('hex'):null;
-const authArgs=[];
-if(mountedMode){
+const authArgs=[],roleFiles={},controlDirectory=join(datadir,'control'),stateDirectory=join(datadir,'state');
+if(roleSeparatedMode){
+  mkdirSync(controlDirectory,{mode:0o700});mkdirSync(stateDirectory,{mode:0o700});
+  for(const [role,methods] of [['reader',CORE_READ_METHODS],['submitter',CORE_SUBMISSION_METHODS]]){
+    const user='bc1q21fundraiser-'+role+'-test',password=randomBytes(32).toString('hex'),salt=randomBytes(16).toString('hex');
+    roleFiles[role]=join(datadir,role+'-credential');
+    writeFileSync(roleFiles[role],user+':'+password+'\n',{mode:0o600,flag:'wx'});
+    authArgs.push('-rpcauth='+user+':'+salt+'$'+createHmac('sha256',salt).update(password).digest('hex'),'-rpcwhitelist='+user+':'+methods.join(','));
+  }
+  authArgs.push('-rpcwhitelistdefault=0');
+}else if(mountedMode){
   const salt=randomBytes(16).toString('hex'),digest=createHmac('sha256',salt).update(secret).digest('hex');
   writeFileSync(credentialFile,'bc1q21fundraiser-test:'+secret+'\n',{mode:0o600,flag:'wx'});
   authArgs.push('-rpcauth=bc1q21fundraiser-test:'+salt+'$'+digest,'-rpcwhitelist=bc1q21fundraiser-test:'+CORE_REGTEST_METHODS.join(','),'-rpcwhitelistdefault=0');
@@ -67,11 +77,18 @@ try{
     fetcher:(url,opts)=>new URL(url).hostname==='blockstream.info'?secondFixture.fetcher(url,opts):fixture.fetcher(url,opts)}):null;
   if(mountedMode){
     frontPort=await sparePort();
+    if(roleSeparatedMode){
+      server=await createPrivateRoleSeparatedRegtest({network:'regtest',operatorApproved:true,port,
+        readerCredential:roleFiles.reader,writerCredential:roleFiles.submitter,stateDirectory,controlDirectory,
+        proxyOrigin:'http://127.0.0.1:'+frontPort,trialLimits:{windowLimit:2,intervalMs:1000,maxLookups:10,maxOther:40,maxWrites:12},
+        fixtureFetcher:(url,opts)=>new URL(url).hostname==='blockstream.info'?secondFixture.fetcher(url,opts):fixture.fetcher(url,opts)});
+    }else{
     const mounted=await createMountedRegtestRehearsal({network:'regtest',operatorApproved:true,port,credentialFile,proxyOrigin:'http://127.0.0.1:'+frontPort,
       shutdownMarker,trialLimits:{windowLimit:2,intervalMs:1000,maxLookups:10,maxOther:40},
       fixtureFetcher:(url,opts)=>new URL(url).hostname==='blockstream.info'?secondFixture.fetcher(url,opts):fixture.fetcher(url,opts)});
     assert.equal((await mounted.readiness()).validated,true);
     server=mounted.relay;
+    }
   }else server=createRegtestRelay({rpc:relayRpc,allowTestFixtures:true,...(hybrid?{testDiscovery:hybrid}:{}),...(candidate?{testProductionCandidate:candidate}:window?{testReleaseDiscovery:window}:{})});
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
   let browserOrigin='http://127.0.0.1:'+server.address().port,mount='';
@@ -91,11 +108,23 @@ try{
     assert.equal((await api(mount+'/api/tip',{},'https://evil.invalid')).status,403);
     assert.equal((await api(mount+'/api/tip',{words:'SYNTHETIC PRIVATE SENTINEL'})).status,400);
     await new Promise(r=>setTimeout(r,150));
-    writeFileSync(shutdownMarker,'',{mode:0o600,flag:'wx'});
+    const stop=roleSeparatedMode?join(controlDirectory,'stop'):shutdownMarker;
+    writeFileSync(stop,'',{mode:0o600,flag:'wx'});
     assert.equal((await api(mount+'/api/tip',{})).status,503);
-    unlinkSync(shutdownMarker);await new Promise(r=>setTimeout(r,150));
+    unlinkSync(stop);await new Promise(r=>setTimeout(r,150));
     assert.equal((await api(mount+'/api/tip',{})).status,200);
     await new Promise(r=>setTimeout(r,1200));
+    if(roleSeparatedMode){
+      const writeStop=join(controlDirectory,'write-stop'),dummy={hex:'00',txid:'00'.repeat(32),feeSats:200};
+      writeFileSync(writeStop,'',{mode:0o600,flag:'wx'});
+      assert.equal((await api(mount+'/api/preflight',dummy)).status,503);
+      await new Promise(r=>setTimeout(r,150));
+      assert.equal((await api(mount+'/api/tip',{})).status,200);
+      unlinkSync(writeStop);await new Promise(r=>setTimeout(r,150));
+      assert.equal((await api(mount+'/api/broadcast',{...dummy,approved:true})).status,503);
+      assert.equal(rpc('getrawmempool').length,0);
+      await new Promise(r=>setTimeout(r,1200));
+    }
     console.log('PASS actual nginx isolated mount and Core restricted credential, whitelist-negative startup probe, origin/schema denial and independent stop marker');
   }
   const state=new Set();let contractAddress,hidden,received=0;
@@ -198,6 +227,16 @@ try{
     assert.deepEqual([...state],['fund',...(candidateMode?['funding-reveal']:[]),'confirm-funding','donate','mature','restore-availability','restore-agreement','changed-review','restore-hidden','confirm-window-1','confirm-window-2','reveal-omission','confirm-window-3']);
     if(candidate&&!mountedMode){assert.ok(methods.has('gettxout')&&methods.has('sendrawtransaction')&&!methods.has('scantxoutset')&&!methods.has('getrawmempool'));console.log('PASS candidate full lifecycle: no public-triggered scans or mempool enumeration; hidden initial output verified by exact receipt');}
     if(mountedMode){
+      if(roleSeparatedMode){
+        const pending=join(stateDirectory,'submission-pending');
+        assert.equal(existsSync(pending),false);
+        writeFileSync(pending,'',{mode:0o600,flag:'wx'});
+        const dummy={hex:'00',txid:'00'.repeat(32),feeSats:200};
+        const blocked=await fetch(browserOrigin+mount+'/api/preflight',{method:'POST',headers:{'content-type':'application/json',origin:browserOrigin},body:JSON.stringify(dummy)});
+        assert.equal(blocked.status,503);assert.equal((await blocked.json()).outcome,'uncertain');
+        assert.equal(readFileSync(pending).length,0);assert.equal(rpc('getrawmempool').length,0);
+        console.log('PASS mounted role-separated browser lifecycle, independent write stop, exact preflight and persistent safety bit');
+      }
       console.log('PASS mounted restricted-service browser lifecycle: no scans/wallet RPC available to service credential');
       // Saturate only the disposable edge. No Bitcoin RPC involved in these
       // static requests. Confirm limit rejection and oracle/Core still healthy.
