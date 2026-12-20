@@ -1,0 +1,121 @@
+# Phase 7J — private one-shot mainnet fixture observation preparation
+
+Owner formally closed Phase 7I on 20 December 2026 and approved preparation
+only. The existing VPS, private runtime and immutable 7F source, existing
+pruned mainnet node, and restricted reader are already installed and
+verified. No new node/server, packages, Core configuration/restart, nginx
+reload, public listener/route, signing, wallet RPC, scan, writer or
+transaction. Actual temporary unit installation/start requires separate
+explicit owner approval.
+
+## Correct control-directory isolation
+
+The installed 7F runner checks a root-owned directory and tests for a
+stop marker; inability to check means unavailable. The actual 7I
+/etc/bc1q21-fundraiser directory is root:root 0700 and contains its secret
+credential and original config backup. DO NOT chmod, chgrp, copy, or
+otherwise expose this directory to the Fundraiser account. The immutable
+stage source and review-only unit on disk remain unchanged. The rendered
+RUN-TIME-ONLY unit is exactly the SHA256-pinned 7F review unit plus:
+
+    BindReadOnlyPaths=/run/bc1q21-fundraiser-stage-control:/etc/bc1q21-fundraiser
+
+Create separate fresh root-owned 0755 /run control directory containing
+only an optional stop marker. Inside the unit's mount namespace it
+obscures the real 0700 secret directory and permits checking the marker
+without listing or accessing the original files. Host root directory
+remains exactly 0700, credential/backup/state remain 0600. systemd
+v255 loads credentials into its service-specific credential directory
+before applying the mount namespace (tagged src/core/exec-invoke.c
+exec_setup_credentials at line 4455; apply_mount_namespace line 4667).
+The manager reads the original root-only credential and short-lived
+approval source. The bind is service-specific, read-only, not visible
+on the host. Verify actual unit syntax and fail closed. References:
+https://github.com/systemd/systemd/blob/v255/src/core/exec-invoke.c
+https://github.com/systemd/systemd/blob/v255/man/systemd.exec.xml
+
+## Owner execution preparation — not yet authorized to run
+
+tools/run-private-stage.py accepts only --owner-approved-one-shot-stage
+under sudo, with exact helper hashes from previously passed installations.
+Reuse the immutable private release manifest (327f1c7b, 11 files), exact
+private Node v24.24.0 binary SHA256 and locked dedicated account guards.
+Existing root-only Core backup/state/candidate/credential integrity
+checked without printing contents or hashes; actual legacy + reader check
+and current Retail/Professional health. No repetition of Core install.
+Verify there is no unit, drop-in, approval, stage state or control dir
+collision, no pending daemon reload for the three existing services.
+Do not enable the unit at startup or create a persistent file in /etc.
+
+1. Establish five ordinary HTTP GET latencies for each existing product,
+   current available memory/disk, swap counters and CPU idle/wait sample.
+2. Install only a temporary /run/systemd/system/ fund-raiser stage unit,
+   exclusive root-owned mode 0644, plus separate control view. Verify
+   systemd syntax on VPS, daemon-reload (manager unit definitions ONLY;
+   no existing service restart) and effective identity, no drop-ins,
+   static oneshot, limits and no restart. Privilege boundaries unchanged.
+3. Generate fresh private approval JSON (schema=1, fixed purpose, expiry
+   current time + 180 seconds) as exclusive 0600 root-only file. Start
+   the stage unit exactly once, never enable. Stage code makes one positive
+   bounded public fixture lookup via the two approved HTTPS indexes and
+   restricted Core, aggregate only; no private address inputs, submission
+   or scans. Source continues to enforce 40s lookup / 72 Core / 28 index
+   request bounds, plus 4 startup reads/denial; unit timeout 70s.
+4. While start is running, sample the service cgroup memory, CPU, pids,
+   OOM events and actual CPU/memory/pids limits. Abort on unexpected limits,
+   loss of ordinary product HTTP or available memory <4GiB / disk <20GiB,
+   new swap activity, or 3 successive samples CPU idle <50% or I/O wait
+   >10%, or 2 successive product latency excesses (>max(0.5s, 3x baseline
+   median)). Sample intervals may exceed one second if the short HTTP
+   checks are in progress; this is observation, not continuous or a
+   production capacity/stress test. Observer bounded 78s plus checks;
+   in-flight upstream Core work may not cancel immediately.
+   Require at least one cgroup observation. Collect aggregate PASS line
+   only from stage unit journal and expected dedicated UID, with validated
+   strict schema and counts; never print raw log or addresses. Report
+   measured memory/CPU as observed, not guaranteed absolute peak if the
+   cgroup disappears or kernel peak metric is unavailable. No hard OS
+   network egress allowlist asserted; pinned adapter allowlist only.
+5. Regardless of outcome, create stop marker, revoke exact approval
+   file, stop ONLY this unit (including after clean success), remove
+   exact temporary unit file, daemon-reload and verify unloaded. Remove
+   only the empty/owned control path. Approval/marker/stop independent
+   cleanup steps; if stop/cleanup fails, retain stop marker where possible
+   and stop for owner reconciliation, never retry automatically. Existing
+   immutable release/runtime and reader backup/credential remain. Existing
+   services and Core + restricted reader checked after; resource and
+   product latency endpoints also rechecked. No restart of Core/Retail/
+   Professional/nginx. Root administrator concurrency, interruption or
+   host failure may require manual cleanup; no atomic whole-operation
+   guarantee. /run unit/control disappear at reboot; root-only approval
+   may persist after abrupt failure but expires in 3 minutes.
+
+A PASS demonstrates one bounded fixed public fixture, not completeness
+of arbitrary address history, campaign recovery availability, or server
+capacity. Any changed fixture, provider disagreement, timeout, invalid
+response, or resource breach is an unavailable observation, no automatic
+retry. No live activation or customer data in tests.
+
+## Verification and next gate
+
+8 focused synthetic tests passed: exact render with only bind addition,
+approval schema, aggregate guard, private exclusive file, resource abort,
+one mocked start with success/failure cleanup (no Core restart/enablement),
+pinned helpers and effective-unit/drop-in guard. Local v257 substituted
+executable/workdir systemd-analyze syntax check passed; actual v255 syntax,
+namespace, credential delivery, cgroup behavior and private live fixture
+await separate owner-authorized run. Existing full regtest workflow
+automatically checks synthetic guards; does not execute real stage.
+The prior repeated offline UI CI assertion is tracked for resolution
+before public launch. No VPS command executed by preparation.
+
+On owner approval and passing automated checks, supply one checksum-pinned
+owner command containing five exact files: run-private-stage.py,
+install-stage-release.py, install-private-runtime.py, install-core-reader.py,
+core-reader-preparation.py. Stage helper independently verifies the pinned
+runtime helper; reader helper verifies the pinned prep; no root download or
+unreviewed latest source. No need for another VPS read-only round trip.
+After one actual supervised observation, formally assess/close this phase;
+proceed toward private production-shaped integration, independent security
+review, small owner-operated physical end-to-end multi-deposit pilot,
+and separate final deployment approval.

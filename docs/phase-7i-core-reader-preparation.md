@@ -244,3 +244,26 @@ full automated suite runs; previous 76203db commit push and PR CI passed
 No actual Core configuration or restart yet. No extra manual read-only
 round trip required; corrected installer reports complete baseline and
 stops before any write on an unexpected discrepancy.
+
+## Successful live installation and formal closure — 20 December 2026
+
+Exact owner-approved helper commit
+8108856ef64a853ed155f6e2724df7c8860a6243 had successful CI push
+50638916776 and PR 50638923118, including the offline UI test on the
+initial attempts. Owner reported both pinned SHA256 checks OK and:
+- READER_CONFIG_INSTALLED_ROOT_ONLY_BACKUP_READY
+- CONTROLLED_CORE_RESTART_STARTED
+- CORE_SYNC_LEGACY_RPC_RETAIL_PROFESSIONAL_PASS
+- READER_AUTHORIZED_READ_AND_FORBIDDEN_METHOD_403_PASS
+- NO_FUNDRAISER_UNIT_OR_PUBLIC_ACTIVATION
+
+No rollback was triggered. Exact previous configuration retained as a
+root-only backup, separate root-only reader credential and state; only
+approved reader lines added, existing configuration and data paths/modes
+preserved. Postchecks confirmed validated synchronized mainnet, existing
+legacy RPC (including Retail's Core-dependent API), Retail and Professional
+HTTP, authorized reads and denial of the harmless unlisted method.
+This is owner-reported execution evidence, not an independent audit.
+Owner explicitly accepted formal closure of Phase 7I and approved Phase
+7J preparation. No public deployment, writer, transaction, unit
+installation or service activation authorized by that preparation approval.

@@ -1,0 +1,135 @@
+import importlib.util
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch, MagicMock
+
+spec = importlib.util.spec_from_file_location(
+    "private_stage", Path(__file__).resolve().parents[1] / "tools/run-private-stage.py")
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+REVIEW = Path(__file__).resolve().parents[1] / mod.UNIT_RELATIVE
+REVIEW_SHA = "3a65a1539d3d6f11acbda8136fef80cad1dd832f9c3f3e81cad758f3d78e7e7d"
+
+
+class PrivateStageTests(unittest.TestCase):
+    def test_render_only_one_readonly_bind_no_enablement(self):
+        old = REVIEW.read_bytes()
+        rendered = mod.render_unit(old, REVIEW_SHA)
+        self.assertEqual(rendered, old + mod.BIND_LINE)
+        self.assertIn(b"LoadCredential=core-reader:/etc/bc1q21-fundraiser/core-reader", rendered)
+        self.assertIn(b"LoadCredential=stage-approval:/etc/bc1q21-fundraiser/stage-approval", rendered)
+        self.assertNotIn(b"[Install]", rendered)
+        with self.assertRaises(mod.Guard):
+            mod.render_unit(old + b"ExecStart=/bin/sh\n", REVIEW_SHA)
+
+    def test_exact_approval(self):
+        self.assertEqual(json.loads(mod.approved_marker(1800000000000)),
+                         {"schema": 1, "purpose": "bc1q21-fundraiser-fixed-readonly-stage-v1",
+                          "expiresMs": 1800000180000})
+
+    def test_result_schema_and_bounds(self):
+        result = {"scope": "fixed-public-fixture-only", "verifiedOutputs": 9, "totalSats": 318987,
+                  "elapsedMs": 1000, "coreCalls": 40, "indexRequests": 22,
+                  "complete": False, "totalElapsedMs": 1300}
+        def msg(**updates):
+            return "FIXED_READONLY_STAGE_PASS " + json.dumps({**result, **updates})
+        self.assertEqual(mod.validated_aggregate(msg()), result)
+        for alteration in ({"verifiedOutputs": 0}, {"coreCalls": 73}, {"indexRequests": 29},
+                           {"complete": True}, {"secret": "synthetic"}, {"totalElapsedMs": 900}):
+            with self.assertRaises(mod.Guard):
+                mod.validated_aggregate(msg(**alteration))
+
+    def test_exclusive_approval_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            p = Path(directory) / "approval"
+            mod.exclusive(p, b"synthetic", 0o600)
+            self.assertEqual(p.stat().st_mode & 0o777, 0o600)
+            with self.assertRaises(FileExistsError):
+                mod.exclusive(p, b"different", 0o600)
+            self.assertEqual(p.read_bytes(), b"synthetic")
+
+    def test_resource_abort_guards(self):
+        base = {"mem": mod.MEM_MIN, "disk": mod.DISK_MIN, "swap": (2, 3),
+                "cpu": (0, 0, 0, 0, 0, 0, 0, 0)}
+        self.assertTrue(mod.resources_ok(base, base))
+        for delta in ({"mem": mod.MEM_MIN-1}, {"disk": mod.DISK_MIN-1}, {"swap": (2, 4)}):
+            self.assertFalse(mod.resources_ok({**base, **delta}, base))
+        self.assertEqual(mod.cpu_sample(base, {**base, "cpu": (20, 0, 0, 75, 5, 0, 0, 0)}),
+                         (75.0, 5.0))
+
+    def test_one_start_cleanup_on_failure_or_success(self):
+        for failed in (True, False):
+            with self.subTest(failed=failed), tempfile.TemporaryDirectory() as directory:
+                d = Path(directory)
+                private, control, unit_path = d/"private", d/"control", d/mod.UNIT
+                private.mkdir()
+                approval, marker = private/"stage-approval", control/"stage-stop"
+                runtime = {"check_identity": lambda: (1001, 1001), "VERSION": "v24.24.0",
+                           "run": lambda *a, **k: "v24.24.0"}
+                stage = {"pinned_runtime": lambda: runtime, "check_runtime_tree": lambda *a: None,
+                         "check_release": lambda *a: None, "NODE": Path("/synthetic/node"),
+                         "RELEASE": REVIEW.parents[2], "FILES": {mod.UNIT_RELATIVE: REVIEW_SHA}}
+                reader = {"prep_module": lambda: {}, "read_file": lambda p, *a: (p.read_bytes(), None),
+                          "product_checks": lambda *a: None}
+                sample = {"mem": mod.MEM_MIN, "disk": mod.DISK_MIN, "swap": (0, 0),
+                          "cpu": (0,)*8}
+                calls = []
+                def command(*args, **kwargs):
+                    calls.append(args)
+                    if "--property=NeedDaemonReload" in args:
+                        return "no"
+                    if "--property=ActiveState" in args:
+                        return "inactive"
+                    return ""
+                process = MagicMock()
+                process.wait.return_value = 1 if failed else 0
+                with patch.multiple(mod, PRIVATE=private, CONTROL=control, UNIT_PATH=unit_path,
+                                    APPROVAL=approval, MARKER=marker), \
+                     patch.object(mod, "load", side_effect=[stage, reader]), \
+                     patch.object(mod, "verify_reader_state", return_value=b"synthetic"), \
+                     patch.object(mod, "unit_absent", return_value=True), \
+                     patch.object(mod, "root_dir", return_value=True), \
+                     patch.object(mod, "effective_unit", return_value=True), \
+                     patch.object(mod, "resource_sample", return_value=sample), \
+                     patch.object(mod, "cpu_sample", return_value=(90, 0)), \
+                     patch.object(mod, "product_latencies", return_value=[.1, .1]), \
+                     patch.object(mod, "run", side_effect=command), \
+                     patch.object(mod.subprocess, "Popen", return_value=process) as start, \
+                     patch.object(mod, "observe", side_effect=mod.Guard("synthetic") if failed else None,
+                                  return_value={"cgroupLimitsObserved": True}), \
+                     patch.object(mod, "read_aggregate", return_value={"scope": "synthetic"}), \
+                     patch("builtins.print"):
+                    if failed:
+                        with self.assertRaises(mod.Guard):
+                            mod.supervise()
+                    else:
+                        mod.supervise()
+                    start.assert_called_once()
+                    self.assertEqual(start.call_args.args[0], ["systemctl", "--no-ask-password", "start", mod.UNIT])
+                    self.assertEqual(calls.count(("systemctl", "--no-ask-password", "stop", mod.UNIT)), 1)
+                    self.assertFalse(any("restart" in call or "enable" in call for call in calls))
+                    self.assertFalse(any(p.exists() for p in (unit_path, approval, control)))
+
+    def test_pinned_dependencies(self):
+        stage = mod.load("install-stage-release.py")
+        reader = mod.load("install-core-reader.py")
+        self.assertEqual(stage["FILES"][mod.UNIT_RELATIVE], REVIEW_SHA)
+        self.assertEqual(stage["pinned_runtime"]()["VERSION"], "v24.24.0")
+        self.assertEqual(reader["prep_module"]()["DATA"], Path("/var/lib/bitcoind"))
+
+    def test_effective_unit_rejects_dropin(self):
+        good = {"FragmentPath": str(mod.UNIT_PATH), "DropInPaths": "", "LoadState": "loaded",
+                "Type": "oneshot", "User": mod.ACCOUNT, "Group": mod.ACCOUNT, "ActiveState": "inactive",
+                "UnitFileState": "static", "Restart": "no", "MemoryMax": str(256 * 2**20),
+                "MemoryHigh": str(192 * 2**20), "TasksMax": "32", "LimitNOFILE": "128"}
+        with patch.object(mod, "props", return_value=good):
+            self.assertTrue(mod.effective_unit())
+        with patch.object(mod, "props", return_value={**good, "DropInPaths": "/etc/unexpected.conf"}):
+            self.assertFalse(mod.effective_unit())
+
+
+if __name__ == "__main__":
+    unittest.main()
