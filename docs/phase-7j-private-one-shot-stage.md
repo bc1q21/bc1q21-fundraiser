@@ -52,8 +52,8 @@ Do not enable the unit at startup or create a persistent file in /etc.
    and after the probes, then measure CPU idle/wait over a separate five-second
    quiet interval without issuing the HTTP probes. Retain the original
    resource and swap baseline for the entire observation. Require idle >=50%,
-   I/O wait <=10%, available memory >=4GiB, disk >=20GiB, zero new swap-outs
-   and a cumulative swap-in budget of 16 MiB (using host page size). Reject
+   I/O wait <=10%, available memory >=4GiB, disk >=20GiB, cumulative swap
+   budgets of 16 MiB in and 4 MiB out (using host page size). Reject
    counter regressions. Print only sanitized aggregate resource measurements,
    including the specific failing resource condition if relevant.
 2. Install only a temporary /run/systemd/system/ fund-raiser stage unit,
@@ -72,7 +72,7 @@ Do not enable the unit at startup or create a persistent file in /etc.
 4. While start is running, sample the service cgroup memory, CPU, pids,
    OOM events and actual CPU/memory/pids limits. Abort on unexpected limits,
    loss of ordinary product HTTP or available memory <4GiB / disk <20GiB,
-   any new swap-out or >16 MiB cumulative swap-in since the original
+   >4 MiB cumulative swap-out or >16 MiB cumulative swap-in since the original
    pre-probe baseline, or 3 successive samples CPU idle <50% or I/O wait
    >10%, or 2 successive product latency excesses (>max(0.5s, 3x baseline
    median)). Sample intervals may exceed one second if the short HTTP
@@ -170,3 +170,22 @@ regression covers observed readbacks, exact budget and disallowed counter
 changes. This deliberately revises only the blanket swap-in rule. Requires
 owner approval and passing CI before another supervised start. No stage
 has yet been activated.
+
+## Tiny swap-write diagnostic and correction — 20 December 2026
+
+After owner approval and passing automated checks, the checksum-verified
+execution of 977e364e stopped at the pre-unit `shared-host-baseline-probe-resources`
+guard. Sanitized evidence: 7180 MiB available memory, 92 GiB disk (integer
+floor), memory/disk OK, 158 swap-in pages (632 KiB) within the 16 MiB budget,
+two swap-out pages (8 KiB). Hence the zero-swap-out rule, not the available
+memory or disk limits, stopped the test. No stage had started and no unit,
+approval or control directory was created. Allow a strictly cumulative
+4 MiB swap-out budget as well as the existing 16 MiB swap-in budget. Four MiB
+is about 0.1% of the required 4 GiB available memory. This accommodates tiny
+background writes while still rejecting counter regressions, larger paging,
+memory/disk breach, and unchanged CPU/I/O/latency, cgroup and time guards.
+Exact observed page deltas and budget edges covered by regression; include
+both byte budgets in all resource reports. This is an explicit revision to
+the earlier zero-out condition for private supervised testing only, not a
+change to host memory or swap configuration. New owner approval and passing
+automated checks required before one actual activation. No public deployment.

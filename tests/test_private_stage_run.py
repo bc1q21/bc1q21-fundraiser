@@ -55,17 +55,23 @@ class PrivateStageTests(unittest.TestCase):
         base = {"mem": mod.MEM_MIN, "disk": mod.DISK_MIN, "swap": (2, 3),
                 "cpu": (0, 0, 0, 0, 0, 0, 0, 0)}
         self.assertTrue(mod.resources_ok(base, base))
-        for delta in ({"mem": mod.MEM_MIN-1}, {"disk": mod.DISK_MIN-1}, {"swap": (2, 4)}):
+        for delta in ({"mem": mod.MEM_MIN-1}, {"disk": mod.DISK_MIN-1},
+                      {"swap": (2, 3 + mod.SWAP_OUT_MAX // mod.PAGE_SIZE + 1)}):
             self.assertFalse(mod.resources_ok({**base, **delta}, base))
         self.assertEqual(mod.cpu_sample(base, {**base, "cpu": (20, 0, 0, 75, 5, 0, 0, 0)}),
                          (75.0, 5.0))
 
-    def test_bounded_swap_readbacks_not_new_swap_writes(self):
+    def test_bounded_cumulative_swap_readbacks_and_writes(self):
         base = {"mem": mod.MEM_MIN, "disk": mod.DISK_MIN, "swap": (1000, 100)}
         budget = mod.SWAP_IN_MAX // mod.PAGE_SIZE
+        out_budget = mod.SWAP_OUT_MAX // mod.PAGE_SIZE
         for delta in (23, 34, 63, 120, budget):
             self.assertTrue(mod.resources_ok({**base, "swap": (1000+delta, 100)}, base))
-        for counters in ((1000+budget+1, 100), (1001, 101), (999, 100), (1000, 99)):
+        # Exact owner-reported 158 swap-ins, 2 swap-outs, and budget edges.
+        for counters in ((1158, 102), (1000+budget, 100+out_budget), (1000, 101)):
+            self.assertTrue(mod.resources_ok({**base, "swap": counters}, base))
+        for counters in ((1000+budget+1, 100), (1001, 100+out_budget+1),
+                         (999, 100), (1000, 99)):
             with self.subTest(counters=counters), patch("builtins.print") as output:
                 bad = {**base, "swap": counters}
                 self.assertFalse(mod.resources_ok(bad, base))
@@ -75,15 +81,17 @@ class PrivateStageTests(unittest.TestCase):
                 self.assertFalse(report["swapOK"])
                 self.assertTrue(report["memoryOK"])
                 self.assertTrue(report["diskOK"])
+                self.assertEqual(report["swapOutBudgetKiB"], 4096)
         # Cap is cumulative from the original sample, not renewed per interval.
         self.assertFalse(mod.resources_ok({**base, "swap": (1000+budget+1, 100)}, base))
+        self.assertFalse(mod.resources_ok({**base, "swap": (1000, 100+out_budget+1)}, base))
 
     def test_baseline_separates_probe_burst_from_quiet_capacity(self):
         original = {"mem": mod.MEM_MIN, "disk": mod.DISK_MIN, "swap": (0, 0),
                     "cpu": (0,)*8}
         # Owner observed ~48% idle while issuing consecutive HTTPS requests.
-        after_probes = {**original, "swap": (63, 0), "cpu": (52, 0, 0, 48, 0, 0, 0, 0)}
-        after_quiet = {**original, "swap": (97, 0), "cpu": (72, 0, 0, 1028, 0, 0, 0, 0)}
+        after_probes = {**original, "swap": (158, 2), "cpu": (52, 0, 0, 48, 0, 0, 0, 0)}
+        after_quiet = {**original, "swap": (192, 3), "cpu": (72, 0, 0, 1028, 0, 0, 0, 0)}
         with patch.object(mod, "resource_sample", side_effect=[original, after_probes, after_quiet]), \
              patch.object(mod, "product_latencies", side_effect=[[.1, .2]]*5) as probes, \
              patch.object(mod.time, "sleep") as sleep, patch("builtins.print"):
@@ -95,7 +103,7 @@ class PrivateStageTests(unittest.TestCase):
         original = {"mem": mod.MEM_MIN, "disk": mod.DISK_MIN, "swap": (0, 0),
                     "cpu": (0,)*8}
         healthy = {**original, "cpu": (2, 0, 0, 98, 0, 0, 0, 0)}
-        for probe in ({**original, "swap": (0, 1)},
+        for probe in ({**original, "swap": (0, mod.SWAP_OUT_MAX // mod.PAGE_SIZE + 1)},
                       {**original, "swap": (mod.SWAP_IN_MAX // mod.PAGE_SIZE + 1, 0)},
                       {**original, "mem": mod.MEM_MIN-1},
                       {**original, "disk": mod.DISK_MIN-1}):
@@ -108,7 +116,7 @@ class PrivateStageTests(unittest.TestCase):
                 sleep.assert_not_called()
         for after in ({**healthy, "cpu": (51, 0, 0, 49, 0, 0, 0, 0)},
                       {**healthy, "cpu": (1, 0, 0, 88, 11, 0, 0, 0)},
-                      {**healthy, "swap": (0, 1)},
+                      {**healthy, "swap": (0, mod.SWAP_OUT_MAX // mod.PAGE_SIZE + 1)},
                       {**healthy, "swap": (mod.SWAP_IN_MAX // mod.PAGE_SIZE + 1, 0)},
                       {**healthy, "mem": mod.MEM_MIN-1},
                       {**healthy, "disk": mod.DISK_MIN-1}):

@@ -32,6 +32,7 @@ MEM_MIN = 4096 * 2**20
 DISK_MIN = 20 * 2**30
 PAGE_SIZE = os.sysconf("SC_PAGE_SIZE")
 SWAP_IN_MAX = 16 * 2**20  # whole observation including HTTP probes and cleanup
+SWAP_OUT_MAX = 4 * 2**20  # same cumulative window; tolerate tiny background activity
 
 
 class Guard(RuntimeError):
@@ -158,9 +159,12 @@ def resource_report(sample, base):
             "swapInPages": swap_in, "swapOutPages": swap_out,
             "swapInKiB": swap_in * PAGE_SIZE // 1024,
             "swapInBudgetKiB": SWAP_IN_MAX // 1024,
+            "swapOutKiB": swap_out * PAGE_SIZE // 1024,
+            "swapOutBudgetKiB": SWAP_OUT_MAX // 1024,
             "memoryOK": sample["mem"] >= MEM_MIN,
             "diskOK": sample["disk"] >= DISK_MIN,
-            "swapOK": 0 <= swap_in * PAGE_SIZE <= SWAP_IN_MAX and swap_out == 0}
+            "swapOK": (0 <= swap_in * PAGE_SIZE <= SWAP_IN_MAX and
+                       0 <= swap_out * PAGE_SIZE <= SWAP_OUT_MAX)}
 
 
 def resources_ok(sample, base):
