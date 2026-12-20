@@ -98,3 +98,8 @@ extends existing real systemd synthetic test to use the new Unix HTTP
 client directly. No real VPS observation in development. Existing
 regtest/browser/public-fixture regression workflow retained unchanged
 apart from new checks. All 7P live execution still separately approved.
+
+Initial GitHub real systemd and Unix-client checks passed; the new browser
+launcher failed to produce DevToolsActivePort before navigation. Correct the
+disposable profile setup, first-run flags and startup timeout only; do not
+change the reader, readback application, assertions or network policy.

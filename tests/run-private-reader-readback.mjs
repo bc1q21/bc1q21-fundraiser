@@ -1,7 +1,7 @@
 // Exact generated offline file in a disposable real browser. DevTools
 // supplies a synthetic public aggregate; no real wallet or VPS is touched.
 import {spawn,execFileSync} from 'node:child_process';
-import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,rm,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL,fileURLToPath} from 'node:url';
@@ -11,13 +11,15 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));
 let child,ws;
 try{
   execFileSync(process.execPath,[fileURLToPath(new URL('../tools/build-private-reader-readback.mjs',import.meta.url)),out],{stdio:'ignore'});
+  await mkdir(join(dir,'profile'));
   child=spawn(process.env.CHROME_BIN||'google-chrome',['--headless','--no-sandbox','--disable-dev-shm-usage',
-    '--disable-background-networking','--disable-sync','--remote-debugging-port=0','--remote-debugging-address=127.0.0.1',
-    '--user-data-dir='+join(dir,'profile'),'about:blank'],{stdio:'ignore'});
+    '--disable-background-networking','--disable-sync','--no-first-run','--no-default-browser-check','--remote-debugging-port=0','--remote-debugging-address=127.0.0.1',
+    '--user-data-dir='+join(dir,'profile'),'about:blank'],{stdio:['ignore','ignore','pipe']});
+  let diagnostic='';child.stderr.on('data',b=>{if(diagnostic.length<4000)diagnostic+=b.toString().slice(0,4000-diagnostic.length);});
   let failed=false;child.on('error',()=>failed=true);
-  let port;for(let i=0;i<100;i++){if(failed||child.exitCode!==null)throw Error('Browser unavailable');
+  let port;for(let i=0;i<300;i++){if(failed||child.exitCode!==null)throw Error('Browser unavailable: '+diagnostic);
     try{port=Number((await readFile(join(dir,'profile','DevToolsActivePort'),'utf8')).split('\n')[0]);if(port)break;}catch{}await pause(100);}
-  assert.ok(port);
+  assert.ok(port,'DevTools unavailable: '+diagnostic);
   const page=(await (await fetch('http://127.0.0.1:'+port+'/json/list')).json()).find(x=>x.type==='page');
   ws=new WebSocket(page.webSocketDebuggerUrl);await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject;});
   const pending=new Map(),requests=[];let id=0;
