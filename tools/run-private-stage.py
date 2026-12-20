@@ -30,6 +30,8 @@ BIND_LINE = b"BindReadOnlyPaths=/run/bc1q21-fundraiser-stage-control:/etc/bc1q21
 URLS = ("https://www.bc1q21.com/app/", "https://professional.bc1q21.com/index.html")
 MEM_MIN = 4096 * 2**20
 DISK_MIN = 20 * 2**30
+PAGE_SIZE = os.sysconf("SC_PAGE_SIZE")
+SWAP_IN_MAX = 16 * 2**20  # whole observation including HTTP probes and cleanup
 
 
 class Guard(RuntimeError):
@@ -149,8 +151,28 @@ def cpu_sample(previous, current):
     return 100 * delta[3] / total, 100 * delta[4] / total
 
 
+def resource_report(sample, base):
+    swap_in, swap_out = (b-a for a, b in zip(base["swap"], sample["swap"]))
+    return {"availableMiB": sample["mem"] // 2**20,
+            "diskFreeGiB": sample["disk"] // 2**30,
+            "swapInPages": swap_in, "swapOutPages": swap_out,
+            "swapInKiB": swap_in * PAGE_SIZE // 1024,
+            "swapInBudgetKiB": SWAP_IN_MAX // 1024,
+            "memoryOK": sample["mem"] >= MEM_MIN,
+            "diskOK": sample["disk"] >= DISK_MIN,
+            "swapOK": 0 <= swap_in * PAGE_SIZE <= SWAP_IN_MAX and swap_out == 0}
+
+
 def resources_ok(sample, base):
-    return sample["mem"] >= MEM_MIN and sample["disk"] >= DISK_MIN and sample["swap"] == base["swap"]
+    report = resource_report(sample, base)
+    return all(report[key] for key in ("memoryOK", "diskOK", "swapOK"))
+
+
+def require_resources(sample, base, label):
+    if not resources_ok(sample, base):
+        print("PRIVATE_STAGE_RESOURCE_REVIEW", label,
+              json.dumps(resource_report(sample, base), sort_keys=True), flush=True)
+        raise Guard(label)
 
 
 def product_latencies():
@@ -170,19 +192,17 @@ def establish_baseline():
     # HTTP probes themselves create CPU load on the shared host. Keep their
     # latency and resource checks, but measure quiet capacity separately.
     base = resource_sample()
-    require(resources_ok(base, base), "shared-host-baseline")
+    require_resources(base, base, "shared-host-baseline")
     observations = [product_latencies() for _ in range(5)]
     baseline = [statistics.median(row[i] for row in observations) for i in range(2)]
     quiet_start = resource_sample()
-    require(resources_ok(quiet_start, base), "shared-host-baseline-probe-resources")
+    require_resources(quiet_start, base, "shared-host-baseline-probe-resources")
     time.sleep(5)
     before = resource_sample()
     idle, wait = cpu_sample(quiet_start, before)
     print("PRIVATE_STAGE_QUIET_BASELINE", json.dumps({
         "cpuIdlePct": round(idle, 2), "ioWaitPct": round(wait, 2),
-        "availableMiB": before["mem"] // 2**20,
-        "diskFreeGiB": before["disk"] // 2**30,
-        "swapUnchanged": before["swap"] == base["swap"],
+        **resource_report(before, base),
         "resourcesOK": resources_ok(before, base),
     }, sort_keys=True), flush=True)
     require(resources_ok(before, base) and idle >= 50 and wait <= 10,
@@ -245,7 +265,7 @@ def read_aggregate(since, uid):
 def observe(base, baseline, started):
     # One start only; never reissue it if the process fails or reports unavailable.
     previous = resource_sample()
-    require(resources_ok(previous, base), "shared-host-resources")
+    require_resources(previous, base, "shared-host-resources")
     bad_cpu = 0
     bad_latency = [0, 0]
     min_mem = previous["mem"]
@@ -257,7 +277,7 @@ def observe(base, baseline, started):
         require(time.monotonic() < until, "stage-observer-deadline")
         time.sleep(1)
         current = resource_sample()
-        require(resources_ok(current, base), "shared-host-resources")
+        require_resources(current, base, "shared-host-resources")
         idle, wait = cpu_sample(previous, current)
         previous = current
         bad_cpu = bad_cpu + 1 if idle < 50 or wait > 10 else 0
@@ -319,6 +339,7 @@ def supervise():
         loaded = True
         phase = "effective-unit"
         require(effective_unit(), "effective-stage-unit")
+        require_resources(resource_sample(), base, "pre-stage-host-resources")
         phase = "short-lived-approval"
         approval = approved_marker(int(time.time() * 1000))
         exclusive(APPROVAL, approval, 0o600)
@@ -383,9 +404,13 @@ def supervise():
             print("STAGE_REQUIRES_OWNER_CLEANUP_REVIEW", flush=True)
     try:
         reader["product_checks"](prep, credential)
-        require(resources_ok(resource_sample(), base), "post-stage-host-resources")
+        require_resources(resource_sample(), base, "post-stage-host-resources")
         require(all(lat <= max(.5, 3 * baseline[i]) for i, lat in enumerate(product_latencies())),
                 "post-stage-product-latency")
+        final_resources = resource_sample()
+        require_resources(final_resources, base, "post-stage-host-resources")
+        print("PRIVATE_STAGE_FINAL_RESOURCES", json.dumps(resource_report(final_resources, base),
+                                                          sort_keys=True), flush=True)
         print("CORE_RETAIL_PROFESSIONAL_POSTCHECK_PASS", flush=True)
     except Exception:
         failure = "post-stage-health-review-required"

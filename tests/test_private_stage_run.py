@@ -60,12 +60,30 @@ class PrivateStageTests(unittest.TestCase):
         self.assertEqual(mod.cpu_sample(base, {**base, "cpu": (20, 0, 0, 75, 5, 0, 0, 0)}),
                          (75.0, 5.0))
 
+    def test_bounded_swap_readbacks_not_new_swap_writes(self):
+        base = {"mem": mod.MEM_MIN, "disk": mod.DISK_MIN, "swap": (1000, 100)}
+        budget = mod.SWAP_IN_MAX // mod.PAGE_SIZE
+        for delta in (23, 34, 63, 120, budget):
+            self.assertTrue(mod.resources_ok({**base, "swap": (1000+delta, 100)}, base))
+        for counters in ((1000+budget+1, 100), (1001, 101), (999, 100), (1000, 99)):
+            with self.subTest(counters=counters), patch("builtins.print") as output:
+                bad = {**base, "swap": counters}
+                self.assertFalse(mod.resources_ok(bad, base))
+                with self.assertRaisesRegex(mod.Guard, "synthetic-resource-review"):
+                    mod.require_resources(bad, base, "synthetic-resource-review")
+                report = json.loads(output.call_args.args[2])
+                self.assertFalse(report["swapOK"])
+                self.assertTrue(report["memoryOK"])
+                self.assertTrue(report["diskOK"])
+        # Cap is cumulative from the original sample, not renewed per interval.
+        self.assertFalse(mod.resources_ok({**base, "swap": (1000+budget+1, 100)}, base))
+
     def test_baseline_separates_probe_burst_from_quiet_capacity(self):
         original = {"mem": mod.MEM_MIN, "disk": mod.DISK_MIN, "swap": (0, 0),
                     "cpu": (0,)*8}
         # Owner observed ~48% idle while issuing consecutive HTTPS requests.
-        after_probes = {**original, "cpu": (52, 0, 0, 48, 0, 0, 0, 0)}
-        after_quiet = {**original, "cpu": (72, 0, 0, 1028, 0, 0, 0, 0)}
+        after_probes = {**original, "swap": (63, 0), "cpu": (52, 0, 0, 48, 0, 0, 0, 0)}
+        after_quiet = {**original, "swap": (97, 0), "cpu": (72, 0, 0, 1028, 0, 0, 0, 0)}
         with patch.object(mod, "resource_sample", side_effect=[original, after_probes, after_quiet]), \
              patch.object(mod, "product_latencies", side_effect=[[.1, .2]]*5) as probes, \
              patch.object(mod.time, "sleep") as sleep, patch("builtins.print"):
@@ -77,18 +95,22 @@ class PrivateStageTests(unittest.TestCase):
         original = {"mem": mod.MEM_MIN, "disk": mod.DISK_MIN, "swap": (0, 0),
                     "cpu": (0,)*8}
         healthy = {**original, "cpu": (2, 0, 0, 98, 0, 0, 0, 0)}
-        for probe in ({**original, "swap": (1, 0)}, {**original, "mem": mod.MEM_MIN-1},
+        for probe in ({**original, "swap": (0, 1)},
+                      {**original, "swap": (mod.SWAP_IN_MAX // mod.PAGE_SIZE + 1, 0)},
+                      {**original, "mem": mod.MEM_MIN-1},
                       {**original, "disk": mod.DISK_MIN-1}):
             with self.subTest(probe=probe), \
                  patch.object(mod, "resource_sample", side_effect=[original, probe]), \
                  patch.object(mod, "product_latencies", return_value=[.1, .1]), \
-                 patch.object(mod.time, "sleep") as sleep:
+                 patch.object(mod.time, "sleep") as sleep, patch("builtins.print"):
                 with self.assertRaisesRegex(mod.Guard, "shared-host-baseline-probe-resources"):
                     mod.establish_baseline()
                 sleep.assert_not_called()
         for after in ({**healthy, "cpu": (51, 0, 0, 49, 0, 0, 0, 0)},
                       {**healthy, "cpu": (1, 0, 0, 88, 11, 0, 0, 0)},
-                      {**healthy, "swap": (0, 1)}, {**healthy, "mem": mod.MEM_MIN-1},
+                      {**healthy, "swap": (0, 1)},
+                      {**healthy, "swap": (mod.SWAP_IN_MAX // mod.PAGE_SIZE + 1, 0)},
+                      {**healthy, "mem": mod.MEM_MIN-1},
                       {**healthy, "disk": mod.DISK_MIN-1}):
             with self.subTest(after=after), \
                  patch.object(mod, "resource_sample", side_effect=[original, original, after]), \

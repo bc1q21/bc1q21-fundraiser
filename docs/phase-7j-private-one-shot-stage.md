@@ -52,13 +52,16 @@ Do not enable the unit at startup or create a persistent file in /etc.
    and after the probes, then measure CPU idle/wait over a separate five-second
    quiet interval without issuing the HTTP probes. Retain the original
    resource and swap baseline for the entire observation. Require idle >=50%,
-   I/O wait <=10%, available memory >=4GiB, disk >=20GiB and unchanged swap
-   counters. Print only the sanitized aggregate quiet-baseline measurements.
+   I/O wait <=10%, available memory >=4GiB, disk >=20GiB, zero new swap-outs
+   and a cumulative swap-in budget of 16 MiB (using host page size). Reject
+   counter regressions. Print only sanitized aggregate resource measurements,
+   including the specific failing resource condition if relevant.
 2. Install only a temporary /run/systemd/system/ fund-raiser stage unit,
    exclusive root-owned mode 0644, plus separate control view. Verify
    systemd syntax on VPS, daemon-reload (manager unit definitions ONLY;
    no existing service restart) and effective identity, no drop-ins,
    static oneshot, limits and no restart. Privilege boundaries unchanged.
+   Recheck the original cumulative resource budget before issuing approval.
 3. Generate fresh private approval JSON (schema=1, fixed purpose, expiry
    current time + 180 seconds) as exclusive 0600 root-only file. Start
    the stage unit exactly once, never enable. Stage code makes one positive
@@ -69,7 +72,8 @@ Do not enable the unit at startup or create a persistent file in /etc.
 4. While start is running, sample the service cgroup memory, CPU, pids,
    OOM events and actual CPU/memory/pids limits. Abort on unexpected limits,
    loss of ordinary product HTTP or available memory <4GiB / disk <20GiB,
-   new swap activity, or 3 successive samples CPU idle <50% or I/O wait
+   any new swap-out or >16 MiB cumulative swap-in since the original
+   pre-probe baseline, or 3 successive samples CPU idle <50% or I/O wait
    >10%, or 2 successive product latency excesses (>max(0.5s, 3x baseline
    median)). Sample intervals may exceed one second if the short HTTP
    checks are in progress; this is observation, not continuous or a
@@ -89,7 +93,8 @@ Do not enable the unit at startup or create a persistent file in /etc.
    and stop for owner reconciliation, never retry automatically. Existing
    immutable release/runtime and reader backup/credential remain. Existing
    services and Core + restricted reader checked after; resource and
-   product latency endpoints also rechecked. No restart of Core/Retail/
+   product latency endpoints also rechecked, including a final cumulative
+   resource report after these probes. No restart of Core/Retail/
    Professional/nginx. Root administrator concurrency, interruption or
    host failure may require manual cleanup; no atomic whole-operation
    guarantee. /run unit/control disappear at reboot; root-only approval
@@ -144,3 +149,24 @@ Regression tests cover the observed short-burst scenario and continued
 refusal on sustained CPU, I/O, memory, disk or swap pressure. No further
 actual VPS activation authorized by this correction alone; submit exact
 new helper for owner review and use only after tests. No public deployment.
+
+## Swap readback diagnostic and bounded correction — 20 December 2026
+
+The owner approved corrected commit 17e519ba after both CI runs passed.
+Actual checksum-pinned execution stopped at `shared-host-baseline-probe-resources`
+before quiet measurement or temporary unit creation. The next owner read-only
+diagnostic (three groups of ten HTTPS probes) observed available memory
+7217/7206/7215 MiB, free disk 98 GiB, swap-in page deltas 63/23/34 and
+swap-out deltas 0/0/0. This identifies the previous blanket zero-swap-counter
+change rule as unnecessarily restrictive under ordinary readback activity;
+the precise original failed sample was not printed. Developer proposes a
+16 MiB cumulative swap-in allowance (approximately 0.4% of the 4 GiB required
+available memory), measured using host page size, not a renewable per-sample
+quota. Any new swap-out, counter regression, memory/disk breach, excess
+swap-in, I/O/CPU pressure or latency breach remains an abort condition.
+No change to host swap, Core, systemd limits, existing products or public
+routes. Add sanitized report on resource rejection and final resource sample;
+regression covers observed readbacks, exact budget and disallowed counter
+changes. This deliberately revises only the blanket swap-in rule. Requires
+owner approval and passing CI before another supervised start. No stage
+has yet been activated.
