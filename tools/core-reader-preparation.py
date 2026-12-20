@@ -59,6 +59,18 @@ def sensitive_key(key):
     }
 
 
+def config_data_path_ready(cfg):
+    # Core's existing config explicitly identifies its own already observed
+    # data directory. Accept only the known path (or omission/trailing slash).
+    return cfg.get("datadir") in (None, [str(DATA)], [str(DATA) + "/"])
+
+
+def unexpected_sensitive_options(cfg):
+    allowed = {"rpcbind", "rpcport", "rpcallowip", "rpcuser", "rpcpassword", "datadir",
+               "rpcworkqueue", "rpcthreads", "rpcclienttimeout", "rpcservertimeout"}
+    return sorted(k for k in cfg if sensitive_key(k) and k not in allowed)
+
+
 def config_ready(raw):
     cfg = flat_config(raw)
     # Preserve existing legacy and cookie behavior; no default or whitelist
@@ -67,9 +79,7 @@ def config_ready(raw):
     if (any(cfg.get(k) != v for k, v in expected.items()) or
             cfg.get("rpcallowip") not in (["127.0.0.1"], ["127.0.0.1/32"])):
         return False
-    if any(sensitive_key(k) and k not in {*expected, "rpcallowip", "rpcuser", "rpcpassword",
-                                         "rpcworkqueue", "rpcthreads", "rpcclienttimeout",
-                                         "rpcservertimeout"} for k in cfg):
+    if not config_data_path_ready(cfg) or unexpected_sensitive_options(cfg):
         return False
     return (len(cfg.get("rpcuser", [])) == len(cfg.get("rpcpassword", [])) == 1
             and cfg["rpcuser"][0] not in ROLES)
@@ -200,6 +210,9 @@ def config_summary(raw):
             "rpcallowip_matches": cfg.get("rpcallowip") in (["127.0.0.1"], ["127.0.0.1/32"]),
             "rpcport_matches": cfg.get("rpcport") == ["8332"],
             "legacy_pair_present": len(cfg.get("rpcuser", [])) == len(cfg.get("rpcpassword", [])) == 1,
+            "legacy_role_collision": bool(set(cfg.get("rpcuser", [])) & ROLES),
+            "datadir_matches": config_data_path_ready(cfg),
+            "unexpected_sensitive_option_names": unexpected_sensitive_options(cfg),
             "compatible": config_ready(raw)}
 
 

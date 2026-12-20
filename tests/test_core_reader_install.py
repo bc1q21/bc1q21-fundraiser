@@ -85,6 +85,19 @@ class ReaderInstallTests(unittest.TestCase):
                 mod.restart()
             run.assert_not_called()
 
+    def test_failed_baseline_reports_and_never_writes(self):
+        baseline = {"ready_for_installation_review": False,
+                    "primary_config_compatible": False, "core_service": False}
+        with patch("builtins.print") as output, patch.object(mod, "exclusive_write") as write, \
+             patch.object(mod, "atomic_replace") as replace, patch.object(mod, "restart") as restart:
+            with self.assertRaises(mod.Guard):
+                mod.install({"inventory": lambda: baseline})
+            self.assertEqual(output.call_count, 2)
+            self.assertIn("primary_config_compatible", output.call_args.args[0])
+            write.assert_not_called()
+            replace.assert_not_called()
+            restart.assert_not_called()
+
     def test_failed_restart_requests_one_rollback(self):
         account = SimpleNamespace(pw_uid=1001, pw_gid=1001)
         old = b"original"

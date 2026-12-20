@@ -175,3 +175,30 @@ pinned helper). No actual restart in tests. Existing CI runs automatically;
 at preceding ca46f01 commit PR run 50636241224 passed, push run
 50636236389 again failed standalone offline recovery interface assertion.
 This recurring CI inconsistency must be resolved before launch, not waived.
+
+## Owner-approved installation attempt: conservative datadir stop
+
+Owner approved Core configuration/restart including safe rollback. Both
+exact-commit CI runs at 850df4863be221089882a41569861169c63b4bde passed
+(push 50637010499, PR 50637017660), including the preceding intermittent
+offline UI assertion. Owner ran the SHA256-verified install command;
+`READER INSTALLATION STOPPED: pre-install-baseline` occurred before any
+backup/credential creation, file replacement or restart. Corrected read-only
+diagnostic showed every observation except primary config compatibility
+passed, including all three bind/allowip/port literal checks, legacy pair,
+stage absence, service identity/timeouts and Retail/Professional health.
+Owner printed only flat config key names: daemon, server, txindex, prune,
+blockfilterindex, listen, maxconnections, rpcbind, rpcallowip, rpcport,
+rpcuser, rpcpassword, dbcache, mempool, datadir. The additional datadir
+key was conservatively rejected by our allowlist. No value was disclosed.
+Accept it only if omitted or exactly the previously established
+/home/bitcoin/.bitcoin (optionally a trailing slash); reject a different
+path, multiple entries, or negation. Confirm actual value automatically
+inside the existing pre-install guard. Preserve every existing config byte.
+The corrected guard also reports sanitized datadir match, reserved legacy
+role collision, unexpected relevant option *names* and complete baseline
+on a stop; never raw values. No new scope or live changes. Retry only the
+revised pinned helper after automated checks, under the existing explicit
+owner approval of the same config/restart and safe rollback. 6 preparation
+and 8 installer tests pass locally; baseline rejection output test proves
+no writes/restart. No actual config change, restart or app activation yet.

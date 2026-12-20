@@ -19,6 +19,17 @@ class PreparationTests(unittest.TestCase):
         self.assertTrue(mod.config_ready(BASE.replace("127.0.0.1/32", "127.0.0.1")))
         self.assertFalse(mod.config_ready(BASE.replace("127.0.0.1/32", "0.0.0.0/0")))
 
+    def test_existing_datadir(self):
+        for entry in ("datadir=/home/bitcoin/.bitcoin", "datadir=/home/bitcoin/.bitcoin/"):
+            self.assertTrue(mod.config_ready(BASE + entry))
+            self.assertTrue(mod.config_summary(BASE + entry)["datadir_matches"])
+        for entry in ("datadir=/tmp/other", "datadir=/home/bitcoin/.bitcoin\ndatadir=/home/bitcoin/.bitcoin",
+                      "nodatadir=1"):
+            with self.subTest(entry=entry):
+                self.assertFalse(mod.config_ready(BASE + entry))
+        self.assertEqual(mod.config_summary(BASE + "rpcwhitelistdefault=0")[
+            "unexpected_sensitive_option_names"], ["rpcwhitelistdefault"])
+
     def test_unsafe_config(self):
         for extra in ("rpcwhitelistdefault=0", "rpcauth=other:abc", "rpcwhitelist=other:help",
                       "norpcwhitelistdefault=1", "includeconf=another", "rpcuser=other",

@@ -17,7 +17,7 @@ import tempfile
 import time
 from pathlib import Path
 
-PREP_SHA = "c5f2e6a6659775733149cd466e0f00d8b39e7de36c1b00c48dc828a06df6698e"
+PREP_SHA = "fd2f3d2a8957b1ca6686a668e1c3c674bc3179afc31f855ca5b45f16422e55aa"
 CONF = Path("/home/bitcoin/.bitcoin/bitcoin.conf")
 ROOT = Path("/etc/bc1q21-fundraiser")
 BACKUP = ROOT / "bitcoin.conf.before-reader"
@@ -258,9 +258,13 @@ def restore(prep, restart_needed):
 
 def install(prep):
     baseline = prep["inventory"]()
-    require(baseline["ready_for_installation_review"] and
-            baseline["core_service"] == {"unit": UNIT, "stop_timeout": "10min", "start_timeout": "1min 30s"},
-            "pre-install-baseline")
+    if not (baseline["ready_for_installation_review"] and
+            baseline["core_service"] == {"unit": UNIT, "stop_timeout": "10min", "start_timeout": "1min 30s"}):
+        # inventory() returns only reviewed, sanitized observations and
+        # configuration option names, never credential values or raw logs.
+        print("PRE_INSTALL_BASELINE_REVIEW", flush=True)
+        print(json.dumps(baseline, sort_keys=True, indent=2), flush=True)
+        raise Guard("pre-install-baseline")
     account = pwd.getpwnam("bitcoin")
     require(prep["data_path_review"](account.pw_uid)["compatible"], "data-path")
     check_live_group(account.pw_uid, account.pw_gid)
