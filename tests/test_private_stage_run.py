@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,15 +16,42 @@ REVIEW_SHA = "3a65a1539d3d6f11acbda8136fef80cad1dd832f9c3f3e81cad758f3d78e7e7d"
 
 
 class PrivateStageTests(unittest.TestCase):
-    def test_render_only_one_readonly_bind_no_enablement(self):
+    def test_render_only_readonly_bind_and_preload_no_enablement(self):
         old = REVIEW.read_bytes()
         rendered = mod.render_unit(old, REVIEW_SHA)
-        self.assertEqual(rendered, old + mod.BIND_LINE)
+        self.assertEqual(rendered.replace(b"--import=" + str(mod.DIAGNOSTIC).encode() + b" ", b""), old + mod.BIND_LINE)
+        self.assertIn(b"--import=" + str(mod.DIAGNOSTIC).encode() + b" ", rendered)
         self.assertIn(b"LoadCredential=core-reader:/etc/bc1q21-fundraiser/core-reader", rendered)
         self.assertIn(b"LoadCredential=stage-approval:/etc/bc1q21-fundraiser/stage-approval", rendered)
         self.assertNotIn(b"[Install]", rendered)
         with self.assertRaises(mod.Guard):
             mod.render_unit(old + b"ExecStart=/bin/sh\n", REVIEW_SHA)
+
+    def test_diagnostic_preload_preserves_fetch_and_redacts(self):
+        source = Path(mod.__file__).with_name("stage-diagnostics.mjs")
+        self.assertEqual(mod.digest(mod.diagnostic_source()), mod.DIAGNOSTIC_SHA)
+        code = """
+const secret='synthetic-secret-must-not-appear';
+const url='http://127.0.0.1:8332/';
+const options={method:'POST',headers:{authorization:secret},body:JSON.stringify({method:'getblockchaininfo',params:[secret]})};
+const response={status:200};
+globalThis.fetch=async(u,o)=>{if(u!==url||o!==options)throw Error('changed request');return response;};
+await import(SOURCE);
+if(await fetch(url,options)!==response)throw Error('changed response');
+""".replace("SOURCE", json.dumps(source.as_uri()))
+        p = subprocess.run(["node", "--input-type=module", "-e", code], capture_output=True, text=True, check=True)
+        self.assertNotIn("synthetic-secret", p.stderr + p.stdout)
+        line = next(x for x in p.stderr.splitlines() if x.startswith("FIXED_READONLY_STAGE_DIAGNOSTIC "))
+        result = json.loads(line.split(" ", 1)[1])
+        self.assertEqual(result["lastRequest"], {"kind":"core", "method":"getblockchaininfo", "httpStatus":200, "error":None})
+        self.assertEqual(result["requestCount"], 1)
+        journal = json.dumps({"_SYSTEMD_UNIT":mod.UNIT,"_UID":"1001","MESSAGE":line})
+        with patch.object(mod,"run",return_value=journal):
+            self.assertEqual(mod.read_diagnostic(1,1001),result)
+        result["lastRequest"]["method"]="synthetic-secret"
+        journal = json.dumps({"_SYSTEMD_UNIT":mod.UNIT,"_UID":"1001","MESSAGE":"FIXED_READONLY_STAGE_DIAGNOSTIC "+json.dumps(result)})
+        with patch.object(mod,"run",return_value=journal), self.assertRaises(mod.Guard):
+            mod.read_diagnostic(1,1001)
 
     def test_exact_approval(self):
         self.assertEqual(json.loads(mod.approved_marker(1800000000000)),
@@ -134,6 +162,7 @@ class PrivateStageTests(unittest.TestCase):
                 private, control, unit_path = d/"private", d/"control", d/mod.UNIT
                 private.mkdir()
                 approval, marker = private/"stage-approval", control/"stage-stop"
+                diagnostic = control/"stage-diagnostics.mjs"
                 runtime = {"check_identity": lambda: (1001, 1001), "VERSION": "v24.24.0",
                            "run": lambda *a, **k: "v24.24.0"}
                 stage = {"pinned_runtime": lambda: runtime, "check_runtime_tree": lambda *a: None,
@@ -149,12 +178,14 @@ class PrivateStageTests(unittest.TestCase):
                     if "--property=NeedDaemonReload" in args:
                         return "no"
                     if "--property=ActiveState" in args:
-                        return "inactive"
+                        return "failed" if failed and ("systemctl","reset-failed",mod.UNIT) not in calls else "inactive"
+                    if "--property=MainPID" in args or "--property=ControlPID" in args:
+                        return "0"
                     return ""
                 process = MagicMock()
                 process.wait.return_value = 1 if failed else 0
                 with patch.multiple(mod, PRIVATE=private, CONTROL=control, UNIT_PATH=unit_path,
-                                    APPROVAL=approval, MARKER=marker), \
+                                    APPROVAL=approval, MARKER=marker, DIAGNOSTIC=diagnostic), \
                      patch.object(mod, "load", side_effect=[stage, reader]), \
                      patch.object(mod, "verify_reader_state", return_value=b"synthetic"), \
                      patch.object(mod, "unit_absent", return_value=True), \
@@ -169,6 +200,7 @@ class PrivateStageTests(unittest.TestCase):
                      patch.object(mod, "observe", side_effect=mod.Guard("synthetic") if failed else None,
                                   return_value={"cgroupLimitsObserved": True}), \
                      patch.object(mod, "read_aggregate", return_value={"scope": "synthetic"}), \
+                     patch.object(mod, "read_diagnostic", return_value={"context": "synthetic"}), \
                      patch("builtins.print"):
                     if failed:
                         with self.assertRaises(mod.Guard):
@@ -178,6 +210,7 @@ class PrivateStageTests(unittest.TestCase):
                     start.assert_called_once()
                     self.assertEqual(start.call_args.args[0], ["systemctl", "--no-ask-password", "start", mod.UNIT])
                     self.assertEqual(calls.count(("systemctl", "--no-ask-password", "stop", mod.UNIT)), 1)
+                    self.assertEqual(calls.count(("systemctl", "reset-failed", mod.UNIT)), int(failed))
                     self.assertFalse(any("restart" in call or "enable" in call for call in calls))
                     self.assertFalse(any(p.exists() for p in (unit_path, approval, control)))
 
@@ -187,6 +220,33 @@ class PrivateStageTests(unittest.TestCase):
         self.assertEqual(stage["FILES"][mod.UNIT_RELATIVE], REVIEW_SHA)
         self.assertEqual(stage["pinned_runtime"]()["VERSION"], "v24.24.0")
         self.assertEqual(reader["prep_module"]()["DATA"], Path("/var/lib/bitcoind"))
+
+    def test_cleanup_does_not_reset_live_process_or_job(self):
+        for main_pid, job in (("3", ""), ("0", mod.UNIT)):
+            def cmd(*args, **kwargs):
+                if "--property=MainPID" in args:
+                    return main_pid
+                if "--property=ControlPID" in args:
+                    return "0"
+                if "list-jobs" in args:
+                    return job
+                return "failed" if "--property=ActiveState" in args else ""
+            with self.subTest(main_pid=main_pid, job=job), patch.object(mod,"run",side_effect=cmd) as call:
+                with self.assertRaises(mod.Guard):
+                    mod.ensure_stopped()
+                self.assertFalse(any("reset-failed" in x.args for x in call.call_args_list))
+
+    def test_short_cgroup_observation_before_first_host_interval(self):
+        sample = {"mem":mod.MEM_MIN,"disk":mod.DISK_MIN,"swap":(0,0),"cpu":(0,)*8}
+        proc = MagicMock()
+        proc.poll.side_effect = [None, 0]
+        proc.wait.return_value = 0
+        with patch.object(mod,"resource_sample",return_value=sample), \
+             patch.object(mod,"cgroup_sample",return_value=(123456,1000)), \
+             patch.object(mod.time,"sleep"), patch.object(mod.time,"monotonic",return_value=1):
+            result = mod.observe(sample,[.1,.1],proc)
+            self.assertTrue(result["cgroupLimitsObserved"])
+            self.assertEqual(result["observedCpuUseMs"],1)
 
     def test_effective_unit_rejects_dropin(self):
         good = {"FragmentPath": str(mod.UNIT_PATH), "DropInPaths": "", "LoadState": "loaded",

@@ -16,12 +16,14 @@ stop marker; inability to check means unavailable. The actual 7I
 credential and original config backup. DO NOT chmod, chgrp, copy, or
 otherwise expose this directory to the Fundraiser account. The immutable
 stage source and review-only unit on disk remain unchanged. The rendered
-RUN-TIME-ONLY unit is exactly the SHA256-pinned 7F review unit plus:
+RUN-TIME-ONLY unit is the SHA256-pinned 7F review unit plus one temporary
+diagnostic Node preload (`--import=/run/bc1q21-fundraiser-stage-control/stage-diagnostics.mjs`)
+and the following read-only bind:
 
     BindReadOnlyPaths=/run/bc1q21-fundraiser-stage-control:/etc/bc1q21-fundraiser
 
 Create separate fresh root-owned 0755 /run control directory containing
-only an optional stop marker. Inside the unit's mount namespace it
+only the checksum-pinned 0444 diagnostic source and an optional stop marker. Inside the unit's mount namespace it
 obscures the real 0700 secret directory and permits checking the marker
 without listing or accessing the original files. Host root directory
 remains exactly 0700, credential/backup/state remain 0600. systemd
@@ -79,7 +81,8 @@ Do not enable the unit at startup or create a persistent file in /etc.
    checks are in progress; this is observation, not continuous or a
    production capacity/stress test. Observer bounded 78s plus checks;
    in-flight upstream Core work may not cancel immediately.
-   Require at least one cgroup observation. Collect aggregate PASS line
+   Poll populated cgroups every 0.1s without shortening one-second host CPU
+   intervals. Require at least one cgroup observation. Collect aggregate PASS line
    only from stage unit journal and expected dedicated UID, with validated
    strict schema and counts; never print raw log or addresses. Report
    measured memory/CPU as observed, not guaranteed absolute peak if the
@@ -87,8 +90,10 @@ Do not enable the unit at startup or create a persistent file in /etc.
    network egress allowlist asserted; pinned adapter allowlist only.
 5. Regardless of outcome, create stop marker, revoke exact approval
    file, stop ONLY this unit (including after clean success), remove
-   exact temporary unit file, daemon-reload and verify unloaded. Remove
-   only the empty/owned control path. Approval/marker/stop independent
+   exact temporary unit file, daemon-reload and verify unloaded. If the
+   stopped unit retains a failed flag, clear only that unit's flag after
+   confirming zero main/control PIDs and no queued job. Remove only the
+   exact diagnostic source, stop marker and owned control path. Approval/marker/stop independent
    cleanup steps; if stop/cleanup fails, retain stop marker where possible
    and stop for owner reconciliation, never retry automatically. Existing
    immutable release/runtime and reader backup/credential remain. Existing
@@ -189,3 +194,35 @@ both byte budgets in all resource reports. This is an explicit revision to
 the earlier zero-out condition for private supervised testing only, not a
 change to host memory or swap configuration. New owner approval and passing
 automated checks required before one actual activation. No public deployment.
+
+## Actual start, cleanup reconciliation and startup evidence — 20 December 2026
+
+Owner-approved e280e778 passed the quiet baseline (96.57% CPU idle, 0.1% I/O
+wait, 7228 MiB available, 98 GiB disk), one start attempted. The stage
+process exited 1 after 0.497s with the generic fixed-stage unavailable
+message, no positive fixture result. Original cleanup removed the approval
+and retained the stop marker; systemd remained failed with main/control
+PIDs both zero, so the exact temporary unit/control path were retained.
+Existing Core/Retail/Professional health passed, final available memory
+7214 MiB, 98 GiB disk, 15192 KiB cumulative swap-in, zero swap-out.
+Owner then verified exact rendered unit SHA256, no pending job, no approval,
+owned empty stop marker, reset only the failed unit, removed the verified
+temporary unit, reloaded manager definitions, verified not-found, removed
+the marker/directory, and reported `TEMPORARY FUNDRAISER CLEANUP PASS`, all
+three existing services active. No unresolved temporary residue reported.
+
+Correct supervisor cleanup to handle failed state only after stop, zero
+PIDs and absence of a queued job. Preserve original failure label, and
+sample populated cgroups promptly for sub-second processes. Keep immutable
+installed 7F source and private runtime untouched. Add checksum-pinned
+temporary `stage-diagnostics.mjs` as a Node preload, observing only fixed
+startup identity/permission booleans, file metadata, count and last request
+category/allowlisted Core method, HTTP status, safe error class and exit
+code. It does not read credential contents or print arguments, addresses,
+headers, URLs, response bodies or raw errors; wraps existing fetch calls
+without altering request or response, never initiates a request itself.
+Restrict emitted diagnostic to the stage journal, expected account UID,
+exact key/type/enum schema. This diagnoses an early failure, not a claim to
+have fixed its cause; no weakening of prior resource or security guards.
+The one-shot remains read-only, no public service and no automatic retry.
+Require review, passing CI and separately authorized actual stage run.

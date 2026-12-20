@@ -20,6 +20,8 @@ CONTROL = Path("/run/bc1q21-fundraiser-stage-control")
 PRIVATE = Path("/etc/bc1q21-fundraiser")
 APPROVAL = PRIVATE / "stage-approval"
 MARKER = CONTROL / "stage-stop"
+DIAGNOSTIC = CONTROL / "stage-diagnostics.mjs"
+DIAGNOSTIC_SHA = "f130830592664194cd1c942ecdd5dd456c7edd4378e521ea09367c1f763f4a8c"
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C", "LC_ALL": "C"}
 HASHES = {
     "install-stage-release.py": "5dd2513cbe7f8314b1d9f3c639c79af73b2ac369dca0e8fde88b0aa513ddccce",
@@ -68,9 +70,17 @@ def render_unit(review, expected):
             b"[Install]" not in review and b"BindReadOnlyPaths=" not in review,
             "review-unit")
     # Credentials are loaded before unit-specific namespace setup in systemd
-    # v255. Inside only this unit, a root-owned read-only empty control view
+    # v255. Inside only this unit, a root-owned read-only control view
     # hides the real credential/backup directory. Do not chmod the latter.
-    return review + BIND_LINE
+    command = b"ExecStart=/opt/bc1q21-fundraiser/runtime/bin/node --max-old-space-size=128 "
+    require(review.count(command) == 1 and b"--import" not in review, "review-exec-start")
+    return review.replace(command, command + b"--import=" + str(DIAGNOSTIC).encode() + b" ") + BIND_LINE
+
+
+def diagnostic_source():
+    data = Path(__file__).with_name("stage-diagnostics.mjs").read_bytes()
+    require(digest(data) == DIAGNOSTIC_SHA, "diagnostic-source-hash")
+    return data
 
 
 def root_dir(path):
@@ -217,6 +227,13 @@ def establish_baseline():
 def cgroup_sample():
     group = Path("/sys/fs/cgroup/system.slice") / UNIT
     try:
+        # A newly allocated or already drained cgroup is not evidence of a
+        # running service. Don't race the manager setting limits before it
+        # attaches the process; require an actual populated observation.
+        events_state = dict(line.split() for line in (group / "cgroup.events").read_text().splitlines())
+        if events_state["populated"] == "0":
+            return None
+        require(events_state["populated"] == "1", "cgroup-population")
         require((group / "memory.max").read_text().strip() == str(256 * 2**20)
                 and (group / "memory.high").read_text().strip() == str(192 * 2**20)
                 and (group / "pids.max").read_text().strip() == "32", "effective-cgroup-limits")
@@ -266,6 +283,60 @@ def read_aggregate(since, uid):
     return validated_aggregate(messages[0])
 
 
+def read_diagnostic(since, uid):
+    # Emit only allowlisted keys/types from the dedicated service journal.
+    raw = run("journalctl", "--unit", UNIT, "--since", "@" + str(since), "--lines=100",
+              "--output=json", "--no-pager", timeout=15)
+    prefix = "FIXED_READONLY_STAGE_DIAGNOSTIC "
+    messages = []
+    for line in raw.splitlines():
+        item = json.loads(line)
+        msg = item.get("MESSAGE")
+        if (item.get("_SYSTEMD_UNIT") == UNIT and item.get("_UID") == str(uid)
+                and isinstance(msg, str) and msg.startswith(prefix)):
+            messages.append(json.loads(msg[len(prefix):]))
+    require(len(messages) == 1, "single-stage-diagnostic")
+    v = messages[0]
+    require(isinstance(v, dict) and set(v) == {"context", "approval", "reader", "control",
+            "stopMarker", "requestCount", "lastRequest", "exitCode"}, "diagnostic-shape")
+    errors = {"ENOENT", "EACCES", "EPERM", "ECONNREFUSED", "ETIMEDOUT", "ENETUNREACH", "ENOTFOUND",
+              "EAI_AGAIN", "CERT_HAS_EXPIRED", "UNABLE_TO_VERIFY_LEAF_SIGNATURE", "SELF_SIGNED_CERT_IN_CHAIN",
+              "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_SOCKET", "AbortError", "TimeoutError", "other"}
+    c = v["context"]
+    require(isinstance(c, dict) and set(c) == {"node24", "nonRoot", "credentialDirMatches", "expectedArgument"}
+            and all(type(x) is bool for x in c.values()), "diagnostic-context")
+    for key in ("approval", "reader", "control", "stopMarker"):
+        m = v[key]
+        require(isinstance(m, dict) and type(m.get("present")) is bool, "diagnostic-metadata")
+        if m["present"]:
+            bools = {"present", "regular", "directory", "privateMode", "rootOwned", "serviceOwned", "notGroupWorldWritable"}
+            require(set(m) == bools | {"size"} and all(type(m[k]) is bool for k in bools)
+                    and (m["size"] is None or type(m["size"]) is int and 0 <= m["size"] <= 2**30), "diagnostic-metadata")
+        else:
+            require(set(m) == {"present", "error"} and m["error"] in errors, "diagnostic-metadata-error")
+    require(type(v["requestCount"]) is int and 0 <= v["requestCount"] <= 128 and
+            type(v["exitCode"]) is int and 0 <= v["exitCode"] <= 255, "diagnostic-count")
+    req = v["lastRequest"]
+    require((req is None and v["requestCount"] == 0) or (isinstance(req, dict) and v["requestCount"] > 0
+            and set(req) == {"kind", "method", "httpStatus", "error"}
+            and req["kind"] in {"core", "mempool.space", "blockstream.info", "other"}
+            and req["method"] in {None, "other", "getblockchaininfo", "getchainstates", "validateaddress", "getblockhash",
+                    "getrawtransaction", "decoderawtransaction", "gettxout", "getnetworkinfo"}
+            and (req["httpStatus"] is None or type(req["httpStatus"]) is int and 100 <= req["httpStatus"] <= 599)
+            and (req["error"] is None or req["error"] in errors)), "diagnostic-request")
+    return v
+
+
+def ensure_stopped():
+    run("systemctl", "--no-ask-password", "stop", UNIT, timeout=15)
+    for prop in ("MainPID", "ControlPID"):
+        require(run("systemctl", "show", "--property=" + prop, "--value", UNIT) == "0", "stage-process-remains")
+    require(UNIT not in run("systemctl", "list-jobs", "--no-legend"), "stage-job-remains")
+    if run("systemctl", "show", "--property=ActiveState", "--value", UNIT) == "failed":
+        run("systemctl", "reset-failed", UNIT, timeout=15)
+    require(run("systemctl", "show", "--property=ActiveState", "--value", UNIT) == "inactive", "stage-not-inactive")
+
+
 def observe(base, baseline, started):
     # One start only; never reissue it if the process fails or reports unavailable.
     previous = resource_sample()
@@ -276,26 +347,30 @@ def observe(base, baseline, started):
     peak_mem = peak_cpu = 0
     observed = False
     until = time.monotonic() + 78
-    next_http = time.monotonic()
+    next_host = time.monotonic() + 1
+    next_http = next_host
     while started.poll() is None:
         require(time.monotonic() < until, "stage-observer-deadline")
-        time.sleep(1)
-        current = resource_sample()
-        require_resources(current, base, "shared-host-resources")
-        idle, wait = cpu_sample(previous, current)
-        previous = current
-        bad_cpu = bad_cpu + 1 if idle < 50 or wait > 10 else 0
-        require(bad_cpu < 3, "shared-host-cpu-or-io")
-        min_mem = min(min_mem, current["mem"])
+        # Observe a short-lived cgroup promptly, but preserve one-second CPU intervals.
         c = cgroup_sample()
         if c is not None:
             observed = True
             peak_mem, peak_cpu = max(peak_mem, c[0]), max(peak_cpu, c[1])
+        if time.monotonic() >= next_host:
+            current = resource_sample()
+            require_resources(current, base, "shared-host-resources")
+            idle, wait = cpu_sample(previous, current)
+            previous = current
+            bad_cpu = bad_cpu + 1 if idle < 50 or wait > 10 else 0
+            require(bad_cpu < 3, "shared-host-cpu-or-io")
+            min_mem = min(min_mem, current["mem"])
+            next_host = time.monotonic() + 1
         if time.monotonic() >= next_http and started.poll() is None:
             for i, elapsed in enumerate(product_latencies()):
                 bad_latency[i] = bad_latency[i] + 1 if elapsed > max(.5, 3 * baseline[i]) else 0
                 require(bad_latency[i] < 2, "shared-product-latency")
             next_http = time.monotonic() + 2
+        time.sleep(.1)
     require(started.wait(timeout=5) == 0, "stage-start-failed")
     require(observed, "stage-cgroup-not-observed")
     return {"observedMemoryPeakMiB": round(peak_mem / 2**20, 2),
@@ -320,9 +395,10 @@ def supervise():
                 for u in ("bitcoind.service", "bc1q21.service", "nginx.service")), "existing-unit-reload-pending")
     review = (stage["RELEASE"] / UNIT_RELATIVE).read_bytes()
     unit = render_unit(review, stage["FILES"][UNIT_RELATIVE])
+    diagnostic = diagnostic_source()
     base, baseline = establish_baseline()
 
-    control_created = unit_created = approval_created = loaded = False
+    control_created = diagnostic_created = unit_created = approval_created = loaded = False
     started = None
     approval = b""
     failure = None
@@ -333,6 +409,8 @@ def supervise():
         control_created = True
         CONTROL.chmod(0o755)
         require(root_dir(CONTROL), "private-control-identity")
+        exclusive(DIAGNOSTIC, diagnostic, 0o444)
+        diagnostic_created = True
         phase = "temporary-unit"
         exclusive(UNIT_PATH, unit, 0o644)
         unit_created = True
@@ -358,7 +436,7 @@ def supervise():
         aggregate = read_aggregate(since, service_uid)
     except (Exception, KeyboardInterrupt) as exc:
         failure = str(exc) if isinstance(exc, Guard) else "stage-operation-unavailable"
-        print("PRIVATE_STAGE_PHASE_REVIEW", phase, flush=True)
+        print("PRIVATE_STAGE_PHASE_REVIEW", phase, failure, flush=True)
     finally:
         # Revoke stage only, not Core or either live product. Independent
         # steps ensure a marker or approval cleanup error never skips stop.
@@ -378,13 +456,16 @@ def supervise():
         stopped = True
         if loaded or started is not None:
             try:
-                run("systemctl", "--no-ask-password", "stop", UNIT, timeout=15)
-                require(run("systemctl", "show", "--property=ActiveState", "--value", UNIT) == "inactive",
-                        "stage-not-inactive")
+                ensure_stopped()
                 if started is not None:
                     started.wait(timeout=5)
             except Exception:
                 clean = stopped = False
+        if started is not None:
+            try:
+                print("PRIVATE_STAGE_START_DIAGNOSTIC", json.dumps(read_diagnostic(since, service_uid), sort_keys=True), flush=True)
+            except Exception:
+                print("PRIVATE_STAGE_DIAGNOSTIC_UNAVAILABLE", flush=True)
         if unit_created and stopped:
             try:
                 require(UNIT_PATH.read_bytes() == unit, "stage-unit-changed")
@@ -395,8 +476,13 @@ def supervise():
                 clean = False
         if control_created and clean and stopped:
             try:
-                require(set(CONTROL.iterdir()) == {MARKER}
+                expected = {MARKER} | ({DIAGNOSTIC} if diagnostic_created else set())
+                require(set(CONTROL.iterdir()) == expected
                         and stat.S_ISREG(MARKER.lstat().st_mode), "unexpected-stage-control-content")
+                if diagnostic_created:
+                    require(stat.S_ISREG(DIAGNOSTIC.lstat().st_mode) and DIAGNOSTIC.read_bytes() == diagnostic,
+                            "diagnostic-file-changed")
+                    DIAGNOSTIC.unlink()
                 MARKER.unlink()
                 CONTROL.rmdir()
             except Exception:
