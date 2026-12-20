@@ -1,6 +1,8 @@
 """Synthetic, offline tests; do not contact VPS or download Node."""
 import importlib.util
 import io
+import stat
+from types import SimpleNamespace
 import tarfile
 import tempfile
 import unittest
@@ -31,6 +33,32 @@ class RuntimePreparationTests(unittest.TestCase):
             path.symlink_to(Path(d) / "missing")
             self.assertFalse(pre.unused_path(path))
             self.assertFalse(pre.safe_parent(path))
+
+    def test_core_cli_absolute_path_no_search_and_read_only(self):
+        with patch.object(pre, "safe_core_cli", return_value=True), patch.object(pre, "run", return_value='{"version":300000}') as call:
+            self.assertEqual(pre.core("getnetworkinfo"), {"version":300000})
+            call.assert_called_once_with("/usr/sbin/runuser", "-u", "bitcoin", "--",
+                                         "/usr/local/bin/bitcoin-cli", "-datadir=/home/bitcoin/.bitcoin",
+                                         "getnetworkinfo")
+            self.assertEqual(pre.core("sendrawtransaction"), {})
+            self.assertEqual(call.call_count, 1)
+        with patch.object(pre, "safe_core_cli", return_value=False), patch.object(pre, "run") as call:
+            self.assertEqual(pre.core("getblockchaininfo"), {})
+            call.assert_not_called()
+
+    def test_core_cli_requires_root_regular_executable_nonwritable_ancestry(self):
+        regular = stat.S_IFREG | 0o755
+        for mode, uid, parent_safe, executable, expected in (
+                (regular,0,True,True,True),
+                (stat.S_IFLNK | 0o777,0,True,True,False),
+                (regular | 0o020,0,True,True,False),
+                (regular,1000,True,True,False),
+                (regular,0,False,True,False),
+                (regular,0,True,False,False)):
+            with patch.object(pre.Path, "lstat",return_value=SimpleNamespace(st_mode=mode,st_uid=uid)), patch.object(pre,"safe_parent",return_value=parent_safe), patch.object(pre.os,"access",return_value=executable):
+                self.assertEqual(pre.safe_core_cli(),expected)
+        with patch.object(pre.Path,"lstat",side_effect=FileNotFoundError):
+            self.assertFalse(pre.safe_core_cli())
 
     def test_signature_fingerprint_exact_and_no_revoked_or_expired(self):
         fp = verify.FINGERPRINT

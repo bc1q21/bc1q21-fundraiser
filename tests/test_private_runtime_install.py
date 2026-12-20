@@ -20,17 +20,22 @@ installer = load("installer", "install-private-runtime.py")
 verify = load("verify", "verify-node-runtime.py")
 DATA = b"synthetic runtime bytes"
 HASH = hashlib.sha256(DATA).hexdigest()
-GOOD = dict(preflight_ready=True, mainnet_synced=True, bitcoind_rpc_version=300000,
+GOOD = dict(preflight_ready=True, core_cli_safe=True, mainnet_synced=True, bitcoind_rpc_version=300000,
             services_active={"nginx": True, "bc1q21.service": True},
             retail_http="200", professional_http="200", node_on_path=False, new_unit_unused=True)
 
 class InstallTests(unittest.TestCase):
     def test_only_healthy_fresh_baseline(self):
         self.assertTrue(installer.fresh(GOOD))
-        for k, v in (("preflight_ready",False), ("node_on_path",True), ("mainnet_synced",False),
+        for k, v in (("preflight_ready",False), ("core_cli_safe",False), ("node_on_path",True), ("mainnet_synced",False),
                      ("bitcoind_rpc_version",290000), ("retail_http","503"),
                      ("professional_http","404"), ("services_active",{"nginx":True})):
             self.assertFalse(installer.fresh({**GOOD,k:v}))
+
+    def test_installer_preflight_pin_and_restricted_path_unchanged(self):
+        self.assertEqual(installer.PREFLIGHT_SHA256,
+                         hashlib.sha256((ROOT/"tools/vps-runtime-preflight.py").read_bytes()).hexdigest())
+        self.assertEqual(installer.ENV["PATH"], "/usr/sbin:/usr/bin:/sbin:/bin")
 
     def test_verified_copy_strict_source_and_no_replace(self):
         with tempfile.TemporaryDirectory() as d:

@@ -13,6 +13,8 @@ from pathlib import Path
 
 TOOLS = ("curl", "gpg", "gpgv", "git", "tar", "xz", "sha256sum", "systemctl", "runuser", "getconf", "python3", "nice")
 ACCOUNT = "bc1q21-fundraiser"
+CORE_CLI = Path("/usr/local/bin/bitcoin-cli")
+CORE_READ_METHODS = frozenset(("getnetworkinfo", "getblockchaininfo"))
 UNIT = ACCOUNT + "-stage.service"
 PATHS = ("/opt/bc1q21-fundraiser", "/etc/bc1q21-fundraiser",
          "/var/lib/bc1q21-fundraiser", "/etc/systemd/system/" + UNIT)
@@ -54,8 +56,22 @@ def absent(find, name):
         pass
     return False
 
+def safe_core_cli():
+    # Owner diagnostic established this exact native CLI location. Keep the
+    # installer's restricted PATH unchanged; do not follow symlinks, use
+    # alternate binaries, or execute a path with writable ancestors.
+    try:
+        st = CORE_CLI.lstat()
+        return (stat.S_ISREG(st.st_mode) and st.st_uid == 0
+                and not st.st_mode & 0o022 and os.access(CORE_CLI, os.X_OK)
+                and all(safe_parent(parent) for parent in CORE_CLI.parents))
+    except OSError:
+        return False
+
 def core(method):
-    raw = run("runuser", "-u", "bitcoin", "--", "bitcoin-cli", "-datadir=/home/bitcoin/.bitcoin", method)
+    if method not in CORE_READ_METHODS or not safe_core_cli():
+        return {}
+    raw = run("/usr/sbin/runuser", "-u", "bitcoin", "--", str(CORE_CLI), "-datadir=/home/bitcoin/.bitcoin", method)
     try:
         result = json.loads(raw)
         return result if isinstance(result, dict) else {}
@@ -67,6 +83,7 @@ def inventory():
     lib = run("getconf", "GNU_LIBC_VERSION")
     kernel = platform.release()
     arch = platform.machine()
+    core_cli_safe = safe_core_cli()
     daemon = core("getnetworkinfo").get("version")
     chain = core("getblockchaininfo")
     memory_mib = 0
@@ -88,6 +105,7 @@ def inventory():
     results = {
         "architecture": arch, "kernel": kernel, "libc": lib,
         "systemd": run("systemctl", "--version").splitlines()[:1],
+        "core_cli_safe": core_cli_safe,
         "bitcoind_rpc_version": daemon if type(daemon) is int else None,
         "tools": tools, "node_on_path": bool(shutil.which("node")),
         "memory_available_MiB": memory_mib, "opt_free_GiB": disk_gib, "tmp_free_MiB": temp_mib,
@@ -103,7 +121,7 @@ def inventory():
     results["preflight_ready"] = (
         arch == "x86_64" and version_at_least(kernel, (4, 18))
         and lib.startswith("glibc ") and version_at_least(lib, (2, 28))
-        and all(tools.values()) and type(daemon) is int and daemon > 0
+        and all(tools.values()) and core_cli_safe and type(daemon) is int and daemon > 0
         and memory_mib >= 4096 and disk_gib >= 20 and temp_mib >= 512 and results["cgroup_v2_cpu_memory_pids"]
         and parent_ok and not missing and unit_unused and user_unused and group_unused
         and all(services.values()) and results["mainnet_synced"] and http == ["200", "200"]

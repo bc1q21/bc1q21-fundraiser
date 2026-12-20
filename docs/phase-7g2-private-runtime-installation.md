@@ -152,3 +152,41 @@ account commands or runtime installation were executed in development
 or CI. The new code paths require owner-side validation and separate
 approval. Do not treat successful synthetic tests as proof of actual
 VPS account-tool behavior. New CI gate must conclude before installation.
+
+## First VPS attempt — safe stop and narrow host compatibility correction
+
+Owner reported all three original helper hashes, standard preflight,
+fresh release signature/archive/executable verification and private
+handoff passed. The installer stopped before PRE_INSTALL_BASELINE_PASS.
+Owner's follow-up read-only diagnostic confirmed every fixed OS utility
+passed; normal Bitcoin CLI resolves to /usr/local/bin/bitcoin-cli,
+restricted PATH cannot find it, and the restricted read-only Core call
+failed. Dedicated /opt path, user and group all remain absent. No
+persistent runtime installation or account change occurred.
+
+Correction: keep the original stripped PATH exactly as reviewed and use
+only the observed absolute /usr/local/bin/bitcoin-cli through fixed
+/usr/sbin/runuser as bitcoin for getnetworkinfo/getblockchaininfo.
+Before either call, require an executable regular root-owned file (no
+symlink), no group/other write bits, and safe root-owned non-writable
+ancestors. No alternate executable search or config/credential change.
+Require core_cli_safe in both pre- and post-install health checks. A
+failed baseline prints its existing sanitized inventory, and guard
+failures report fixed labels rather than raw errors. This preserves the
+fail-closed policy and makes any further stop diagnosable.
+
+Updated preflight SHA256:
+ad2cad6a498b9801e01bca4abaea51800f2b89e91f16a88c3a8f2803cf9031b3.
+Updated installer SHA256:
+054b1edce0e2b826bd9eead6ac3fa89b72786da3eaca5ddad694c129255e28a5.
+Verifier remains unchanged:
+d2bb33107e1e7e63b02f9554488c7f44d2afe63bf7b421b10dea5fe047abed39.
+
+New synthetic tests cover exact absolute invocation without a PATH
+lookup, rejection of unsafe/absent CLI, rejection of non-read-only
+methods, preserved restricted PATH and matching installer preflight pin.
+124 JS and 23 Python tests passed locally. Exact ownership and
+ancestral directory checks on the live CLI remain pending the corrected
+owner preflight. Re-run full regression suites and obtain owner approval
+of revised helper commit before retry. No actual installer execution or
+persistent production changes from this correction.

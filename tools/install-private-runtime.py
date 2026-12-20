@@ -7,6 +7,7 @@ No network download or execution of Node as root. No system package changes.
 import argparse
 import grp
 import hashlib
+import json
 import os
 from pathlib import Path
 import pwd
@@ -20,7 +21,7 @@ RUNTIME = BASE / "runtime"
 BIN = RUNTIME / "bin"
 NODE = BIN / "node"
 STAGING = BIN / ".verified-node.pending"
-PREFLIGHT_SHA256 = "55d3589e0b92ce89c2647ac84f8fa76ab40b1a13bf90ce970a8c3d58266ef096"
+PREFLIGHT_SHA256 = "ad2cad6a498b9801e01bca4abaea51800f2b89e91f16a88c3a8f2803cf9031b3"
 BINARY_SHA256 = "33a44002e9325102d5c6b62ded489d780fa5de598991538bc3c83187718ce48f"
 VERSION = "v24.24.0"
 APPROVAL = "--owner-approved-runtime-install-only"
@@ -29,9 +30,12 @@ MAX_BINARY = 200 * 2**20
 UTILITIES = ("/usr/sbin/groupadd", "/usr/sbin/groupdel", "/usr/sbin/useradd", "/usr/sbin/userdel", "/usr/sbin/nologin", "/usr/sbin/runuser", "/usr/bin/getent", "/usr/bin/env")
 
 
+class InstallGuardError(RuntimeError):
+    """Fixed internal guard label; never includes arbitrary command output."""
+
 def require(condition, label):
     if not condition:
-        raise RuntimeError(label)
+        raise InstallGuardError(label)
 
 
 def run(*args, timeout=30):
@@ -50,7 +54,8 @@ def preflight_inventory():
 
 
 def healthy(result):
-    return (result.get("mainnet_synced") is True
+    return (result.get("core_cli_safe") is True
+            and result.get("mainnet_synced") is True
             and result.get("bitcoind_rpc_version") == 300000
             and result.get("services_active") == {"nginx": True, "bc1q21.service": True}
             and result.get("retail_http") == result.get("professional_http") == "200")
@@ -223,14 +228,18 @@ def main():
     # Strip inherited env, incl. PYTHON/NODE options and HTTP(S) proxy settings.
     os.environ.clear()
     os.environ.update(ENV)
-    require(fresh(preflight_inventory()), "pre-install-baseline")
+    before = preflight_inventory()
+    if not fresh(before):
+        print("PRE_INSTALL_BASELINE_REVIEW", json.dumps(before, sort_keys=True), flush=True)
+    require(fresh(before), "pre-install-baseline")
     print("PRE_INSTALL_BASELINE_PASS", flush=True)
     transaction = NewInstall()
     try:
         transaction.install(args.binary, uid)
-    except (Exception, KeyboardInterrupt):
+    except (Exception, KeyboardInterrupt) as exc:
         clean = transaction.rollback()
-        print("RUNTIME_INSTALL_FAILED", "ROLLBACK_COMPLETED" if clean else "MANUAL_RECONCILIATION_REQUIRED", flush=True)
+        reason = str(exc) if isinstance(exc, InstallGuardError) else "unexpected-operation-error"
+        print("RUNTIME_INSTALL_FAILED", reason, "ROLLBACK_COMPLETED" if clean else "MANUAL_RECONCILIATION_REQUIRED", flush=True)
         try:
             state = preflight_inventory()
             print("POST_FAILURE_EXISTING_HEALTH", "PASS" if healthy(state) else "REVIEW_REQUIRED", flush=True)
@@ -248,5 +257,7 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
+    except InstallGuardError as exc:
+        sys.exit("RUNTIME INSTALL NOT STARTED — " + str(exc) + " — stop and review")
     except (Exception, KeyboardInterrupt):
-        sys.exit("RUNTIME INSTALL NOT STARTED — stop and review")
+        sys.exit("RUNTIME INSTALL NOT STARTED — unexpected-pre-install-error — stop and review")
