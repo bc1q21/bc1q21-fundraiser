@@ -98,3 +98,17 @@ reader/submitter separation and only approved changes, independent
 security review, physical end-to-end mainnet pilot for repeated
 deposits/release and explicit final deployment approval. No timeline or
 capacity guarantees. The unit remains a review file until a later gate.
+
+## Formal closure — 20 December 2026
+
+Owner execution of the approved SHA256-pinned installer succeeded:
+`STAGE_SOURCE_VERIFIED 327f1c7ba4589246c4a4de9d26f61c15fd24a96a 11`,
+`STAGE_PRE_INSTALL_BASELINE_PASS`,
+`STAGE_SOURCE_INSTALLED 327f1c7ba4589246c4a4de9d26f61c15fd24a96a 11`,
+`STAGE_SOURCE_HASH_MODE_AND_JS_SYNTAX_PASS 10`,
+`RETAIL_PROFESSIONAL_CORE_POSTCHECK_PASS`, and
+`NO_UNIT_CREDENTIAL_CONFIG_OR_APPLICATION_ACTIVATION`.
+GitHub PR run 50558076980 and push run 50558071678 both passed
+(the push browser smoke initially failed and passed on unchanged rerun).
+Owner approved formal closure and Phase 7I preparation. No active
+Fundraiser service, credential, Core configuration change or public release.
