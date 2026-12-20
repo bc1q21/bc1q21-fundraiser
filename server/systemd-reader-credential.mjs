@@ -1,10 +1,12 @@
-// Permanent private integration reader credential policy. No submitter path.
+// Permanent private integration credential policy. Each role is fixed.
 // An ACL mask is not a group grant. Inspect the actual kernel ACL on the
 // already-open descriptor; never chmod, copy, or print credential contents.
 import {spawnSync} from 'node:child_process';
 import {lstat} from 'node:fs/promises';
 export const PRIVATE_READER_DIRECTORY='/run/credentials/bc1q21-fundraiser-private.service';
 export const PRIVATE_READER_CREDENTIAL=PRIVATE_READER_DIRECTORY+'/core-reader';
+export const PRIVATE_SUBMITTER_CREDENTIAL=PRIVATE_READER_DIRECTORY+'/core-submitter';
+export const PRIVATE_PILOT_APPROVAL=PRIVATE_READER_DIRECTORY+'/pilot-approval';
 const DIR=PRIVATE_READER_DIRECTORY;
 const ACL_PROBE=String.raw`import os, stat, sys
 fd=3
@@ -25,9 +27,12 @@ export function credentialAclIsPrivate(acl,uid){
     return acl.readUInt16LE(p)===tag&&acl.readUInt16LE(p+2)===perm&&acl.readUInt32LE(p+4)===id;
   });
 }
-export async function validPrivateReaderCredential(file,path,st){
+export function validPrivateReaderCredential(file,path,st){return validPrivateCredential(file,path,st,PRIVATE_READER_CREDENTIAL);}
+export function validPrivateSubmitterCredential(file,path,st){return validPrivateCredential(file,path,st,PRIVATE_SUBMITTER_CREDENTIAL);}
+export function validPrivatePilotApproval(file,path,st){return validPrivateCredential(file,path,st,PRIVATE_PILOT_APPROVAL);}
+async function validPrivateCredential(file,path,st,expected){
   const uid=process.getuid?.();
-  if(path!==PRIVATE_READER_CREDENTIAL||process.env.CREDENTIALS_DIRECTORY!==DIR||!uid||
+  if(path!==expected||process.env.CREDENTIALS_DIRECTORY!==DIR||!uid||
      !st.isFile()||!Number.isInteger(file.fd)||file.fd<0)return false;
   // This exact v255+ private service expects the verified ACL mount.
   // Ordinary credential paths retain their original strict checks elsewhere.

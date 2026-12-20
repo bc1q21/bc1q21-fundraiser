@@ -1,9 +1,9 @@
 // Dedicated credential transport for deployment rehearsal. Mainnet is
-// explicitly read-only and has no HTTP/public service entry point.
+// reader and separately gated one-shot pilot writer, no public entry point.
 import {open,constants} from 'node:fs/promises';
 import {isAbsolute} from 'node:path';
 import {RegtestRpcRejected} from './regtest-rpc.mjs';
-import {PRIVATE_READER_CREDENTIAL,validPrivateReaderCredential} from './systemd-reader-credential.mjs';
+import {PRIVATE_READER_CREDENTIAL,validPrivateReaderCredential,PRIVATE_SUBMITTER_CREDENTIAL,validPrivateSubmitterCredential} from './systemd-reader-credential.mjs';
 
 export const CORE_READ_METHODS=Object.freeze(['getblockchaininfo','getchainstates','validateaddress','getblockhash','getrawtransaction','decoderawtransaction','gettxout']);
 export const CORE_REGTEST_METHODS=Object.freeze([...CORE_READ_METHODS,'testmempoolaccept','sendrawtransaction']);
@@ -27,13 +27,14 @@ function methodParams(method,p,strictSubmission=false){
     default:return false;
   }
 }
-async function credential(path,user,privateReader=false){
+async function credential(path,user,privateReader=false,privateSubmitter=false){
   if(typeof path!=='string'||!isAbsolute(path))fail();
   const f=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW);
   try{
     const st=await f.stat();
     if(!st.isFile()||st.size>128||st.size<65)fail();
     if(privateReader){if(!await validPrivateReaderCredential(f,path,st))fail();}
+    else if(privateSubmitter){if(!await validPrivateSubmitterCredential(f,path,st))fail();}
     else if((st.mode&0o077)!==0||(typeof process.getuid==='function'&&st.uid!==0&&st.uid!==process.getuid()))fail();
     const s=(await f.readFile('utf8')).trim();
     if(!new RegExp('^'+user+':[0-9a-f]{64}$').test(s))fail();
@@ -61,12 +62,12 @@ export async function createRestrictedCoreRpc({network,operatorApproved=false,ma
     (network==='mainnet'&&mainnetReadOnly!==true)||(network==='regtest'&&(mainnetReadOnly||port===8332))||
     !int(port,1024,65535)||!int(timeoutMs,1000,10000)||!int(maxBytes,1024,8000000))fail();
   const user=network==='mainnet'?'bc1q21fundraiser':'bc1q21fundraiser-test';
-  return createTransport({network,user,port,credentialFile,timeoutMs,maxBytes,privateReader,methods:new Set(network==='mainnet'?CORE_READ_METHODS:CORE_REGTEST_METHODS)});
+  return createTransport({network,user,port,credentialFile,timeoutMs,maxBytes,privateReader,methods:new Set(network==='mainnet'?CORE_READ_METHODS:CORE_REGTEST_METHODS),
+    extraDeny:privateReader?['testmempoolaccept',['00'],0.01]:undefined});
 }
 
-// Phase 7D: actual authenticated HTTP on disposable regtest only. No code
-// path selects a live writer even with operatorApproved=true. Mainnet
-// writer credentials and service activation need separate owner review.
+// Phase 7D: actual authenticated HTTP on disposable regtest only.
+// This regtest entry point never selects a live writer.
 export async function createDedicatedRegtestRpc({network,role,operatorApproved=false,port,credentialFile,timeoutMs=5000,maxBytes=4000000}={}){
   if(network!=='regtest'||operatorApproved!==true||!['reader','submitter'].includes(role)||port===8332||
      !int(port,1024,65535)||!int(timeoutMs,1000,10000)||!int(maxBytes,1024,8000000))fail();
@@ -75,8 +76,30 @@ export async function createDedicatedRegtestRpc({network,role,operatorApproved=f
     methods:new Set(write?CORE_SUBMISSION_METHODS:CORE_READ_METHODS),strictSubmission:write,
     extraDeny:write?['gettxout','00'.repeat(32),0,true]:['testmempoolaccept',['00'],0.01]});
 }
-async function createTransport({network,user,port,credentialFile,timeoutMs,maxBytes,methods,strictSubmission=false,extraDeny,privateReader=false}){
-  const auth=await credential(credentialFile,user,privateReader),url='http://127.0.0.1:'+port+'/';
+// Mainnet submitter is fixed to the private unit, loopback and a root-issued,
+// time-limited exact-transaction approval. No caller-selected credential,
+// port, fetcher or approval file. The composition never exposes raw RPC.
+export async function createDedicatedMainnetSubmitRpc({network,operatorApproved=false,enabled,writesEnabled}={}){
+  if(network!=='mainnet'||operatorApproved!==true||typeof enabled!=='function'||typeof writesEnabled!=='function'||
+     enabled()!==true||writesEnabled()!==true)fail();
+  const {loadPrivatePilotApproval}=await import('./mainnet-pilot-approval.mjs');
+  const approval=await loadPrivatePilotApproval();
+  const rpc=await createTransport({network,user:'bc1q21fundraiser-submit',port:8332,
+    credentialFile:PRIVATE_SUBMITTER_CREDENTIAL,timeoutMs:5000,maxBytes:4000000,privateSubmitter:true,
+    methods:new Set(CORE_SUBMISSION_METHODS),strictSubmission:true,extraDeny:['gettxout','00'.repeat(32),0,true]});
+  let attempted=false;
+  const live=()=>enabled()===true&&writesEnabled()===true;
+  return Object.freeze({allows:body=>live()&&!attempted&&approval.allows(body),
+    rpc:async(method,...params)=>{
+      if(!live()||attempted)fail();
+      const hex=method==='testmempoolaccept'?params[0]?.[0]:params[0];
+      if(['decoderawtransaction','testmempoolaccept','sendrawtransaction'].includes(method)&&!approval.permitsHex(hex))fail();
+      if(method==='sendrawtransaction')attempted=true;
+      return rpc(method,...params);
+    }});
+}
+async function createTransport({network,user,port,credentialFile,timeoutMs,maxBytes,methods,strictSubmission=false,extraDeny,privateReader=false,privateSubmitter=false}){
+  const auth=await credential(credentialFile,user,privateReader,privateSubmitter),url='http://127.0.0.1:'+port+'/';
   let sequence=0,active=false;
   async function post(method,params,denyProbe=false){
     if(active)fail();active=true;

@@ -67,3 +67,16 @@ private service installation/activation and exact nginx configuration
 remain distinct owner-approved steps. No public or live Bitcoin
 transaction enabled by this work. Independent security review, physical
 browser test and explicit small real-value pilot still required.
+
+## Closure — 20 December 2026
+
+Owner accepted 7K and approved 7L preparation only. Development head
+6b927c8d5b398807507335a950b60816221ae49f: push 50670436490 and
+pull-request 50670443562 completed successfully. 129 JavaScript and 61
+Python local tests passed; the Ubuntu credential ACL probes and real
+regtest role-separated browser/nginx lifecycle passed. The latter
+reconciled 94,000 sats gross, 92,100 sats delivered and 1,900 sats in
+mining fees, with one initial setup fee and common-omission recovery.
+These are disposable test funds, not mainnet broadcasts. Live 7J
+evidence remains the fixed public fixture only, 9 verified outputs
+and 318,987 sats. No new live service was installed in 7K.
