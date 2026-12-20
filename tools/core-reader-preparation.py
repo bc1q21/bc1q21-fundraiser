@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Owner-operated read-only Phase 7I preparation. No secrets or writes."""
+import grp
 import json
 import os
 import pwd
@@ -161,45 +162,130 @@ def check(fn):
         return False
 
 
-def inventory():
-    uid = pwd.getpwnam("bitcoin").pw_uid
-    for path in (DATA, *DATA.parents):
-        s = path.lstat()
-        if not stat.S_ISDIR(s.st_mode) or s.st_uid not in (0, uid) or s.st_mode & 0o022:
-            raise ValueError("unsafe configuration path")
-    raw, s = read_private(CONF, uid)
-    result = {"primary_config_compatible": check(lambda: config_ready(raw)),
-              "config_mode": format(stat.S_IMODE(s.st_mode), "04o"),
-              "config_owner": "bitcoin" if s.st_uid == uid else "root"}
-    try:
-        settings, _ = read_private(DATA / "settings.json", uid)
-        data = json.loads(settings)
-        result["settings_compatible"] = isinstance(data, dict) and settings_ready(data)
-    except FileNotFoundError:
-        result["settings_compatible"] = True
-    result["core_service"] = check(lambda: daemon_unit(uid))
-    listeners = [line.split()[3] for line in run("ss", "-H", "-ltn").splitlines() if len(line.split()) >= 5]
-    result["core_loopback_only"] = [x for x in listeners if x.endswith(":8332")] == ["127.0.0.1:8332"]
+def data_path_review(uid):
+    # The owner's actual data directory is 0775, not 0755. A group-write
+    # exception is confined to THAT directory and the bitcoin primary group,
+    # with no additional known members or POSIX ACL. Do not chmod anything.
+    # Report the membership observation separately; any uncertainty blocks
+    # installation review. Root and bitcoin are already trusted owners.
+    account = pwd.getpwnam("bitcoin")
+    ancestors_ok = all(
+        stat.S_ISDIR(s.st_mode) and s.st_uid in (0, uid) and not s.st_mode & 0o022
+        for s in (path.lstat() for path in DATA.parents)
+    )
+    s = DATA.lstat()
+    identity_ok = (ancestors_ok and stat.S_ISDIR(s.st_mode)
+                   and s.st_uid == uid and not s.st_mode & 0o002)
+    group_write = bool(s.st_mode & 0o020)
+    group_match = s.st_gid == account.pw_gid
+    acl_absent = not any(x in ("system.posix_acl_access", "system.posix_acl_default")
+                         for x in os.listxattr(DATA, follow_symlinks=False))
+    exclusive = False
+    if group_match:
+        group = grp.getgrgid(s.st_gid)
+        members = {entry.pw_uid for entry in pwd.getpwall()
+                   if s.st_gid in os.getgrouplist(entry.pw_name, entry.pw_gid)}
+        members.update(pwd.getpwnam(name).pw_uid for name in group.gr_mem)
+        exclusive = members <= {0, uid}
+    return {"identity_safe": identity_ok, "data_mode": format(stat.S_IMODE(s.st_mode), "04o"),
+            "group_write": group_write, "bitcoin_primary_group": group_match,
+            "group_exclusive_to_bitcoin_and_root": exclusive, "posix_acl_absent": acl_absent,
+            "compatible": identity_ok and acl_absent and
+            (not group_write or (group_match and exclusive))}
+
+
+def config_summary(raw):
+    cfg = flat_config(raw)
+    return {"rpcbind_matches": cfg.get("rpcbind") == ["127.0.0.1"],
+            "rpcallowip_matches": cfg.get("rpcallowip") == ["127.0.0.1/32"],
+            "rpcport_matches": cfg.get("rpcport") == ["8332"],
+            "legacy_pair_present": len(cfg.get("rpcuser", [])) == len(cfg.get("rpcpassword", [])) == 1,
+            "compatible": config_ready(raw)}
+
+
+def core_synced():
     info = core("getblockchaininfo")
     states = core("getchainstates").get("chainstates", [])
-    result["core_synced"] = (core("getnetworkinfo").get("version") == 300000
-                             and info.get("chain") == "main" and info.get("pruned") is True
-                             and info.get("initialblockdownload") is False
-                             and type(info.get("blocks")) is int and info["blocks"] == info.get("headers")
-                             and len(states) == 1 and states[0].get("validated") is True
-                             and states[0].get("blocks") == info["blocks"])
-    result["retail_http"] = check(lambda: http("https://www.bc1q21.com/app/"))
-    result["professional_http"] = check(lambda: http("https://professional.bc1q21.com/index.html"))
-    result["retail_core_api"] = check(lambda: http("https://www.bc1q21.com/bitcoin/getblockchaininfo", body=True))
-    result["existing_services_active"] = all(run("systemctl", "is-active", unit) == "active"
-                                              for unit in ("nginx", "bc1q21.service"))
-    result["fundraiser_configuration_absent"] = not any(os.path.lexists(p) for p in (
+    return (core("getnetworkinfo").get("version") == 300000
+            and info.get("chain") == "main" and info.get("pruned") is True
+            and info.get("initialblockdownload") is False
+            and type(info.get("blocks")) is int and info["blocks"] == info.get("headers")
+            and len(states) == 1 and states[0].get("validated") is True
+            and states[0].get("blocks") == info["blocks"])
+
+
+def inventory():
+    uid = pwd.getpwnam("bitcoin").pw_uid
+    result = {}
+    failures = {}
+
+    def observe(label, fn):
+        try:
+            value = fn()
+        except Exception as exc:
+            # Fixed function name and line in this reviewed script only;
+            # no raw messages, paths, subprocess output or arguments.
+            tb = exc.__traceback__
+            frames = []
+            while tb:
+                if tb.tb_frame.f_code.co_filename == __file__:
+                    frames.append(f"{tb.tb_frame.f_code.co_name}:{tb.tb_lineno}")
+                tb = tb.tb_next
+            failures[label] = {"type": type(exc).__name__, "locations": frames}
+            value = False
+        result[label] = value
+        return value
+
+    path = observe("data_path", lambda: data_path_review(uid))
+    result["config_path_compatible"] = bool(path and path["compatible"])
+
+    def primary():
+        raw, s = read_private(CONF, uid)
+        return {"mode": format(stat.S_IMODE(s.st_mode), "04o"),
+                "owner": "bitcoin" if s.st_uid == uid else "root",
+                **config_summary(raw)}
+
+    def settings():
+        try:
+            raw, _ = read_private(DATA / "settings.json", uid)
+        except FileNotFoundError:
+            return True
+        data = json.loads(raw)
+        return isinstance(data, dict) and settings_ready(data)
+
+    # Safe, read-only inspections may continue even when the group-membership
+    # gate fails. Never traverse an unexpected directory identity.
+    if path and path["identity_safe"]:
+        cfg = observe("primary_config", primary)
+        result["primary_config_compatible"] = bool(cfg and cfg["compatible"])
+        observe("settings_compatible", settings)
+    else:
+        result["primary_config_compatible"] = False
+        result["settings_compatible"] = False
+
+    observe("core_service", lambda: daemon_unit(uid))
+
+    def loopback_only():
+        local = [line.split()[3] for line in run("ss", "-H", "-ltn").splitlines()
+                 if len(line.split()) >= 5 and line.split()[3].endswith(":8332")]
+        return local == ["127.0.0.1:8332"]
+
+    observe("core_loopback_only", loopback_only)
+    observe("core_synced", core_synced)
+    observe("retail_http", lambda: http("https://www.bc1q21.com/app/"))
+    observe("professional_http", lambda: http("https://professional.bc1q21.com/index.html"))
+    observe("retail_core_api", lambda: http("https://www.bc1q21.com/bitcoin/getblockchaininfo", body=True))
+    observe("existing_services_active", lambda: all(run("systemctl", "is-active", unit) == "active"
+                                                     for unit in ("nginx", "bc1q21.service")))
+    observe("fundraiser_configuration_absent", lambda: not any(os.path.lexists(p) for p in (
         "/etc/bc1q21-fundraiser", "/var/lib/bc1q21-fundraiser",
-        "/etc/systemd/system/bc1q21-fundraiser-stage.service"))
-    result["stage_unit_not_loaded"] = check(lambda: run(
+        "/etc/systemd/system/bc1q21-fundraiser-stage.service")))
+    observe("stage_unit_not_loaded", lambda: run(
         "systemctl", "show", "--property=LoadState", "--value",
         "bc1q21-fundraiser-stage.service") == "not-found")
-    result["ready_for_installation_review"] = all(v for v in result.values() if isinstance(v, bool))
+    result["ready_for_installation_review"] = not failures and all(
+        v for v in result.values() if isinstance(v, bool))
+    result["diagnostic_failures"] = failures
     return result
 
 

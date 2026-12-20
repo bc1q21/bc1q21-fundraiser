@@ -75,3 +75,30 @@ Next: activate only the reviewed one-shot private stage service after
 separate approval, observe existing product health and capacity; continue
 private production-shaped integration, independent security review and
 physical end-to-end pilot before final owner-approved launch.
+
+## Owner read-only reconciliation — directory mode
+
+Initial pinned diagnostic stopped at the directory permission gate (line
+169). Owner reported root/home root-owned 0755, /home/bitcoin bitcoin-owned
+0750, /home/bitcoin/.bitcoin bitcoin:bitcoin 0775, bitcoin.conf
+bitcoin:bitcoin 0600, and absent settings.json. This was a conservative
+preparation stop, not a runtime or product failure. Do not chmod directories
+or change existing product access. The revised read-only diagnostic records
+the actual data directory mode and accepts a group-write exception only
+for the bitcoin-owned data directory with bitcoin's primary group, no
+enumerated non-root/non-bitcoin members (including primary and supplemental
+groups), no POSIX ACL, no other write, and safe ancestors. This is an
+inventory of visible account membership, not a proof against stale process
+groups, unusual NSS configuration or concurrent changes. A future
+installation procedure must recheck and reconcile effective access before
+writing. If the group is shared or uncertainty remains, stop for owner review.
+The independent read-only observations now report sanitized failing function
+names/lines rather than abandoning the whole report at the first discrepancy.
+The new guard test uses synthetic accounts, modes and ACLs; no VPS changes.
+
+Previous commit PR CI 50635462036 passed. Push CI 50635456304 passed its
+preparation guard tests but failed the standalone offline recovery interface
+PASS-marker assertion (exit 1), like the earlier intermittent failure. Cause
+remains unproven; no waiver. New commit will run the existing workflow;
+resolve/reconcile the browser assertion before launch, not by changing the
+live VPS. Revised local targeted tests: 5 passed.

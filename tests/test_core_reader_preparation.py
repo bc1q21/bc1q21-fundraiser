@@ -1,5 +1,8 @@
 import importlib.util
 import unittest
+import stat
+from types import SimpleNamespace
+from unittest.mock import patch
 from pathlib import Path
 
 spec = importlib.util.spec_from_file_location(
@@ -24,6 +27,27 @@ class PreparationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 mod.config_ready(BASE + extra)
         self.assertFalse(mod.config_ready(BASE.replace("legacy", "bc1q21fundraiser")))
+
+    def test_data_path_group_gate(self):
+        bitcoin = SimpleNamespace(pw_uid=1001, pw_gid=1001, pw_name="bitcoin")
+        root = SimpleNamespace(pw_uid=0, pw_gid=0, pw_name="root")
+        other = SimpleNamespace(pw_uid=1002, pw_gid=1002, pw_name="other")
+        def fake_stat(path):
+            return SimpleNamespace(st_mode=stat.S_IFDIR | (0o775 if path == mod.DATA else 0o755),
+                                   st_uid=1001 if path == mod.DATA else 0,
+                                   st_gid=1001 if path == mod.DATA else 0)
+        def evaluate(accounts, group_list, acl=()):
+            with patch.object(Path, "lstat", fake_stat), \
+                 patch.object(mod.pwd, "getpwnam", return_value=bitcoin), \
+                 patch.object(mod.grp, "getgrgid", return_value=SimpleNamespace(gr_mem=[])), \
+                 patch.object(mod.pwd, "getpwall", return_value=accounts), \
+                 patch.object(mod.os, "getgrouplist", side_effect=group_list), \
+                 patch.object(mod.os, "listxattr", return_value=acl):
+                return mod.data_path_review(1001)
+        self.assertTrue(evaluate([root, bitcoin], lambda name, gid: [gid])["compatible"])
+        self.assertFalse(evaluate([root, bitcoin, other], lambda name, gid: [gid, 1001])["compatible"])
+        self.assertFalse(evaluate([root, bitcoin], lambda name, gid: [gid],
+                                  ["system.posix_acl_access"])["compatible"])
 
     def test_cli(self):
         self.assertTrue(mod.args_ready(["-daemon", "-datadir=/home/bitcoin/.bitcoin",
