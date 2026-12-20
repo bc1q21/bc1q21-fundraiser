@@ -19,13 +19,32 @@ class PrivateStageTests(unittest.TestCase):
     def test_render_only_readonly_bind_and_preload_no_enablement(self):
         old = REVIEW.read_bytes()
         rendered = mod.render_unit(old, REVIEW_SHA)
-        self.assertEqual(rendered.replace(b"--import=" + str(mod.DIAGNOSTIC).encode() + b" ", b""), old + mod.BIND_LINE)
+        self.assertEqual(rendered.replace(b"--import=" + str(mod.DIAGNOSTIC).encode() + b" ", b""), old + mod.BIND_LINE + mod.overlay_lines())
         self.assertIn(b"--import=" + str(mod.DIAGNOSTIC).encode() + b" ", rendered)
         self.assertIn(b"LoadCredential=core-reader:/etc/bc1q21-fundraiser/core-reader", rendered)
         self.assertIn(b"LoadCredential=stage-approval:/etc/bc1q21-fundraiser/stage-approval", rendered)
         self.assertNotIn(b"[Install]", rendered)
         with self.assertRaises(mod.Guard):
             mod.render_unit(old + b"ExecStart=/bin/sh\n", REVIEW_SHA)
+
+    def test_credential_overlays_are_exact_pinned_changes(self):
+        stage = mod.load("install-stage-release.py")
+        stage["RELEASE"] = REVIEW.parents[2]
+        files = mod.credential_overlays(stage)
+        self.assertEqual({p.name for p in files}, {mod.ACL_HELPER_NAME,
+                         Path(mod.RUNNER_REL).name, Path(mod.RPC_REL).name})
+        self.assertEqual(mod.digest(files[mod.CONTROL/mod.ACL_HELPER_NAME]),mod.ACL_HELPER_SHA)
+        for relative in (mod.RUNNER_REL,mod.RPC_REL):
+            original = (stage["RELEASE"]/relative).read_bytes()
+            self.assertEqual(mod.digest(original),stage["FILES"][relative])
+            patched = files[mod.CONTROL/Path(relative).name]
+            self.assertIn(b"await validStageCredential",patched)
+            subprocess.run(["node","--input-type=module","--check"],input=patched,check=True)
+        fake = dict(stage, FILES={**stage["FILES"],mod.RPC_REL:"0"*64})
+        with self.assertRaises(mod.Guard):
+            mod.credential_overlays(fake)
+        self.assertIn(b"BindReadOnlyPaths=",mod.overlay_lines())
+        self.assertEqual(mod.overlay_lines().count(b"BindReadOnlyPaths="),2)
 
     def test_diagnostic_preload_preserves_fetch_and_redacts(self):
         source = Path(mod.__file__).with_name("stage-diagnostics.mjs")
@@ -167,7 +186,7 @@ if(await fetch(url,options)!==response)throw Error('changed response');
                            "run": lambda *a, **k: "v24.24.0"}
                 stage = {"pinned_runtime": lambda: runtime, "check_runtime_tree": lambda *a: None,
                          "check_release": lambda *a: None, "NODE": Path("/synthetic/node"),
-                         "RELEASE": REVIEW.parents[2], "FILES": {mod.UNIT_RELATIVE: REVIEW_SHA}}
+                         "RELEASE": REVIEW.parents[2], "FILES": mod.load("install-stage-release.py")["FILES"]}
                 reader = {"prep_module": lambda: {}, "read_file": lambda p, *a: (p.read_bytes(), None),
                           "product_checks": lambda *a: None}
                 sample = {"mem": mod.MEM_MIN, "disk": mod.DISK_MIN, "swap": (0, 0),
@@ -185,7 +204,7 @@ if(await fetch(url,options)!==response)throw Error('changed response');
                 process = MagicMock()
                 process.wait.return_value = 1 if failed else 0
                 with patch.multiple(mod, PRIVATE=private, CONTROL=control, UNIT_PATH=unit_path,
-                                    APPROVAL=approval, MARKER=marker, DIAGNOSTIC=diagnostic), \
+                                    APPROVAL=approval, MARKER=marker, DIAGNOSTIC=diagnostic, RELEASE_PATH=stage["RELEASE"]), \
                      patch.object(mod, "load", side_effect=[stage, reader]), \
                      patch.object(mod, "verify_reader_state", return_value=b"synthetic"), \
                      patch.object(mod, "unit_absent", return_value=True), \

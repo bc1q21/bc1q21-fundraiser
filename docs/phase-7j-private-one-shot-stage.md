@@ -226,3 +226,37 @@ exact key/type/enum schema. This diagnoses an early failure, not a claim to
 have fixed its cause; no weakening of prior resource or security guards.
 The one-shot remains read-only, no public service and no automatic retry.
 Require review, passing CI and separately authorized actual stage run.
+
+## Systemd credential access compatibility — 20 December 2026
+
+Owner-approved run 9ca5c0cb passed the quiet baseline (98.6% idle, 0.1%
+I/O wait, 6867 MiB available, 98 GiB free). The diagnostic reported both
+credential files present, root-owned, regular, not group/world writable,
+but not strictly private by mode bits; valid service context, expected
+control directory, absent stop marker, exit 1, zero network requests.
+Cleanup removed approval and temporary unit; Core/Retail/Professional
+postcheck passed. Final 6863 MiB available, 98 GiB free, 660 KiB swap-in,
+zero swap-out. The old approval and RPC credential checks reject the
+apparent group-read bit even when it is a POSIX ACL mask. systemd documents
+this behavior since v254 (upstream issue 29435); VPS runs v255. No
+evidence of resource pressure or actual credential exposure.
+
+For this one-shot only, generate two temporary read-only source overlays
+from the verified immutable release bytes (exact replacements), plus a
+hash-pinned credential access helper in the temporary control directory.
+The ACL-aware exception requires the exact systemd directory and fixed
+credential path, root-owned regular mode 0440 file, safe root-owned
+directory, a read-only filesystem, and the actual POSIX ACL on the open
+descriptor: root owner read, exactly the current service UID read, no
+owning-group or other access, read-only mask. Ordinary credential checks
+remain strict. Python standard library obtains bounded ACL metadata only;
+no contents are copied, printed, chmodded or transferred. Original
+release and reader configuration remain byte-identical; overlays are
+visible only in the transient service mount namespace and removed during
+cleanup. No changes to resource budgets, RPC methods or public endpoints.
+Synthetic tests include forbidden group/other/extra-user ACLs, ordinary
+paths, exact source and overlay verification, and real systemd
+LoadCredential on disposable Ubuntu CI. Live compatibility and fixed
+fixture results remain unverified pending passing CI and one owner-approved
+supervised run. Future production release must integrate the credential
+check explicitly rather than rely on these temporary staging overlays.

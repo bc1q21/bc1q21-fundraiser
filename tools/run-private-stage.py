@@ -21,6 +21,11 @@ PRIVATE = Path("/etc/bc1q21-fundraiser")
 APPROVAL = PRIVATE / "stage-approval"
 MARKER = CONTROL / "stage-stop"
 DIAGNOSTIC = CONTROL / "stage-diagnostics.mjs"
+ACL_HELPER_SHA = "bc2231ffabfe5a8492042ac6b5cb7187a391058f9f718fc1ed449b8aa8c5037f"
+ACL_HELPER_NAME = "stage-credential-access.mjs"
+RUNNER_REL = "tools/run-fixed-mainnet-stage.mjs"
+RPC_REL = "server/restricted-core-rpc.mjs"
+RELEASE_PATH = Path("/opt/bc1q21-fundraiser/stage/release")
 DIAGNOSTIC_SHA = "f130830592664194cd1c942ecdd5dd456c7edd4378e521ea09367c1f763f4a8c"
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C", "LC_ALL": "C"}
 HASHES = {
@@ -74,7 +79,38 @@ def render_unit(review, expected):
     # hides the real credential/backup directory. Do not chmod the latter.
     command = b"ExecStart=/opt/bc1q21-fundraiser/runtime/bin/node --max-old-space-size=128 "
     require(review.count(command) == 1 and b"--import" not in review, "review-exec-start")
-    return review.replace(command, command + b"--import=" + str(DIAGNOSTIC).encode() + b" ") + BIND_LINE
+    return (review.replace(command, command + b"--import=" + str(DIAGNOSTIC).encode() + b" ")
+            + BIND_LINE + overlay_lines())
+
+
+def overlay_lines():
+    # Bind only the two changed source files into the temporary unit's mount
+    # namespace. The installed release and all credential files stay intact.
+    return b"".join(b"BindReadOnlyPaths=" + str(CONTROL / Path(rel).name).encode()
+                    + b":" + str(RELEASE_PATH / rel).encode() + b"\n"
+                    for rel in (RUNNER_REL, RPC_REL))
+
+
+def once(data, old, new):
+    require(data.count(old) == 1, "credential-overlay-source")
+    return data.replace(old, new, 1)
+
+
+def credential_overlays(stage):
+    helper = Path(__file__).with_name(ACL_HELPER_NAME).read_bytes()
+    require(digest(helper) == ACL_HELPER_SHA, "credential-helper-hash")
+    runner, rpc = [(stage["RELEASE"] / rel).read_bytes() for rel in (RUNNER_REL, RPC_REL)]
+    require(all(digest(data) == stage["FILES"][rel] for rel, data in
+                ((RUNNER_REL, runner), (RPC_REL, rpc))), "credential-overlay-original-hash")
+    helper_import = b"import {validStageCredential} from '" + str(CONTROL / ACL_HELPER_NAME).encode() + b"';\n"
+    runner = helper_import + once(runner,
+        b"(st.mode&0o077)||\n      (st.uid!==0&&st.uid!==process.getuid())",
+        b"!(await validStageCredential(f,DIR+'/stage-approval',st))")
+    rpc = helper_import + once(rpc,
+        b"(st.mode&0o077)!==0||\n      (typeof process.getuid==='function'&&st.uid!==0&&st.uid!==process.getuid())",
+        b"((st.mode&0o077)!==0||\n      (typeof process.getuid==='function'&&st.uid!==0&&st.uid!==process.getuid()))&&\n      !(user==='bc1q21fundraiser'&&await validStageCredential(f,path,st))")
+    return {CONTROL / ACL_HELPER_NAME: helper, CONTROL / Path(RUNNER_REL).name: runner,
+            CONTROL / Path(RPC_REL).name: rpc}
 
 
 def diagnostic_source():
@@ -395,10 +431,13 @@ def supervise():
                 for u in ("bitcoind.service", "bc1q21.service", "nginx.service")), "existing-unit-reload-pending")
     review = (stage["RELEASE"] / UNIT_RELATIVE).read_bytes()
     unit = render_unit(review, stage["FILES"][UNIT_RELATIVE])
+    require(stage["RELEASE"] == RELEASE_PATH, "credential-overlay-release-path")
     diagnostic = diagnostic_source()
+    overlays = credential_overlays(stage)
     base, baseline = establish_baseline()
 
     control_created = diagnostic_created = unit_created = approval_created = loaded = False
+    created_overlays = {}
     started = None
     approval = b""
     failure = None
@@ -411,6 +450,13 @@ def supervise():
         require(root_dir(CONTROL), "private-control-identity")
         exclusive(DIAGNOSTIC, diagnostic, 0o444)
         diagnostic_created = True
+        phase = "credential-overlay-files"
+        for path, data in overlays.items():
+            exclusive(path, data, 0o444)
+            created_overlays[path] = data
+            # Syntax check only; no stage code or credential access.
+            runtime["run"]("/usr/sbin/runuser", "-u", ACCOUNT, "--", "/usr/bin/env", "-i",
+                           "PATH=/usr/bin:/bin", "LANG=C", str(stage["NODE"]), "--check", str(path), timeout=15)
         phase = "temporary-unit"
         exclusive(UNIT_PATH, unit, 0o644)
         unit_created = True
@@ -476,13 +522,17 @@ def supervise():
                 clean = False
         if control_created and clean and stopped:
             try:
-                expected = {MARKER} | ({DIAGNOSTIC} if diagnostic_created else set())
+                expected = {MARKER} | set(created_overlays) | ({DIAGNOSTIC} if diagnostic_created else set())
                 require(set(CONTROL.iterdir()) == expected
                         and stat.S_ISREG(MARKER.lstat().st_mode), "unexpected-stage-control-content")
                 if diagnostic_created:
                     require(stat.S_ISREG(DIAGNOSTIC.lstat().st_mode) and DIAGNOSTIC.read_bytes() == diagnostic,
                             "diagnostic-file-changed")
                     DIAGNOSTIC.unlink()
+                for path, data in created_overlays.items():
+                    require(stat.S_ISREG(path.lstat().st_mode) and path.read_bytes() == data,
+                            "credential-overlay-changed")
+                    path.unlink()
                 MARKER.unlink()
                 CONTROL.rmdir()
             except Exception:

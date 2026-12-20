@@ -22,6 +22,8 @@ jobs:
         run: |
           node --version
           node --test tests/*.test.mjs
+      - name: Real systemd credential ACL compatibility (disposable synthetic data)
+        run: bash tests/test_systemd_stage_credentials.sh
       - name: Sanitized VPS inventory parser (synthetic input only)
         run: python3 -B tests/test_vps_inventory_readonly.py
       - name: Offline runtime preparation guards (synthetic input only)
