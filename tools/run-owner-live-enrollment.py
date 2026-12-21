@@ -94,12 +94,13 @@ def read_handoff(path,owner):
                 (b.st_dev,b.st_ino,b.st_size,b.st_mtime_ns,b.st_ctime_ns),"handoff-changed")
     return raw[:-1] if raw.endswith(b"\n") else raw
 
-def readback(p,lock,enrollment_digest,tip,window,now):
+def validate_window(p,lock,tip,window,now,deadline_ms):
+    # Shared envelope/chain anchor validation, never a completeness claim.
     require(type(tip) is dict and set(tip)=={"network","hash","medianTimePast","height"}
             and tip["network"]=="mainnet" and type(tip["hash"]) is str and re.fullmatch(r"[0-9a-f]{64}",tip["hash"])
             and integer(tip["height"],1,0xffffffff) and integer(tip["medianTimePast"],500000000,0xffffffff)
             and now/1000-tip["medianTimePast"]<=21600 and tip["medianTimePast"]-now/1000<=7200
-            and tip["medianTimePast"]<lock and now/1000<lock and now-p["createdMs"]<=MAX_AGE,
+            and tip["medianTimePast"]<lock and now/1000<lock and now<=deadline_ms,
             "tip-or-expired-enrollment")
     keys={"network","fresh","complete","completenessSource","coreVerifiedReturnedOutputs","tip","chainHeight",
           "coverage","address","windowLimit","reportedOutputCount","reportedConfirmedCount","reportedPendingCount",
@@ -110,8 +111,12 @@ def readback(p,lock,enrollment_digest,tip,window,now):
             and window["tip"]=={"hash":tip["hash"],"medianTimePast":tip["medianTimePast"]} and window["chainHeight"]==tip["height"]
             and window["coverage"]=="verified-known-outputs" and window["address"]==p["fundingAddress"]
             and integer(window["windowLimit"],1,25) and window["pendingCoverage"]=="not-verified"
-            and window["publicIndexAgreement"] is True and window["publicIndexes"]==["mempool.space","blockstream.info"]
-            and all(integer(window[k],0,0) for k in ("reportedOutputCount","reportedConfirmedCount","reportedPendingCount","unverifiedReportedConfirmedCount"))
+            and window["publicIndexAgreement"] is True and window["publicIndexes"]==["mempool.space","blockstream.info"],
+            "window-unavailable-or-anchor-mismatch")
+
+def readback(p,lock,enrollment_digest,tip,window,now):
+    validate_window(p,lock,tip,window,now,p["createdMs"]+MAX_AGE)
+    require(all(integer(window[k],0,0) for k in ("reportedOutputCount","reportedConfirmedCount","reportedPendingCount","unverifiedReportedConfirmedCount"))
             and window["utxos"]==[],"not-unfunded-or-window-unavailable")
     return {"schema":SCHEMA,"scope":SCOPE,"network":"mainnet","kind":"readback","id":p["id"],
             "enrollmentDigest":enrollment_digest,"observedMs":now,"height":tip["height"],"tip":tip["hash"],
@@ -143,7 +148,15 @@ def observe_once(obs,p,lock,sha,request=socket_request):
     require(request(obs,p,"preflight")[0]==400,"reader-write-route")
     return readback(p,lock,sha,tip,window,clock())
 
-def supervise(p,lock,sha,up):
+def supervise(p,lock,sha,up,*,observe=observe_once,deadline_ms=None,
+              pass_label="PRIVATE_LIVE_UNFUNDED_ENROLLMENT_OBSERVATION_PASS",
+              readback_label="OWNER_LIVE_ENROLLMENT_READBACK"):
+    # Default path preserves 7V's exact 20-minute enrollment gate. The
+    # separately reviewed funded receipt helper supplies its own bounded
+    # operation and deadline; neither mode changes installed V2 files.
+    if deadline_ms is None:deadline_ms=p["createdMs"]+MAX_AGE
+    require(integer(deadline_ms,1,2**53-1) and clock()<deadline_ms<=clock()+MAX_AGE+30000
+            and clock()/1000<lock,"observation-deadline")
     rel=up["load"]("install-private-pilot-release.py");old,new=up["manifests"](rel)
     obs=up["load"]("run-private-reader-observation.py")
     stage=rel["load_stage"]();runtime=stage["pinned_runtime"]()
@@ -171,7 +184,7 @@ def supervise(p,lock,sha,up):
         created_control=created_permit=created_unit=loaded=False
         proof=None;failure=None;peak=0;pool=None
         try:
-            require(clock()-p["createdMs"]<=MAX_AGE and clock()/1000<lock,"enrollment-expired")
+            require(clock()<=deadline_ms and clock()/1000<lock,"enrollment-expired")
             quiet()
             control.mkdir(mode=0o700);created_control=True;control.chmod(0o755)
             require(obs["root_directory"](control,0o755),"control-dir")
@@ -188,7 +201,7 @@ def supervise(p,lock,sha,up):
             obs["verify_socket"](uid,gid)
             c=monitor["cgroup_sample"]();require(c is not None,"reader-cgroup-unobserved");peak=c[0]
             pool=concurrent.futures.ThreadPoolExecutor(max_workers=1)
-            future=pool.submit(observe_once,obs,p,lock,sha)
+            future=pool.submit(observe,obs,p,lock,sha)
             until=time.monotonic()+95;previous=monitor["resource_sample"]();bad_cpu=0;bad_latency=[0,0];next_http=time.monotonic()+1
             while not future.done():
                 require(time.monotonic()<until,"reader-probe-deadline");time.sleep(1)
@@ -241,9 +254,9 @@ def supervise(p,lock,sha,up):
             print("CORE_RETAIL_PROFESSIONAL_V2_POSTCHECK_PASS",flush=True)
         except Exception:failure="reader-postcheck-review-required"
         require(failure is None and proof is not None,failure or "missing-proof")
-        require(clock()-proof["observedMs"]<=300000 and clock()-p["createdMs"]<=MAX_AGE,"readback-expired")
-        print("PRIVATE_LIVE_UNFUNDED_ENROLLMENT_OBSERVATION_PASS",round(peak/2**20,2),"MiB",flush=True)
-        print("OWNER_LIVE_ENROLLMENT_READBACK",compact(proof).decode("ascii"),flush=True)
+        require(0<=clock()-proof["observedMs"]<=300000 and clock()<=deadline_ms and clock()/1000<lock,"readback-expired")
+        print(pass_label,round(peak/2**20,2),"MiB",flush=True)
+        print(readback_label,compact(proof).decode("ascii"),flush=True)
         print("NO_WRITER_DELIVERY_APPROVAL_PUBLIC_ROUTE_CORE_RESTART_OR_TRANSACTION",flush=True)
     finally:os.close(fd)
 
