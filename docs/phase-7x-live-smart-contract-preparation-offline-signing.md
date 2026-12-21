@@ -83,3 +83,15 @@ inspection. Future live preflight requires a new exact anchor and separate
 authorization. Actual enrollment, readback and signed bytes remain outside
 the repository. Owner reports completing local signing and saving the file;
 independent real inspection remains pending.
+
+## Formal closure
+
+Owner confirmed the corrected private page signed and saved its local packet.
+The owner-controlled Windows file picker and SSH delivery performed one
+non-root independent VPS inspection. It matched all four amounts, the exact
+source, canonical txid/digest and low-S ECDSA signature. No broadcast,
+credential, approval, Core RPC or private service activation. Correction
+commit 8dd1e230fa3dee74338fc6d4b891a1e6b51f2d42 passed both full CI runs
+50847476529 and 50847492658. Evidence checkpoint PR #2 comment 7919413508.
+Owner authorized closure of 7X and proceeding to preflight only on 2026-12-21.
+The actual signed bytes and private recovery never entered the repository.
