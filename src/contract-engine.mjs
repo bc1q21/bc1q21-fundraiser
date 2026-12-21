@@ -489,3 +489,50 @@ export function signCorroboratedMainnetInitialFunding(options){
     (options.configuredFeeAddress!==undefined&&options.configuredFeeAddress!==MAINNET_SETUP_FEE_ADDRESS))fail('Mainnet fee pin, network or coverage approval mismatch');
   return signInitialFunding({...options,configuredFeeAddress:MAINNET_SETUP_FEE_ADDRESS,scopedNetwork:'mainnet'});
 }
+
+// Private owner pilot only: one exact confirmed P2SH outpoint, not an
+// address-wide scan. Do not use the general complete/corroborated snapshot
+// routes to impersonate completeness or public-index agreement.
+function exactOwnerRelease({contract,snapshot,fundingTxid,destination,feeRate,maxTotalFeeSats}) {
+  const c=canonicalPublicContract(contract);
+  if(c.network!=='mainnet'||!snapshot||snapshot.network!=='mainnet'||
+    snapshot.scope!=='owner-exact-contract-outpoint-only'||snapshot.complete!==false||
+    snapshot.releaseMature!==true||snapshot.contractUnspent!==true||snapshot.sourceSpent!==true||
+    snapshot.broadcast!==false||snapshot.fundingTxid!==fundingTxid||snapshot.vout!==0||
+    snapshot.valueSats!==10000||snapshot.locktime!==c.locktime||!validTip({hash:snapshot.tip,medianTimePast:snapshot.medianTimePast})||
+    !Number.isSafeInteger(snapshot.height)||!Number.isSafeInteger(snapshot.blockHeight)||
+    snapshot.blockHeight<1||snapshot.height-snapshot.blockHeight+1!==snapshot.confirmations||
+    !Number.isSafeInteger(snapshot.confirmations)||snapshot.confirmations<1||
+    snapshot.medianTimePast<=c.locktime||!Number.isSafeInteger(feeRate)||feeRate<1||feeRate>9||
+    !Number.isSafeInteger(maxTotalFeeSats)||maxTotalFeeSats<1||maxTotalFeeSats>2000||
+    typeof snapshot.rawHex!=='string'||!(/^(?:[0-9a-f]{2}){100,1000}$/).test(snapshot.rawHex))fail('Exact owner release scope mismatch');
+  const parent=btc.Transaction.fromRaw(hex.decode(snapshot.rawHex),{allowUnknownOutputs:true,allowUnknownInputs:true});
+  if(parent.id!==fundingTxid||parent.hex!==snapshot.rawHex||parent.outputsLength!==3||parent.inputsLength!==1||
+    parent.getInput(0).index===0xffffffff||parent.getOutput(0).amount!==10000n||
+    hex.encode(parent.getOutput(0).script)!==c.scriptPubKey)fail('Exact parent mismatch');
+  const script=destinationScript(destination,'mainnet');
+  if(destination===MAINNET_SETUP_FEE_ADDRESS)fail('Release destination is the setup fee address');
+  const row={txid:fundingTxid,vout:0,value:10000,confirmed:true};
+  // Complete only for the explicitly selected, independently decoded outpoint,
+  // not for the address. No other output can enter this plan.
+  const plan=planRelease({locktime:c.locktime,medianTimePast:snapshot.medianTimePast,contractScript:c.scriptPubKey,
+    listed:[row],decodedPrevouts:[{...row,scriptPubKey:c.scriptPubKey}],fresh:true,complete:true,
+    destinationScript:script,feeRate,maxTotalFeeSats});
+  if(!plan.mature||plan.batches.length!==1||plan.deferred.length||plan.batches[0].inputs.length!==1||
+    plan.totalFeeSats!==210*feeRate||plan.netSats!==10000-plan.totalFeeSats)fail('Exact release accounting');
+  return {review:{scope:snapshot.scope,complete:false,network:'mainnet',contractAddress:c.address,
+    fundingTxid,destination,feeRate,maxTotalFeeSats,tip:snapshot.tip,height:snapshot.height,
+    medianTimePast:snapshot.medianTimePast,locktime:c.locktime,feeSats:plan.totalFeeSats,
+    outputSats:plan.netSats,inputSats:10000,batch:plan.batches[0]},parents:new Map([[fundingTxid,snapshot.rawHex]])};
+}
+export function reviewExactOwnerMainnetRelease(options){return exactOwnerRelease(options).review;}
+export function signExactOwnerMainnetRelease({recovery,snapshot,fundingTxid,approvedReview,acknowledgeExactOutpoint=false}){
+  if(acknowledgeExactOutpoint!==true)fail('Exact outpoint acknowledgement required');
+  return withKey(recovery?.words,KEY_PATH,key=>{
+    const c=validateRecovery(recovery,key);
+    const {review,parents}=exactOwnerRelease({contract:c,snapshot,fundingTxid,destination:approvedReview?.destination,
+      feeRate:approvedReview?.feeRate,maxTotalFeeSats:approvedReview?.maxTotalFeeSats});
+    if(!same(review,approvedReview))fail('Exact release review changed');
+    return signedRelease(key,c,review.batch,parents,review.feeRate);
+  });
+}

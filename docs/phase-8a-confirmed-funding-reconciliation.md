@@ -66,3 +66,15 @@ Focused local tests: exact confirmed receipt, wrong/missing outpoint or
 confirmation, block height, digest, signature, chain change and denied
 writer/wallet methods. All synthetic; actual confirmed reconciliation
 awaits owner. No installed code, configuration or credentials changed.
+
+## Formal closure
+
+Owner executed the exact checksummed 8A reader on 2026-12-21. All 17
+checksums matched. Core confirmed the original source spent and exact
+contract output unspent (10,000 sats; one confirmation at height 981092),
+signed digest matched, all four amounts reconciled, maturity false.
+Quiet resource baseline and Core/Retail/Professional V2 postchecks
+passed. Pending marker retained; no signing, approval, unit or spend.
+Evidence: PR #2 comment 7920716354. Full regression runs 50857592492
+and 50857611622 both completed successfully. Owner approved formal
+closure and proceeding to 8B preparation, not transaction signing/send.

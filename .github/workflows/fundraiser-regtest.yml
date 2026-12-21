@@ -41,10 +41,13 @@ jobs:
           python3 -B tests/test_owner_live_preflight.py
           python3 -B tests/test_owner_live_broadcast.py
           python3 -B tests/test_owner_confirmed_funding_reconciliation.py
+          python3 -B tests/test_owner_release_observation.py
       - name: Exact standalone live signing file and independent offline signature checks (disposable keys, no broadcast)
         run: |
           node tests/run-owner-live-signing.mjs
           node tests/run-owner-live-signing.mjs --historical
+      - name: Exact owner release browser and independent signature guards (synthetic only)
+        run: node tests/run-owner-live-release.mjs
       - name: Bounded reader activation and offline handoff guards (synthetic only)
         run: python3 -B tests/test_private_reader_observation.py
       - name: Offline owner public reader readback (actual browser, synthetic only)
