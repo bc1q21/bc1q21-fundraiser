@@ -74,3 +74,21 @@ No private recovery, actual packet, public address scan, or real funds
 used in tests. The owner-approved actual run remains pending.
 Bitcoin Core reference:
 https://bitcoincore.org/en/doc/30.0.0/rpc/rawtransactions/sendrawtransaction/
+
+## Formal closure
+
+The owner executed the pinned one-shot command. Final fresh anchored
+preflight passed; one broadcast request dispatched and acknowledged,
+pending marker retained, approval and both permissions revoked and
+temporary unit unloaded. Independent local readback found the spent
+source and all three exact new outputs at zero confirmations. Host peak
+42.89 MiB; Core, Retail, Professional and V2 postchecks passed.
+Both full CI runs 50852613094 (one successful rerun of an unchanged
+browser-interface check) and 50852628407 passed.
+Owner then provided a public explorer screenshot showing the matching
+transaction confirmed in block 981092 after about seven minutes, with
+the exact 585-sat fee. Evidence comments 7920267477 and 7920480663.
+Owner approved formal closure and moving to 8A on 2026-12-21.
+The pending marker remains as a deliberate interlock. The next phase
+independently verifies confirmed raw funding from local Core and
+prepares for the eventual CLTV release; no further spend was authorized.
