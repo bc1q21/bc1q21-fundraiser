@@ -68,3 +68,12 @@ References:
 - https://github.com/bitcoin/bips/blob/master/bip-0113.mediawiki
 - https://bitcoincore.org/en/doc/30.0.0/rpc/rawtransactions/getrawtransaction/
 - https://bitcoincore.org/en/doc/30.0.0/rpc/blockchain/gettxout/
+
+## Formal closure
+
+Owner approved 8B closure and 8C safety/broadcast preparation on 2026-12-21,
+conditional on full test success. Both GitHub workflows 50859695551 and
+50859709591 completed successfully, including exact standalone offline release
+browser test. All 156 JS and three focused new observation tests passed.
+Evidence comments 7920966215 and 7920976105. No live VPS change, owner-side
+signing, destination/fee approval, spend or marker removal occurred.
