@@ -10,9 +10,12 @@ const dir=await mkdtemp(join(tmpdir(),'fundraiser-live-signing-')),out=join(dir,
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 let child,ws;
 try{
-  const f=fixture(),policyFile=join(dir,'public-policy.json'),backupFile=join(dir,'private-fixture.json');
+  const historical=process.argv.includes('--historical'),fixtureTime=historical?Date.now()-600000:Date.now();
+  const f=fixture(fixtureTime),policyFile=join(dir,'public-policy.json'),backupFile=join(dir,'private-fixture.json');
   await writeFile(policyFile,JSON.stringify(f.policy));await writeFile(backupFile,JSON.stringify(f.backup),{mode:0o600});
-  execFileSync(process.execPath,[fileURLToPath(new URL('../tools/build-owner-live-signing.mjs',import.meta.url)),out,policyFile],{stdio:'ignore'});
+  const args=[fileURLToPath(new URL('../tools/build-owner-live-signing.mjs',import.meta.url)),out,policyFile];
+  if(historical){const file=join(dir,'historical.txt');await writeFile(file,f.line('ab'.repeat(16)+':'+fixtureTime,fixtureTime));args.push(file);}
+  execFileSync(process.execPath,args,{stdio:'ignore'});
   await mkdir(join(dir,'profile'));
   child=spawn(process.env.CHROME_BIN||'google-chrome',['--headless','--no-sandbox','--disable-dev-shm-usage',
     '--disable-background-networking','--disable-sync','--no-first-run','--no-default-browser-check','--remote-debugging-port=0','--remote-debugging-address=127.0.0.1',
@@ -42,11 +45,14 @@ try{
   const value=(id,data)=>evaluate(`document.getElementById('${id}').value=${JSON.stringify(data)};true`);
   const enabled=id=>`!document.getElementById('${id}').disabled`;
   await cmd('Page.setDownloadBehavior',{behavior:'allow',downloadPath:dir});
+  if(!historical){
   await wait(enabled('requestButton'));await click('requestButton');
   await wait("document.getElementById('request').value.length>0");
   const req=await evaluate("document.getElementById('request').value"),now=Date.now();
   await value('snapshot',f.line(req,now,{snapshotDigest:'00'.repeat(32)}));await click('accept');await wait(enabled('accept'));
-  await value('snapshot',f.line(req,now));await click('accept');await wait(enabled('reviewButton'));
+  await value('snapshot',f.line(req,now));await click('accept');
+  }
+  await wait(enabled('reviewButton'));
   const doc=await cmd('DOM.getDocument'),field=await cmd('DOM.querySelector',{nodeId:doc.root.nodeId,selector:'#private'});
   await cmd('DOM.setFileInputFiles',{files:[backupFile],nodeId:field.nodeId});
   await click('reviewButton');await wait(enabled('approve'));
@@ -58,6 +64,7 @@ try{
   const file=join(dir,'bc1q21-LIVE-pilot-SIGNED-funding.json');
   let packet;for(let i=0;i<100;i++){try{packet=JSON.parse(await readFile(file,'utf8'));break;}catch{}await pause(100);}
   assert.equal(packet?.sourceTxid,f.policy.txid);assert.equal(packet.feeSats,585);
+  assert.equal(packet.scope,historical?'owner-signed-funding-historical-review-only':'owner-signed-funding-only');
   assert.ok(!JSON.stringify(packet).includes(f.backup.words));assert.ok(!(await evaluate("document.body.innerText")).includes(f.backup.words));
   await click('clear');await wait(enabled('requestButton'));
   assert.ok(await evaluate("document.getElementById('packet').hidden"));

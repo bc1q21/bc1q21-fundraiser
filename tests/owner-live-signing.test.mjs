@@ -42,3 +42,24 @@ test('wrong backup, changed parent, expiry and wrong policy fail closed',async()
  now+=300001;
  await assert.rejects(()=>s.sign({approved:true,acknowledgeIncompleteCoverage:true}));
 });
+test('historical review is explicitly scoped, permits offline preparation without the five-minute deadline, and still expires',async()=>{
+ const t=Date.now()-600000,f=fixture(t);let now=t+600000;
+ const line=f.line('ab'.repeat(16)+':'+t,t);
+ const s=await createLiveSigningSession(f.policy,{now:()=>now,historicalReadback:line});
+ assert.equal(s.status(),'snapshot');
+ assert.throws(()=>s.load({wrong:true}),/RECOVERY_FILE_INVALID/);
+ assert.throws(()=>s.load(fixture(t).backup),/RECOVERY_MISMATCH/);
+ assert.equal(s.load(f.backup).contributionSats,10000);
+ const signed=await s.sign({approved:true,acknowledgeIncompleteCoverage:true});
+ assert.equal(signed.packet.scope,'owner-signed-funding-historical-review-only');
+ assert.equal(signed.packet.reviewedMs,t);
+ assert.equal(signed.packet.createdMs,now);
+ assert.equal(signed.packet.feeSats,585);
+ assert.ok(!JSON.stringify(signed).includes(f.backup.words));
+ await assert.rejects(()=>createLiveSigningSession(f.policy,{now:()=>t+86400001,historicalReadback:line}));
+ await assert.rejects(()=>createLiveSigningSession(f.policy,{now:()=>now,historicalReadback:f.line('ab'.repeat(16)+':'+t,t,{snapshotDigest:'00'.repeat(32)})}));
+ const inspected=JSON.parse(execFileSync('python3',['-I','-B','-c',
+ 'import runpy,json,sys; m=runpy.run_path("tools/inspect-owner-live-funding.py"); f=m["load_funding"](); r=f["load_reader"](); x=json.load(sys.stdin); p,l,d=f["historical_enrollment"](r,r["compact"](x["policy"]["enrollment"]),x["policy"]["enrollmentDigest"],x["now"]); print(json.dumps(m["inspect"](r,p,l,d,x["policy"]["txid"],m["compact"](x["packet"]),x["now"])))'],
+ {input:JSON.stringify({policy:f.policy,packet:signed.packet,now}),encoding:'utf8'}));
+ assert.equal(inspected.signatureVerified,true);assert.equal(inspected.historicalReview,true);
+});

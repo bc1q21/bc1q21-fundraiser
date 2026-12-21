@@ -109,12 +109,12 @@ def inspect(reader,p,lock,digest,source_txid,raw,now):
     keys=("schema","scope","network","kind","purpose","enrollmentDigest","sourceTxid","sourceVout",
           "snapshotDigest","reviewTip","reviewHeight","reviewMedianTimePast","reviewedMs","createdMs","txid","digest","feeSats","hex")
     require(type(x) is dict and tuple(x)==keys and raw==compact(x),"canonical-packet")
-    require(x["schema"]==SCHEMA and x["scope"]=="owner-signed-funding-only" and x["network"]=="mainnet"
+    require(x["schema"]==SCHEMA and x["scope"] in ("owner-signed-funding-only","owner-signed-funding-historical-review-only") and x["network"]=="mainnet"
             and x["kind"]=="signed-funding" and x["purpose"]=="initial-funding"
             and x["enrollmentDigest"]==digest and x["sourceTxid"]==source_txid and int_(x["sourceVout"],0,0)
             and all(type(x[k]) is str and ID.fullmatch(x[k]) for k in ("snapshotDigest","reviewTip","txid","digest"))
             and int_(x["reviewHeight"],1,0xffffffff) and int_(x["reviewMedianTimePast"],500000000,0xffffffff)
-            and int_(x["reviewedMs"],1,2**53-1) and int_(x["createdMs"],x["reviewedMs"]-30000,x["reviewedMs"]+300000)
+            and int_(x["reviewedMs"],1,2**53-1) and int_(x["createdMs"],x["reviewedMs"]-30000,x["reviewedMs"]+(86400000 if x["scope"]=="owner-signed-funding-historical-review-only" else 300000))
             and x["createdMs"]<=now+30000 and x["reviewMedianTimePast"]<lock and now/1000<lock
             and int_(x["feeSats"],585,585) and type(x["hex"]) is str
             and 0<len(x["hex"])<=2000 and len(x["hex"])%2==0 and re.fullmatch(r"[0-9a-f]+",x["hex"])
@@ -125,7 +125,7 @@ def inspect(reader,p,lock,digest,source_txid,raw,now):
     actual=inspect_bytes(bytes.fromhex(x["hex"]),source_txid,source,contract,fee)
     require(actual==x["txid"],"independent-txid")
     return {"txid":actual,"digest":x["digest"],"inputSats":15000,"contractSats":10000,"setupFeeSats":1000,
-            "miningFeeSats":585,"changeSats":3415,"signatureVerified":True,"broadcast":False}
+            "miningFeeSats":585,"changeSats":3415,"signatureVerified":True,"historicalReview":x["scope"]=="owner-signed-funding-historical-review-only","broadcast":False}
 def read_signed(path):
     require(path.is_absolute() and path.name=="signed.json" and path.parent.resolve()==path.parent,"signed-path")
     a=path.parent.lstat();require(stat.S_ISDIR(a.st_mode) and a.st_uid==os.getuid() and stat.S_IMODE(a.st_mode)==0o700,"signed-parent")

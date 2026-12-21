@@ -4,8 +4,8 @@ import {dateToLocktime,INPUT_SEQUENCE} from './contract-plan.mjs';
 import {MAINNET_SETUP_FEE_ADDRESS} from './mainnet-policy.mjs';
 import {validateOwnerReadResult} from './owner-pilot-handoff.mjs';
 const SCHEMA='bc1q21-live-funding-signing-v1',ENROLL='bc1q21-owner-live-enrollment-v1';
-const FRESH=300000,REQUEST_AGE=1200000;
-const fail=()=>{throw Error('Live signing review rejected; stop and review');};
+const FRESH=300000,REQUEST_AGE=1200000,HISTORICAL_AGE=86400000;
+const fail=(code='REVIEW_REJECTED')=>{throw Error(code);};
 const exact=(x,keys)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
 const int=(n,min,max)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
 const hex=(x,n)=>typeof x==='string'&&x.length===n&&/^[0-9a-f]+$/.test(x);
@@ -15,11 +15,12 @@ const recent=(t,now,age)=>int(t,1,Number.MAX_SAFE_INTEGER)&&int(now,1,Number.MAX
 const digest=async(s,crypto)=>bytesHex(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))));
 const terms={inputSats:15000,contributionSats:10000,setupFeeSats:1000,feeRate:3,minerFeeSats:585,changeSats:3415};
 const pk=['schema','network','date','locktime','derivationPath','publicKey','redeemScript','scriptPubKey','address','words','pilot'];
-export async function createLiveSigningSession(policy,{now=()=>Date.now(),crypto=globalThis.crypto,btc=globalThis.btcSigner}={}){
+export async function createLiveSigningSession(policy,{now=()=>Date.now(),crypto=globalThis.crypto,btc=globalThis.btcSigner,historicalReadback=null}={}){
   if(!crypto?.subtle||!crypto?.getRandomValues||!btc?.Transaction||
     !exact(policy,['enrollment','enrollmentDigest','txid','vout'])||
     !hex(policy.enrollmentDigest,64)||!hex(policy.txid,64)||policy.vout!==0)fail();
   const p=clone(policy),e=p.enrollment;
+  const historical=historicalReadback!==null,age=historical?HISTORICAL_AGE:FRESH;
   if(!exact(e,['schema','scope','network','kind','id','createdMs','date','fundingAddress','contractAddress','publicKey','redeemScript'])||
      e.schema!==ENROLL||e.scope!=='owner-unfunded-pilot-only'||e.network!=='mainnet'||e.kind!=='enrollment'||
      !hex(e.id,32)||!int(e.createdMs,1,Number.MAX_SAFE_INTEGER)||
@@ -31,14 +32,14 @@ export async function createLiveSigningSession(policy,{now=()=>Date.now(),crypto
   let state='start',request=null,review=null,snapshot=null,meta=null,recovery=null,epoch=0,busy=false,last=0;
   const clock=()=>{const t=now();if(!int(t,1,Number.MAX_SAFE_INTEGER)||t<last||t/1000>=lock)fail();last=t;return t;};
   function clear(){epoch++;state='start';request=review=snapshot=meta=recovery=null;busy=false;}
-  function fresh(){const t=clock();return request&&meta&&recent(Number(request.split(':')[1]),t,REQUEST_AGE)&&
-    recent(meta.firstObservedMs,t,FRESH)&&recent(meta.observedMs,t,FRESH);}
+  function fresh(){const t=clock();return request&&meta&&(historical||recent(Number(request.split(':')[1]),t,REQUEST_AGE))&&
+    recent(meta.firstObservedMs,t,age)&&recent(meta.observedMs,t,age);}
   function createRequest(){
-    if(state!=='start'||busy)fail();
+    if(state!=='start'||busy||historical)fail();
     const t=clock();request=bytesHex(crypto.getRandomValues(new Uint8Array(16)))+':'+t;state='requested';return request;
   }
-  async function accept(line){
-    if(state!=='requested'||busy||typeof line!=='string'||line.length>2100000)fail();
+  async function accept(line,internal=false){
+    if(state!=='requested'||busy||(historical&&!internal)||typeof line!=='string'||line.length>2100000)fail();
     const tag='OWNER_LIVE_SIGNING_SNAPSHOT ';
     if(!line.trim().startsWith(tag))fail();
     let x;try{x=JSON.parse(line.trim().slice(tag.length));}catch{fail();}
@@ -46,7 +47,7 @@ export async function createLiveSigningSession(policy,{now=()=>Date.now(),crypto
     if(!exact(x,['schema','scope','network','kind','request','enrollmentDigest','txid','firstObservedMs','observedMs','snapshotDigest','snapshot'])||
       x.schema!==SCHEMA||x.scope!=='owner-signing-review-only'||x.network!=='mainnet'||x.kind!=='funding-review'||
       x.request!==request||x.enrollmentDigest!==p.enrollmentDigest||x.txid!==p.txid||!hex(x.snapshotDigest,64)||
-      !recent(created,t,REQUEST_AGE)||!recent(x.firstObservedMs,t,FRESH)||!recent(x.observedMs,t,FRESH)||
+      !recent(created,historical?x.firstObservedMs:t,REQUEST_AGE)||!recent(x.firstObservedMs,t,age)||!recent(x.observedMs,t,age)||
       x.firstObservedMs<created-30000||x.observedMs<x.firstObservedMs||x.observedMs-x.firstObservedMs>90000)fail();
     const s=validateOwnerReadResult({operation:'funding-window',body:{address:e.fundingAddress}},x.snapshot,x.observedMs);
     if(s.reportedOutputCount!==1||s.reportedConfirmedCount!==1||s.reportedPendingCount!==0||s.unverifiedReportedConfirmedCount!==0||
@@ -60,17 +61,21 @@ export async function createLiveSigningSession(policy,{now=()=>Date.now(),crypto
     }finally{if(g===epoch)busy=false;}
   }
   function load(saved){
-    if(state!=='snapshot'||busy||!fresh()||!exact(saved,pk)||saved.network!=='mainnet'||saved.pilot!==ENROLL||
-      typeof saved.words!=='string'||saved.words.length>256)fail();
-    const c=recoverContract(saved);
+    if(state!=='snapshot'||busy)fail('REVIEW_STATE');
+    if(!fresh())fail('REVIEW_EXPIRED');
+    if(!exact(saved,pk)||saved.network!=='mainnet'||saved.pilot!==ENROLL||
+      typeof saved.words!=='string'||saved.words.length>256)fail('RECOVERY_FILE_INVALID');
+    let c,f;
+    try{c=recoverContract(saved);f=fundingAddress(saved);}catch{fail('RECOVERY_MISMATCH');}
     if(c.address!==e.contractAddress||c.date!==e.date||c.publicKey!==e.publicKey||c.redeemScript!==e.redeemScript||
-      fundingAddress(saved)!==e.fundingAddress||c.locktime!==lock)fail();
-    const r=reviewCorroboratedMainnetInitialFunding({recovery:saved,snapshot,contributionSats:terms.contributionSats,
-      feeRate:terms.feeRate,maxTotalFeeSats:terms.minerFeeSats});
+      f!==e.fundingAddress||c.locktime!==lock)fail('RECOVERY_MISMATCH');
+    let r;
+    try{r=reviewCorroboratedMainnetInitialFunding({recovery:saved,snapshot,contributionSats:terms.contributionSats,
+      feeRate:terms.feeRate,maxTotalFeeSats:terms.minerFeeSats});}catch{fail('TRANSACTION_REVIEW_FAILED');}
     if(!Object.keys(terms).every(k=>r[k]===terms[k])||r.maxTotalFeeSats!==terms.minerFeeSats||
       r.inputs.length!==1||r.inputs[0].txid!==p.txid||r.inputs[0].vout!==p.vout||
       r.pending.length||r.zeroValue.length||r.coverage!=='verified-known-outputs'||r.feeAddress!==MAINNET_SETUP_FEE_ADDRESS||
-      r.funding!==e.fundingAddress||r.contractAddress!==e.contractAddress||r.outputs.length!==3)fail();
+      r.funding!==e.fundingAddress||r.contractAddress!==e.contractAddress||r.outputs.length!==3)fail('TRANSACTION_REVIEW_FAILED');
     recovery={...c,words:saved.words,pilot:ENROLL};review=r;state='review';
     return {...terms,contractAddress:e.contractAddress,feeAddress:r.feeAddress,changeAddress:e.fundingAddress,date:e.date,
       tip:snapshot.tip.hash,height:snapshot.chainHeight,confirmations:snapshot.utxos[0].confirmations,complete:false};
@@ -94,7 +99,7 @@ export async function createLiveSigningSession(policy,{now=()=>Date.now(),crypto
       }
       const txDigest=await digest(signed.hex,crypto);
       if(g!==epoch||!fresh())fail();
-      const packet={schema:SCHEMA,scope:'owner-signed-funding-only',network:'mainnet',kind:'signed-funding',
+      const packet={schema:SCHEMA,scope:historical?'owner-signed-funding-historical-review-only':'owner-signed-funding-only',network:'mainnet',kind:'signed-funding',
         purpose:'initial-funding',enrollmentDigest:p.enrollmentDigest,sourceTxid:p.txid,sourceVout:p.vout,
         snapshotDigest:meta.snapshotDigest,reviewTip:snapshot.tip.hash,reviewHeight:snapshot.chainHeight,
         reviewMedianTimePast:snapshot.tip.medianTimePast,reviewedMs:meta.observedMs,createdMs:clock(),
@@ -104,5 +109,13 @@ export async function createLiveSigningSession(policy,{now=()=>Date.now(),crypto
     }catch(e){if(g===epoch){recovery=review=snapshot=meta=null;state='stopped';}throw e;}
     finally{if(g===epoch)busy=false;}
   }
-  return Object.freeze({status:()=>state,createRequest,accept,load,sign,clear});
+  if(historical){
+    const tag='OWNER_LIVE_SIGNING_SNAPSHOT ';
+    if(typeof historicalReadback!=='string'||historicalReadback.length>2100000||!historicalReadback.startsWith(tag))fail();
+    let x;try{x=JSON.parse(historicalReadback.slice(tag.length));}catch{fail();}
+    if(typeof x.request!=='string'||!/^[0-9a-f]{32}:[0-9]{13}$/.test(x.request))fail();
+    request=x.request;state='requested';
+    await accept(historicalReadback,true);
+  }
+  return Object.freeze({status:()=>state,createRequest,accept:line=>accept(line),load,sign,clear});
 }

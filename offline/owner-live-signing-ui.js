@@ -1,6 +1,7 @@
 (async()=>{'use strict';
   const el=id=>document.getElementById(id),say=s=>{el('status').textContent=s;};
   let session,url=null,working=false,epoch=0;
+  const historical=preloadedHistoricalReadback!==null;
   function render(){
     const s=session?.status();
     el('stage').textContent=s||'unavailable';
@@ -13,12 +14,17 @@
   if(location.protocol!=='file:'||!globalThis.isSecureContext||!globalThis.crypto?.subtle){
     say('Open the downloaded file locally, not on a website.');render();return;
   }
-  try{session=await createLiveSigningSession(pilotPolicy);}catch{say('Pilot policy unavailable or release date reached. Stop.');render();return;}
+  try{session=await createLiveSigningSession(pilotPolicy,{historicalReadback:preloadedHistoricalReadback});}catch{say('The review is unavailable, expired or the release date has arrived. Stop; no transaction was signed.');render();return;}
   const clearUrl=()=>{if(url)URL.revokeObjectURL(url);url=null;el('packet').hidden=true;el('packet').removeAttribute('href');};
   function bind(id,fn){el(id).addEventListener('click',async()=>{
     if(working||el(id).disabled)return;
     const current=epoch;working=true;render();
-    try{await fn(current);}catch{if(current===epoch)say('Rejected, expired or unavailable. Stop and contact the operator. Do not broadcast or retry.');}
+    try{await fn(current);}catch(error){if(current===epoch){
+      const messages={RECOVERY_FILE_INVALID:'This is not the original pilot recovery JSON file.',RECOVERY_MISMATCH:'The recovery file does not match this pilot.',REVIEW_EXPIRED:'The verification has expired. No transaction was signed.',TRANSACTION_REVIEW_FAILED:'The transaction review did not match the approved terms.',RECOVERY_UNAVAILABLE:'Select the original PRIVATE recovery JSON file.',REVIEW_STATE:'The review is not ready.'};
+      const message=messages[error?.message]||'The operation was rejected, expired or unavailable.';
+      if(id==='reviewButton')el('review').textContent=message+' Stop here. No transaction was signed.';
+      say(message+' Stop and contact the operator. Do not broadcast.');
+    }}
     finally{if(current===epoch){working=false;render();}}
   });}
   bind('requestButton',()=>{el('request').value=session.createRequest();say('Copy the public request token into the supervised SSH prompt.');});
@@ -29,13 +35,14 @@
     say('Matching snapshot accepted. Disconnect from the internet now, then select your original PRIVATE recovery file.');
   });
   bind('reviewButton',async g=>{
-    const f=el('private').files[0];if(!f||f.size>8192)throw Error('Recovery unavailable');
-    el('private').value='';const saved=JSON.parse(await f.text());if(g!==epoch)return;
-    const r=session.load(saved);
+    const f=el('private').files[0];if(!f||f.size>8192)throw Error('RECOVERY_UNAVAILABLE');
+    let saved;try{saved=JSON.parse(await f.text());}catch{throw Error('RECOVERY_FILE_INVALID');}
+    if(g!==epoch)return;
+    const r=session.load(saved);el('private').value='';
     el('review').textContent=['Input: '+r.inputSats+' sats','Time-locked contract: '+r.contributionSats+' sats → '+r.contractAddress,
       'Release date: '+r.date+' 00:00 UTC','bc1q21 setup fee: '+r.setupFeeSats+' sats → '+r.feeAddress,
       'Mining fee: '+r.minerFeeSats+' sats','Return to your funding wallet: '+r.changeSats+' sats → '+r.changeAddress,
-      'Chain height: '+r.height,'Coverage incomplete. This creates a signed transaction only, not a broadcast.'].join('\n');
+      (historical?'Previously observed chain height: ':'Chain height: ')+r.height,'Coverage incomplete. This creates a signed transaction only, not a broadcast.'].join('\n');
     say('Original recovery verified. Review the exact amounts and addresses. Approve both checkboxes before signing.');
   });
   bind('sign',async g=>{
@@ -51,5 +58,5 @@
     for(const id of ['observation','review','summary'])el(id).textContent='';
     el('approve').checked=el('coverage').checked=false;say('Local session cleared. Saved files are not erased.');render();});
   window.addEventListener('pagehide',()=>{session.clear();clearUrl();});
-  say('Ready. Start with public review request; do not load recovery yet.');render();
+  say(historical?'Ready. Disconnect from the internet, choose the original PRIVATE recovery JSON, and click Verify recovery and review transaction.':'Ready. Start with public review request; do not load recovery yet.');render();
 })();

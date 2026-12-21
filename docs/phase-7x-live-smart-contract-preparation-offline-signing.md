@@ -65,3 +65,21 @@ probe; actual Chrome test of the reproducible offline file checks reimport,
 review approvals, locally signed file export and no network. Existing CI
 runs retained including actual private reader and isolated Core lifecycle.
 Owner-side actual signed transaction not yet created at development close.
+
+## Owner workflow correction
+
+The owner accepted the exact current VPS signing review, and then reported
+a failed recovery-file review. The five-minute snapshot limit likely expired
+during the guided handoff; the generic error did not establish the cause.
+The private, policy-specific replacement file embeds the already accepted
+historical readback only for offline preparation, uses an explicitly distinct
+historical-review packet scope, checks the original request against the
+observation time, and limits use to 24 hours from observation and before the
+release date. It displays explicit safe failure messages and keeps the file
+selection on review failure. No changes to the installed reader, writer,
+five-minute actual broadcast approval, fee or output policy. The independent
+inspector recognizes the historical scope solely for non-RPC byte/signature
+inspection. Future live preflight requires a new exact anchor and separate
+authorization. Actual enrollment, readback and signed bytes remain outside
+the repository. Owner reports completing local signing and saving the file;
+independent real inspection remains pending.
