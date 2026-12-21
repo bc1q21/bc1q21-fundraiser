@@ -39,6 +39,7 @@ jobs:
           python3 -B tests/test_owner_live_funding.py
           python3 -B tests/test_owner_live_signing_review.py
           python3 -B tests/test_owner_live_preflight.py
+          python3 -B tests/test_owner_live_broadcast.py
       - name: Exact standalone live signing file and independent offline signature checks (disposable keys, no broadcast)
         run: |
           node tests/run-owner-live-signing.mjs

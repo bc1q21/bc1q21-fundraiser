@@ -66,3 +66,15 @@ repeated test refusal; exact independently inspected packet binding.
 Tests use disposable synthetic values, do not contact any real node.
 Actual execution remains pending owner operation. Neither app nor server
 implementation/installed files change in this phase.
+
+## Formal closure
+
+Owner's actual mainnet result passed with the exact previous transaction:
+83 source confirmations, 173 vbytes, 585 sats, same validated mainnet anchor,
+allowed=true, broadcast=false. Quiet host resources and legacy
+Core/Retail/Professional/V2 checks passed. Both full CI runs 50849877910
+and 50849892333 passed at c7ea97a879594b8d365a866e6932f08cc6d68625.
+Evidence: PR #2 comment 7919704184. On 2026-12-21 owner approved formal 7Y
+closure and one controlled broadcast of the exact signed 10,000-sat
+contract funding transaction, plus the already inspected fee and change.
+No public launch or release transaction authorized.

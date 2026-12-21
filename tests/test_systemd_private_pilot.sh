@@ -37,7 +37,7 @@ sudo mkdir -m 700 "$d/credentials"
 printf 'bc1q21fundraiser:%064d\n' 0 | sudo tee "$d/credentials/core-reader" >/dev/null
 printf 'bc1q21fundraiser-submit:%064d\n' 1 | sudo tee "$d/credentials/core-submitter" >/dev/null
 review_epoch=$(date +%s)
-REVIEW_EPOCH="$review_epoch" node --input-type=module -e 'import {createHash} from "node:crypto";const t=Number(process.env.REVIEW_EPOCH);console.log(JSON.stringify({purpose:"bc1q21-mainnet-one-shot-v2",txid:"aa".repeat(32),digest:createHash("sha256").update("abcd").digest("hex"),feeSats:200,reviewTip:"11".repeat(32),reviewHeight:123,reviewMedianTimePast:t,reviewedMs:t*1000,expiresMs:t*1000+300000}));' | sudo tee "$d/credentials/pilot-approval" >/dev/null
+REVIEW_EPOCH="$review_epoch" node --input-type=module -e 'import {createHash} from "node:crypto";const t=Number(process.env.REVIEW_EPOCH);console.log(JSON.stringify({purpose:"bc1q21-mainnet-one-shot-v2",txid:"aa".repeat(32),digest:createHash("sha256").update("abcd").digest("hex"),feeSats:585,reviewTip:"11".repeat(32),reviewHeight:123,reviewMedianTimePast:t,reviewedMs:t*1000,expiresMs:t*1000+300000}));' | sudo tee "$d/credentials/pilot-approval" >/dev/null
 sudo chmod 600 "$d/credentials/core-reader" "$d/credentials/core-submitter" "$d/credentials/pilot-approval"
 sudo mkdir -m 755 "$control"
 sudo install -o root -g root -m 0444 /dev/null "$control/permit-read"
@@ -69,7 +69,7 @@ globalThis.fetch=async(url,options)=>{
     q.method==='getchainstates'?{headers:123,chainstates:[{validated:true,blocks:123,bestblockhash:hash}]}:
     reader&&q.method==='validateaddress'&&q.params[0]===fixtureAddress?{isvalid:true,address:fixtureAddress,scriptPubKey:'0014751e76e8199196d454941c45d1b3a323f1433bd6'}:
     writer&&q.method==='decoderawtransaction'?{txid,vsize:100}:
-    writer&&q.method==='testmempoolaccept'?[{txid,vsize:100,allowed:true,fees:{base:0.000002}}]:
+    writer&&q.method==='testmempoolaccept'?[{txid,vsize:100,allowed:true,fees:{base:0.00000585}}]:
     writer&&q.method==='sendrawtransaction'?txid:undefined;
   if(result===undefined)throw Error('Unexpected synthetic RPC');
   if(q.method==='sendrawtransaction')assert.deepEqual(q.params,['abcd',0.01,0]);
@@ -127,7 +127,7 @@ echo PRIVATE_OWNER_SOCKET_READER_REAL_UNIT_PASS
 sudo install -o root -g root -m 0444 /dev/null "$control/permit-read"
 sudo install -o root -g root -m 0444 /dev/null "$control/permit-write"
 install_unit pilot
-tx='{"hex":"abcd","txid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","feeSats":200}'
+tx='{"hex":"abcd","txid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","feeSats":585}'
 approved="${tx%?},\"approved\":true}"
 test "$(status broadcast "$approved")" = 503
 test "$(status preflight "$tx")" = 200
@@ -140,8 +140,19 @@ test "$(status preflight "$tx")" = 503
 sudo systemctl stop "$unit"
 install_unit pilot
 test "$(status broadcast "$approved")" = 503
-test "$(status preflight "$tx")" = 200
-test "$(status broadcast "$approved")" = 200
+sudo /usr/bin/python3 -I -B - <<'PYTEST'
+import hashlib,runpy,time,pwd,grp,pathlib
+m=runpy.run_path("tools/run-owner-live-broadcast.py");o=runpy.run_path("tools/run-private-reader-observation.py")
+t=time.time_ns()//1000000
+body={"hex":"abcd","txid":"aa"*32,"feeSats":585}
+a={"txid":body["txid"],"digest":hashlib.sha256(b"abcd").hexdigest(),"feeSats":585,"reviewedMs":t-1,"expiresMs":t+30000}
+attempt=[]
+uid=pwd.getpwnam("nobody").pw_uid;gid=grp.getgrnam("nogroup").gr_gid
+m["send_once"](lambda op,data:m["socket_call"](o,op,data),body,a,lambda:m["marker_state"](o["STATE"],uid,gid)=="empty",lambda:attempt.append(True))
+assert attempt==[True]
+assert m["marker_state"](o["STATE"],uid,gid)=="pending-retained"
+print("OWNER_ONE_SHOT_ACTUAL_SYSTEMD_SOCKET_SYNTHETIC_BROADCAST_PASS")
+PYTEST
 test "$(sudo stat -c '%a:%s:%U:%G' "$state/submission-pending")" = '600:0:nobody:nogroup'
 test "$(status preflight "$tx")" = 503
 test "$(status tip '{}')" = 200
