@@ -81,7 +81,8 @@ try{
   assert.equal(checked.txid,packet.txid);assert.equal(checked.outputs[0].sats,10000);
   h.mockAuthorize(checked);
   const approved={scope:checked.scope,action:'fixture-preflight',purpose:checked.purpose,txid:checked.txid,
-    digest:checked.digest,feeSats:checked.feeSats,reviewTip:checked.reviewTip};
+    digest:checked.digest,feeSats:checked.feeSats,reviewTip:checked.reviewTip,reviewHeight:checked.reviewHeight,
+    reviewMedianTimePast:checked.reviewMedianTimePast,reviewedMs:checked.reviewedMs};
   assert.equal((await h.operator.preflight(approved)).allowed,true);
   assert.equal(f.submitted.length,0);assert.equal(h.operator.status(),'preflighted');
   assert.ok(!JSON.stringify(h.requests).includes(backup.words));

@@ -24,22 +24,26 @@ trap cleanup EXIT
 sudo chmod 755 "$d"
 sudo mkdir -m 755 "$d/release"
 # Copy exactly the committed manifest source set.
-while IFS= read -r rel; do sudo install -D -o root -g root -m 0444 "$rel" "$d/release/$rel"; done < <(
-    python3 -B - <<'PY'
-import runpy
-for p in runpy.run_path("tools/install-private-pilot-release.py")["FILES"]: print(p)
+manifest_paths=$(python3 -B - <<'PY'
+import hashlib,json,pathlib
+manifest=json.loads(pathlib.Path("tools/private-release-v2-manifest.json").read_text())["files"]
+for p,digest in manifest.items():
+    assert hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()==digest
+    print(p)
 PY
 )
+while IFS= read -r rel; do sudo install -D -o root -g root -m 0444 "$rel" "$d/release/$rel"; done <<< "$manifest_paths"
 sudo mkdir -m 700 "$d/credentials"
 printf 'bc1q21fundraiser:%064d\n' 0 | sudo tee "$d/credentials/core-reader" >/dev/null
 printf 'bc1q21fundraiser-submit:%064d\n' 1 | sudo tee "$d/credentials/core-submitter" >/dev/null
-node --input-type=module -e 'import {createHash} from "node:crypto";console.log(JSON.stringify({purpose:"bc1q21-mainnet-one-shot-v1",txid:"aa".repeat(32),digest:createHash("sha256").update("abcd").digest("hex"),feeSats:200,expiresMs:Date.now()+600000}));' | sudo tee "$d/credentials/pilot-approval" >/dev/null
+review_epoch=$(date +%s)
+REVIEW_EPOCH="$review_epoch" node --input-type=module -e 'import {createHash} from "node:crypto";const t=Number(process.env.REVIEW_EPOCH);console.log(JSON.stringify({purpose:"bc1q21-mainnet-one-shot-v2",txid:"aa".repeat(32),digest:createHash("sha256").update("abcd").digest("hex"),feeSats:200,reviewTip:"11".repeat(32),reviewHeight:123,reviewMedianTimePast:t,reviewedMs:t*1000,expiresMs:t*1000+300000}));' | sudo tee "$d/credentials/pilot-approval" >/dev/null
 sudo chmod 600 "$d/credentials/core-reader" "$d/credentials/core-submitter" "$d/credentials/pilot-approval"
 sudo mkdir -m 755 "$control"
 sudo install -o root -g root -m 0444 /dev/null "$control/permit-read"
 sudo tee "$d/mock.mjs" >/dev/null <<'JS'
 import assert from 'node:assert/strict';
-const hash='11'.repeat(32),txid='aa'.repeat(32),now=Math.floor(Date.now()/1000);
+const hash='11'.repeat(32),txid='aa'.repeat(32),now=REVIEW_EPOCH_PLACEHOLDER;
 globalThis.fetch=async(url,options)=>{
   assert.equal(url,'http://127.0.0.1:8332/');
   const reader=options.headers.authorization==='Basic '+Buffer.from('bc1q21fundraiser:'+'0'.repeat(64)).toString('base64');
@@ -57,6 +61,7 @@ globalThis.fetch=async(url,options)=>{
   return Response.json({id:q.id,result});
 };
 JS
+sudo sed -i "s/REVIEW_EPOCH_PLACEHOLDER/$review_epoch/g" "$d/mock.mjs"
 sudo chmod 444 "$d/mock.mjs"
 install_unit(){
     local kind=$1

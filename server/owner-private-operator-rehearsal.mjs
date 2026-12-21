@@ -10,7 +10,7 @@ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const int=(n,min,max)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
 const copy=x=>JSON.parse(JSON.stringify(x));
 const SCOPE='development-fixture-only',FRESH=300000,MAX_MONEY=2100000000000000;
-const approvalKeys=['scope','action','txid','digest','feeSats','reviewTip','purpose'];
+const approvalKeys=['scope','action','txid','digest','feeSats','reviewTip','reviewHeight','reviewMedianTimePast','reviewedMs','purpose'];
 
 // Accept the exact two serializations emitted by the offline UI. No duplicate
 // keys, alternate JSON encodings, extra fields or unbounded request text.
@@ -41,7 +41,7 @@ function enrollment(value,btc){
   if(expected!==value.redeemScript||btc.p2sh({script:btc.hex.decode(expected)},btc.NETWORK).address!==value.contractAddress)fail();
   return {...value,funding,contract,destination,setupFee,locktime};
 }
-function reviewTransaction(packet,policy,snapshot,btc){
+function reviewTransaction(packet,policy,snapshot,observedMs,btc){
   if(packet.purpose!==policy.purpose||packet.reviewTip!==snapshot.tip.hash||packet.feeSats>policy.maxFeeSats)fail();
   const funding=policy.purpose==='initial-funding',tx=btc.Transaction.fromRaw(btc.hex.decode(packet.hex),{allowUnknownInputs:true});
   if(tx.version!==2||tx.inputsLength<1||tx.inputsLength>25||tx.hasWitnesses!==funding||
@@ -83,7 +83,8 @@ function reviewTransaction(packet,policy,snapshot,btc){
       (outputs[2]&&(outputs[2].script!==policy.funding||outputs[2].sats<1000)))fail();
   }else if(outputs.length!==1||outputs[0].script!==policy.destination||outputs[0].sats<1000)fail();
   return {scope:SCOPE,purpose:packet.purpose,txid:packet.txid,digest:packet.digest,feeSats:packet.feeSats,
-    reviewTip:packet.reviewTip,inputSats:Number(input),outputs,coverage:'verified-known-outputs',complete:false};
+    reviewTip:packet.reviewTip,reviewHeight:snapshot.chainHeight,reviewMedianTimePast:snapshot.tip.medianTimePast,
+    reviewedMs:observedMs,inputSats:Number(input),outputs,coverage:'verified-known-outputs',complete:false};
 }
 export function createPrivateOperatorRehearsal({fixtureOnly=false,operatorApproved=false,exchange,now=()=>Date.now(),
   btc=globalThis.btcSigner,crypto=globalThis.crypto}={}){
@@ -104,7 +105,7 @@ export function createPrivateOperatorRehearsal({fixtureOnly=false,operatorApprov
   function approve(decision,action){
     exactKeys(decision,approvalKeys);
     if(decision.scope!==SCOPE||decision.action!==action||!inspection||
-      !['txid','digest','feeSats','reviewTip','purpose'].every(k=>decision[k]===inspection[k]))fail();
+      !['txid','digest','feeSats','reviewTip','reviewHeight','reviewMedianTimePast','reviewedMs','purpose'].every(k=>decision[k]===inspection[k]))fail();
   }
   async function anchor(){
     const t=await call('tip',{}),n=clock();
@@ -152,7 +153,7 @@ export function createPrivateOperatorRehearsal({fixtureOnly=false,operatorApprov
           !same(last.result,previous.result))fail();
         const p=await validateOwnerSignedHandoff(parseOperatorFixturePacket(raw),{now:clock(),btc,crypto});
         if(p.createdMs<last.observedMs-30000)fail();
-        const summary=reviewTransaction(p,policy,last.result,btc);
+        const summary=reviewTransaction(p,policy,last.result,last.observedMs,btc);
         packet=copy(p);inspection=copy(summary);step='inspected';
         return copy(summary);
       }finally{busy=false;}

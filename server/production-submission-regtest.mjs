@@ -32,26 +32,27 @@ export function createProductionSubmissionRegtest(options={}){
 // service. Keep the empty safety bit after even an acknowledged send:
 // only the owner can reconcile it and authorize the next transaction.
 export function createProductionSubmissionMainnet(options={}){
-  if(options.network!=='mainnet'||options.operatorApproved!==true||typeof options.pilotAllows!=='function')fail();
+  if(options.network!=='mainnet'||options.operatorApproved!==true||typeof options.pilotAllows!=='function'||
+    typeof options.pilotAllowsAnchor!=='function'||typeof options.pilotSubmit!=='function')fail();
   return createDurableCoordinator(options,true);
 }
-function createDurableCoordinator({network,operatorApproved=false,read,writer,interlock,enabled,writesEnabled,pilotAllows,
+function createDurableCoordinator({network,operatorApproved=false,read,writer,interlock,enabled,writesEnabled,pilotAllows,pilotAllowsAnchor,pilotSubmit,
   now=()=>performance.now(),wallClock=()=>Date.now(),intervalMs=60000,maxWrites=8,ttlMs=90000,maxTickets=4,deadlineMs=40000}={},pilot){
   if(network!==(pilot?'mainnet':'regtest')||operatorApproved!==true||typeof read?.execute!=='function'||typeof writer!=='function'||
     typeof interlock?.available!=='function'||typeof interlock?.begin!=='function'||typeof interlock?.accepted!=='function'||
     typeof enabled!=='function'||typeof writesEnabled!=='function'||typeof now!=='function'||typeof wallClock!=='function'||
     !int(intervalMs,1000,60000)||!int(maxWrites,2,12)||!int(ttlMs,1000,90000)||!int(maxTickets,1,4)||!int(deadlineMs,100,40000))fail();
-  let active=false,last=-Infinity,starts=[],faulted=false;
+  let active=false,last=-Infinity,starts=[],faulted=false,pilotStopped=false;
   const tickets=new Map();
   const clear=()=>tickets.clear();
   function clock(){const t=now();if(!Number.isFinite(t)||t<last)fail();last=t;return t;}
   function allowed(){return enabled()===true;}
-  function writable(){return allowed()&&writesEnabled()===true&&!faulted&&interlock.available()===true;}
+  function writable(){return allowed()&&writesEnabled()===true&&!faulted&&!pilotStopped&&interlock.available()===true;}
   return Object.freeze({async execute(op,body){
     if(!readOps.has(op)&&!writeOps.has(op))return result(404,{error:'Operation unavailable'});
     try{validatePublicRequest(op,body);}catch{return result(400,{error:'Invalid public request'});}
     if(active)return result(429,{error:'Candidate busy; retry explicitly'});
-    active=true;let attempted=false;
+    active=true;let attempted=false,pilotEngaged=false;
     try{
       if(!allowed()){clear();return unavailable();}
       if(readOps.has(op)){
@@ -74,6 +75,7 @@ function createDurableCoordinator({network,operatorApproved=false,read,writer,in
         if(tickets.size>=maxTickets)return result(429,{error:'Preflight slots busy; retry explicitly'});
       }
       starts.push(t);
+      pilotEngaged=pilot;
       const end=performance.now()+deadlineMs;
       const check=()=>{if(!writable()||(pilot&&pilotAllows(body)!==true)||performance.now()>=end)fail();};
       let calls=0;
@@ -85,13 +87,16 @@ function createDurableCoordinator({network,operatorApproved=false,read,writer,in
         check();return value;
       };
       const anchor=await verifyRestrictedCoreReadiness(rpc,network,{now:wallClock});
+      if(pilot&&pilotAllowsAnchor(anchor)!==true){clear();return unavailable();}
       if(op==='broadcast'&&!same(prior.anchor,anchor))return unavailable();
       const decoded=await rpc('decoderawtransaction',body.hex);
       if(decoded?.txid!==body.txid||!int(decoded.vsize,1,100000)||body.feeSats>decoded.vsize*1000)fail();
       const a=await rpc('testmempoolaccept',[body.hex],0.01);
       if(!Array.isArray(a)||a.length!==1||a[0]?.txid!==body.txid||a[0].allowed!==true||
          a[0].vsize!==decoded.vsize||feeSats(a[0].fees?.base)!==body.feeSats)fail();
-      if(!same(anchor,await verifyRestrictedCoreReadiness(rpc,network,{now:wallClock})))fail();
+      const after=await verifyRestrictedCoreReadiness(rpc,network,{now:wallClock});
+      if(pilot&&pilotAllowsAnchor(after)!==true){clear();return unavailable();}
+      if(!same(anchor,after))fail();
       if(op==='preflight'){
         tickets.set(key,{txid:body.txid,feeSats:body.feeSats,anchor,expires:clock()+ttlMs});
         return result(200,{allowed:true,txid:body.txid,feeSats:body.feeSats});
@@ -102,12 +107,22 @@ function createDurableCoordinator({network,operatorApproved=false,read,writer,in
       // After begin(), availability is deliberately false, so recheck the
       // operator switch directly; leave marker if anything is uncertain.
       interlock.begin();attempted=true;
-      if(!allowed()||writesEnabled()!==true||(pilot&&pilotAllows(body)!==true)||performance.now()>=end)fail();
-      const txid=await writer('sendrawtransaction',body.hex,0.01,0);
+      const beforeDispatch=()=>{
+        if(!allowed()||writesEnabled()!==true||performance.now()>=end||clock()>=prior.expires||
+          (pilot&&(pilotAllows(body)!==true||pilotAllowsAnchor(anchor)!==true)))fail();
+        return true;
+      };
+      beforeDispatch();
+      // Mainnet cannot invoke sendrawtransaction through the ordinary RPC
+      // capability. The private writer checks the root-bound chain again
+      // *after* creation of the durable marker, then calls beforeDispatch
+      // immediately before its one allowed raw submission.
+      const txid=pilot?await pilotSubmit(body,beforeDispatch):await writer('sendrawtransaction',body.hex,0.01,0);
       if(txid!==body.txid)fail();
       if(!pilot)interlock.accepted();
       return result(200,{accepted:true,txid});
     }catch{
+      if(pilotEngaged){pilotStopped=true;clear();}
       if(attempted||faulted){faulted=true;clear();return uncertain();}
       return unavailable();
     }finally{active=false;}

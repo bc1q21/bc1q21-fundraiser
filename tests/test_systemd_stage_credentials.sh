@@ -47,13 +47,14 @@ for name in restricted-core-rpc.mjs regtest-rpc.mjs systemd-reader-credential.mj
 done
 printf 'bc1q21fundraiser:%064d\n' 0 | sudo tee "$d/private-reader" >/dev/null
 printf 'bc1q21fundraiser-submit:%064d\n' 1 | sudo tee "$d/private-submitter" >/dev/null
-node --input-type=module -e 'import {createHash} from "node:crypto";console.log(JSON.stringify({purpose:"bc1q21-mainnet-one-shot-v1",txid:"aa".repeat(32),digest:createHash("sha256").update("abcd").digest("hex"),feeSats:200,expiresMs:Date.now()+600000}));' | sudo tee "$d/pilot-approval" >/dev/null
+review_epoch=$(date +%s)
+REVIEW_EPOCH="$review_epoch" node --input-type=module -e 'import {createHash} from "node:crypto";const t=Number(process.env.REVIEW_EPOCH);console.log(JSON.stringify({purpose:"bc1q21-mainnet-one-shot-v2",txid:"aa".repeat(32),digest:createHash("sha256").update("abcd").digest("hex"),feeSats:200,reviewTip:"11".repeat(32),reviewHeight:123,reviewMedianTimePast:t,reviewedMs:t*1000,expiresMs:t*1000+300000}));' | sudo tee "$d/pilot-approval" >/dev/null
 sudo chmod 600 "$d/private-reader" "$d/private-submitter" "$d/pilot-approval"
 sudo tee "$d/private-probe.mjs" >/dev/null <<'JS'
 import assert from 'node:assert/strict';
 import {createRestrictedCoreRpc,createDedicatedMainnetSubmitRpc} from './restricted-core-rpc.mjs';
 import {PRIVATE_READER_CREDENTIAL} from './systemd-reader-credential.mjs';
-const hash='11'.repeat(32),now=Math.floor(Date.now()/1000),calls=[];
+const hash='11'.repeat(32),now=REVIEW_EPOCH_PLACEHOLDER,calls=[];
 // The real credential mount and transport policy are exercised. No socket
 // or Bitcoin node is contacted: only synthetic responses from this function.
 globalThis.fetch=async(url,options)=>{
@@ -85,11 +86,15 @@ await assert.rejects(()=>w.rpc('gettxout',hash,0,true));
 await assert.rejects(()=>w.rpc('sendrawtransaction','abce',0.01,0));
 write=false;await assert.rejects(()=>w.rpc('sendrawtransaction','abcd',0.01,0));write=true;
 assert.equal(calls.length,before);
-assert.equal(await w.rpc('sendrawtransaction','abcd',0.01,0),'aa'.repeat(32));
+const body={txid:'aa'.repeat(32),hex:'abcd',feeSats:200,approved:true};
 await assert.rejects(()=>w.rpc('sendrawtransaction','abcd',0.01,0));
-assert.equal(calls.length,before+1);
+assert.equal(await w.submit(body,()=>true),'aa'.repeat(32));
+await assert.rejects(()=>w.submit(body,()=>true));
+await assert.rejects(()=>w.rpc('sendrawtransaction','abcd',0.01,0));
+assert.equal(calls.length,before+4);
 console.log('PERMANENT_PRIVATE_PILOT_WRITER_REAL_ACL_PASS');
 JS
+sudo sed -i "s/REVIEW_EPOCH_PLACEHOLDER/$review_epoch/g" "$d/private-probe.mjs"
 sudo chmod 444 "$d/private-probe.mjs"
 sudo systemd-run --unit="$unit" --wait --pipe --collect \
     --property=Type=oneshot --property=User=nobody --property=Group=nogroup \

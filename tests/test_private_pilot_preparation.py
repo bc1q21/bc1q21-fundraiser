@@ -27,7 +27,18 @@ class PreparationTests(unittest.TestCase):
                 stack.append((BASE/p.parent/target).resolve().relative_to(BASE))
         expected.update(p.relative_to(BASE) for p in (BASE/"infrastructure/production-candidate").glob("bc1q21-fundraiser-private-*.service.review"))
         self.assertEqual(set(map(str,expected)),set(rel.FILES))
-        for p,digest in rel.FILES.items():self.assertEqual(hashlib.sha256((BASE/p).read_bytes()).hexdigest(),digest)
+        historical=BASE/"tests/fixtures/phase-7m"
+        current=json.loads((BASE/"tools/private-release-v2-manifest.json").read_text())
+        self.assertEqual(current["version"],2)
+        self.assertEqual(current["baselineCommit"],"e01d7841ee71d9a32c148378f31cdd362cd9f444")
+        self.assertEqual(set(current["files"]),set(rel.FILES))
+        changed={p for p,d in rel.FILES.items() if current["files"][p]!=d}
+        self.assertEqual(changed,{"server/mainnet-pilot-approval.mjs","server/private-mainnet-submission.mjs",
+                                  "server/production-submission-regtest.mjs","server/restricted-core-rpc.mjs"})
+        self.assertEqual({str(p.relative_to(historical)) for p in historical.rglob("*") if p.is_file()},changed)
+        for p,digest in rel.FILES.items():
+            self.assertEqual(hashlib.sha256(((historical if p in changed else BASE)/p).read_bytes()).hexdigest(),digest)
+            self.assertEqual(hashlib.sha256((BASE/p).read_bytes()).hexdigest(),current["files"][p])
         self.assertEqual(len({Path(p).name for p in rel.FILES}),len(rel.FILES))
         for name in ("reader","pilot"):
             raw=(BASE/f"infrastructure/production-candidate/bc1q21-fundraiser-private-{name}.service.review").read_text()

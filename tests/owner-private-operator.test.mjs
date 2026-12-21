@@ -9,7 +9,7 @@ import {parsePilotApproval} from '../server/mainnet-pilot-approval.mjs';
 import {createHash} from 'node:crypto';
 import {MAINNET_SETUP_FEE_ADDRESS} from '../src/mainnet-policy.mjs';
 const b=globalThis.btcSigner,SCOPE='development-fixture-only',terms={feeRate:2,maxTotalFeeSats:10000};
-const decision=(s,action)=>({scope:SCOPE,action,txid:s.txid,digest:s.digest,feeSats:s.feeSats,reviewTip:s.reviewTip,purpose:s.purpose});
+const decision=(s,action)=>({scope:SCOPE,action,txid:s.txid,digest:s.digest,feeSats:s.feeSats,reviewTip:s.reviewTip,reviewHeight:s.reviewHeight,reviewMedianTimePast:s.reviewMedianTimePast,reviewedMs:s.reviewedMs,purpose:s.purpose});
 // Known fixture-only destination: no real funds or addresses from customers.
 const destination=b.p2wpkh(b.hex.decode('0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798'),b.NETWORK).address;
 async function exchange(t,h,s,p){

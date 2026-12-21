@@ -54,7 +54,7 @@ export async function verifyRestrictedCoreReadiness(rpc,network,{now=()=>Date.no
   const s=states.chainstates[0];
   if(s?.validated!==true||s.blocks!==tip.blocks||s.bestblockhash!==tip.bestblockhash)fail();
   if(network==='mainnet'&&(!Number.isFinite(now())||now()/1000-tip.mediantime>21600||tip.mediantime>now()/1000+7200))fail();
-  return Object.freeze({network,height:tip.blocks,hash:tip.bestblockhash,validated:true});
+  return Object.freeze({network,height:tip.blocks,hash:tip.bestblockhash,medianTimePast:tip.mediantime,validated:true});
 }
 export async function createRestrictedCoreRpc({network,operatorApproved=false,mainnetReadOnly=false,port,credentialFile,
   timeoutMs=5000,maxBytes=4000000,privateReader=false}={}){
@@ -87,15 +87,44 @@ export async function createDedicatedMainnetSubmitRpc({network,operatorApproved=
   const rpc=await createTransport({network,user:'bc1q21fundraiser-submit',port:8332,
     credentialFile:PRIVATE_SUBMITTER_CREDENTIAL,timeoutMs:5000,maxBytes:4000000,privateSubmitter:true,
     methods:new Set(CORE_SUBMISSION_METHODS),strictSubmission:true,extraDeny:['gettxout','00'.repeat(32),0,true]});
-  let attempted=false;
+  return createAnchoredPilotWriter({approval,rpc,enabled,writesEnabled});
+}
+
+// The actual private writer and synthetic tests share this exact guard.
+// The raw sender is never exposed as a generic RPC. The coordinator must
+// supply its own synchronous post-marker deadline/permission check.
+export function createAnchoredPilotWriter({approval,rpc,enabled,writesEnabled,wallClock=()=>Date.now()}={}){
+  if(typeof approval?.allows!=='function'||typeof approval?.permitsHex!=='function'||typeof approval?.permitsAnchor!=='function'||
+    typeof rpc!=='function'||typeof enabled!=='function'||typeof writesEnabled!=='function'||typeof wallClock!=='function')fail();
+  let attempted=false,submitting=false,stopped=false;
   const live=()=>enabled()===true&&writesEnabled()===true;
-  return Object.freeze({allows:body=>live()&&!attempted&&approval.allows(body),
-    rpc:async(method,...params)=>{
-      if(!live()||attempted)fail();
-      const hex=method==='testmempoolaccept'?params[0]?.[0]:params[0];
-      if(['decoderawtransaction','testmempoolaccept','sendrawtransaction'].includes(method)&&!approval.permitsHex(hex))fail();
-      if(method==='sendrawtransaction')attempted=true;
-      return rpc(method,...params);
+  const allows=body=>live()&&!attempted&&!stopped&&approval.allows(body);
+  const allowsAnchor=anchor=>live()&&!attempted&&!stopped&&approval.permitsAnchor(anchor);
+  const guarded=async(method,...params)=>{
+    if(!live()||attempted||stopped||method==='sendrawtransaction'||!CORE_SUBMISSION_METHODS.includes(method)||
+      !methodParams(method,params,true))fail();
+    const hex=method==='testmempoolaccept'?params[0]?.[0]:params[0];
+    if(['decoderawtransaction','testmempoolaccept'].includes(method)&&!approval.permitsHex(hex))fail();
+    return rpc(method,...params);
+  };
+  return Object.freeze({allows,allowsAnchor,
+    rpc:async(method,...params)=>{if(submitting)fail();return guarded(method,...params);},
+    submit:async(body,beforeDispatch)=>{
+      if(submitting||!allows(body)||typeof beforeDispatch!=='function'||body?.approved!==true||!methodParams('sendrawtransaction',[body.hex,0.01,0],true))fail();
+      // Copy only validated primitives before any await; never allow caller
+      // mutation to change the bytes authorized by the callback.
+      const exact=Object.freeze({hex:body.hex,txid:body.txid,feeSats:body.feeSats,approved:true});
+      submitting=true;
+      try{
+        const check=()=>{if(!allows(exact)||beforeDispatch()!==true||!allows(exact))fail();};
+        const anchor=await verifyRestrictedCoreReadiness(async(method,...params)=>{
+          check();const result=await guarded(method,...params);check();return result;
+        },'mainnet',{now:wallClock});
+        if(!allowsAnchor(anchor))fail();
+        check(); // no await between this check and raw send dispatch
+        attempted=true;
+        return await rpc('sendrawtransaction',exact.hex,0.01,0);
+      }catch(e){stopped=true;throw e;}finally{submitting=false;}
     }});
 }
 async function createTransport({network,user,port,credentialFile,timeoutMs,maxBytes,methods,strictSubmission=false,extraDeny,privateReader=false,privateSubmitter=false}){

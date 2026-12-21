@@ -17,5 +17,5 @@ export async function createPrivateMainnetSubmission({operatorApproved=false,ena
   const writer=await createDedicatedMainnetSubmitRpc({network:'mainnet',operatorApproved,enabled,writesEnabled});
   if(enabled()!==true||writesEnabled()!==true)throw Error('Private pilot unavailable');
   return createProductionSubmissionMainnet({network:'mainnet',operatorApproved,enabled,writesEnabled,read,
-    writer:writer.rpc,pilotAllows:writer.allows,interlock,maxTickets:1});
+    writer:writer.rpc,pilotAllows:writer.allows,pilotAllowsAnchor:writer.allowsAnchor,pilotSubmit:writer.submit,interlock,maxTickets:1});
 }

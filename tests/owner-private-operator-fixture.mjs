@@ -11,6 +11,7 @@ import {createProductionSubmissionMainnet} from '../server/production-submission
 import {createSubmissionInterlock} from '../server/submission-interlock.mjs';
 import {createOwnerSocketServer} from '../server/private-pilot-transport.mjs';
 import {parsePilotApproval} from '../server/mainnet-pilot-approval.mjs';
+import {createAnchoredPilotWriter} from '../server/restricted-core-rpc.mjs';
 import {createPrivateOperatorRehearsal} from '../server/owner-private-operator-rehearsal.mjs';
 
 const fail=()=>{throw Error('Disposable fixture unavailable');};
@@ -48,22 +49,25 @@ export async function fixtureSpool(t){
 export async function operatorFixture(t,{fixture=createMainnetSimulationFixture(),requireUnix=process.env.BC1Q21_REQUIRE_FIXTURE_UNIX==='1'}={}){
   const dir=await mkdtemp(join(tmpdir(),'bc1q21-os-')),socket=join(dir,'owner.sock'),state=join(dir,'state');
   await chmod(dir,0o700);await mkdir(state,{mode:0o700});
-  let allowed=true,write=false,mockApproval=null,reviewTip=null,clockOffset=0,forceLost=false,forceTipMismatch=false;
+  let allowed=true,write=false,mockApproval=null,clockOffset=0,forceLost=false,forceTipMismatch=false;
   const now=()=>fixture.wallClock()+clockOffset,enabled=()=>allowed&&fixture.enabled(),writesEnabled=()=>enabled()&&write;
   const reader=createMainnetReadOnlyCandidate({network:'mainnet',operatorApproved:true,rpc:fixture.rpc,fetcher:fixture.fetcher,
     enabled,wallClock:now,maxLookups:10,maxOther:40});
-  // Deliberately constrain the simulated writer's internal blockchain anchor,
-  // not only the separate operator tip probes. A future live integration
-  // must independently review such binding at the actual coordinator.
-  const writer=async(method,...args)=>{
+  // Simulated raw Core transport only; the *same* exact guard used by
+  // the actual private writer, not a separate synthetic anchor shortcut.
+  const raw=async(method,...args)=>{
     let x=await fixture.rpc(method,...args);
-    if(method==='getblockchaininfo'&&(!reviewTip||forceTipMismatch||x.bestblockhash!==reviewTip))fail();
+    if(method==='getblockchaininfo'&&forceTipMismatch)x={...x,bestblockhash:'dd'.repeat(32)};
+    if(method==='getchainstates'&&forceTipMismatch)x={...x,chainstates:x.chainstates.map(v=>({...v,bestblockhash:'dd'.repeat(32)}))};
     if(method==='sendrawtransaction'&&forceLost)fail();
     return x;
   };
+  const writer=createAnchoredPilotWriter({approval:{allows:p=>mockApproval?.allows(p)===true,
+    permitsHex:x=>mockApproval?.permitsHex(x)===true,permitsAnchor:a=>mockApproval?.permitsAnchor(a)===true},
+    rpc:raw,enabled,writesEnabled,wallClock:now});
   const interlock=createSubmissionInterlock(state);
-  const candidate=createProductionSubmissionMainnet({network:'mainnet',operatorApproved:true,read:reader,writer,interlock,
-    enabled,writesEnabled,pilotAllows:p=>mockApproval?.allows(p)===true,wallClock:now,maxTickets:1});
+  const candidate=createProductionSubmissionMainnet({network:'mainnet',operatorApproved:true,read:reader,writer:writer.rpc,interlock,
+    enabled,writesEnabled,pilotAllows:writer.allows,pilotAllowsAnchor:writer.allowsAnchor,pilotSubmit:writer.submit,wallClock:now,maxTickets:1});
   const server=createOwnerSocketServer({candidate,control:{enabled,writesEnabled},pilot:true});
   let unix=true,listening=false;
   t.after(async()=>{if(listening)await new Promise(r=>server.close(r));await rm(dir,{recursive:true,force:true});});
@@ -106,9 +110,10 @@ export async function operatorFixture(t,{fixture=createMainnetSimulationFixture(
     operator:createPrivateOperatorRehearsal({fixtureOnly:true,operatorApproved:true,exchange,now}),
     // No root approval file. This explicitly simulated test-only authority is
     // independent of the owner packet and the operator's decisions.
-    mockAuthorize(summary,{expiresMs=now()+60000,digest=summary.digest}={}){
-      reviewTip=summary.reviewTip;mockApproval=parsePilotApproval({purpose:'bc1q21-mainnet-one-shot-v1',
-        txid:summary.txid,digest,feeSats:summary.feeSats,expiresMs},now);write=true;
+    mockAuthorize(summary,{expiresMs=Math.min(now()+60000,summary.reviewedMs+300000),digest=summary.digest}={}){
+      mockApproval=parsePilotApproval({purpose:'bc1q21-mainnet-one-shot-v2',txid:summary.txid,digest,feeSats:summary.feeSats,
+        reviewTip:summary.reviewTip,reviewHeight:summary.reviewHeight,reviewMedianTimePast:summary.reviewMedianTimePast,
+        reviewedMs:summary.reviewedMs,expiresMs},now);write=true;
     },
     stopWrite:()=>write=false,stop:()=>allowed=false,advance:ms=>clockOffset+=ms,
     loseResponse:()=>forceLost=true,internalTipMismatch:()=>forceTipMismatch=true
