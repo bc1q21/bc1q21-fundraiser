@@ -44,7 +44,21 @@ sudo install -o root -g root -m 0444 /dev/null "$control/permit-read"
 sudo tee "$d/mock.mjs" >/dev/null <<'JS'
 import assert from 'node:assert/strict';
 const hash='11'.repeat(32),txid='aa'.repeat(32),now=REVIEW_EPOCH_PLACEHOLDER;
+const fixtureAddress='bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
 globalThis.fetch=async(url,options)=>{
+  if(url!=='http://127.0.0.1:8332/'){
+    // V2 real reader socket exercises a fixed empty synthetic window only.
+    const u=new URL(url);
+    assert.ok(['https://mempool.space','https://blockstream.info'].includes(u.origin));
+    assert.equal(options.method,'GET');
+    if(u.pathname==='/api/blocks/tip/hash')return new Response(hash,{headers:{'content-type':'text/plain'}});
+    if(u.pathname==='/api/address/'+fixtureAddress+'/utxo')return Response.json([]);
+    if(u.pathname==='/api/address/'+fixtureAddress){
+      const z={funded_txo_count:0,funded_txo_sum:0,spent_txo_count:0,spent_txo_sum:0,tx_count:0};
+      return Response.json({address:fixtureAddress,chain_stats:z,mempool_stats:z});
+    }
+    throw Error('Unexpected synthetic index URL');
+  }
   assert.equal(url,'http://127.0.0.1:8332/');
   const reader=options.headers.authorization==='Basic '+Buffer.from('bc1q21fundraiser:'+'0'.repeat(64)).toString('base64');
   const writer=options.headers.authorization==='Basic '+Buffer.from('bc1q21fundraiser-submit:'+'0'.repeat(63)+'1').toString('base64');
@@ -53,6 +67,7 @@ globalThis.fetch=async(url,options)=>{
   if(q.method==='getnetworkinfo'||(reader&&q.method==='testmempoolaccept')||(writer&&q.method==='gettxout'))return new Response(null,{status:403});
   const result=q.method==='getblockchaininfo'?{chain:'main',initialblockdownload:false,blocks:123,headers:123,bestblockhash:hash,mediantime:now}:
     q.method==='getchainstates'?{headers:123,chainstates:[{validated:true,blocks:123,bestblockhash:hash}]}:
+    reader&&q.method==='validateaddress'&&q.params[0]===fixtureAddress?{isvalid:true,address:fixtureAddress,scriptPubKey:'0014751e76e8199196d454941c45d1b3a323f1433bd6'}:
     writer&&q.method==='decoderawtransaction'?{txid,vsize:100}:
     writer&&q.method==='testmempoolaccept'?[{txid,vsize:100,allowed:true,fees:{base:0.000002}}]:
     writer&&q.method==='sendrawtransaction'?txid:undefined;
@@ -88,6 +103,21 @@ test "$(status preflight '{}')" = 400
 # Exercise the future owner supervisor's exact Unix HTTP client against
 # the actual synthetic systemd reader. It never receives a writer secret.
 sudo /usr/bin/python3 -I -B -c 'import runpy; m=runpy.run_path("tools/run-private-reader-observation.py"); code,body=m["socket_request"]("tip",{}); assert code==200 and body["network"]=="mainnet"; assert m["socket_request"]("preflight",{})[0]==400'
+# This is the exact new live-owner read client through the actual reader unit,
+# against the fixed synthetic empty address and synthetic external indexes.
+sudo /usr/bin/python3 -I -B - <<'PYTEST'
+import runpy,datetime
+m=runpy.run_path("tools/run-owner-live-enrollment.py");o=runpy.run_path("tools/run-private-reader-observation.py")
+now=m["clock"]();date=(datetime.datetime.fromtimestamp(now/1000,datetime.timezone.utc).date()+datetime.timedelta(days=2)).isoformat()
+pub="0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+a,script,lock=m["contract_address"](pub,date)
+p=dict(schema=m["SCHEMA"],scope=m["SCOPE"],network="mainnet",kind="enrollment",id="ab"*16,createdMs=now,date=date,
+       fundingAddress="bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",contractAddress=a,publicKey=pub,redeemScript=script)
+p,lock,sha=m["validate"](m["compact"](p),now)
+proof=m["observe_once"](o,p,lock,sha)
+assert proof["verifiedOutputs"]==0 and proof["complete"] is False and proof["enrollmentDigest"]==sha
+print("LIVE_ENROLLMENT_ACTUAL_READER_SOCKET_SYNTHETIC_ZERO_WINDOW_PASS")
+PYTEST
 if sudo -u daemon curl -q -fsS --max-time 2 --unix-socket "$socket" -H 'Content-Type: application/json' -d '{}' http://localhost/tip >/dev/null 2>&1; then exit 1; fi
 sudo rm "$control/permit-read"
 test "$(status tip '{}')" = 503
