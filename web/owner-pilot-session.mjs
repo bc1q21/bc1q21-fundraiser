@@ -14,6 +14,9 @@ const cleanRecovery=x=>{
   return {contract,recovery:{...contract,words:x.words,rehearsal:true}};
 };
 const copy=x=>JSON.parse(JSON.stringify(x));
+// Public enrollment descriptor only; recovery words never leave this session.
+const publicEnrollment=(contract,recovery)=>({contractAddress:contract.address,date:contract.date,
+  fundingAddress:fundingAddress(recovery),publicKey:contract.publicKey,redeemScript:contract.redeemScript});
 export function createOwnerPilotSession({now=()=>Date.now(),random=globalThis.crypto,crypto=globalThis.crypto,btc=globalThis.btcSigner}={}){
   let epoch=0,busy=false,step='start',mode=null,recovery=null,contract=null,pending=null,tip=null,tipObserved=0,terms=null,review=null,
     reviewedAt=0,refresh=null,refreshAt=0,signed=null,handoff=null,used=new Set();
@@ -79,12 +82,12 @@ export function createOwnerPilotSession({now=()=>Date.now(),random=globalThis.cr
       if(step!=='backup'||pending)fail();
       const s=cleanRecovery(saved);
       if(!same(s.recovery,recovery))fail();
-      step='verified';return {contractAddress:contract.address,date:contract.date,fundingAddress:fundingAddress(recovery)};
+      step='verified';return publicEnrollment(contract,recovery);
     },
     loadRelease(saved){
       if(step!=='start'||pending)fail();
       const s=cleanRecovery(saved);mode='release';recovery=s.recovery;contract=s.contract;step='verified';
-      return {contractAddress:contract.address,date:contract.date};
+      return publicEnrollment(contract,recovery);
     },
     requestReview(input){
       if(step!=='verified'||pending||!recovery||input?.purpose!==mode)fail();

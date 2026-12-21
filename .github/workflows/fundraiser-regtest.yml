@@ -32,7 +32,9 @@ jobs:
         run: python3 -B tests/test_private_reader_observation.py
       - name: Offline owner public reader readback (actual browser, synthetic only)
         run: node tests/run-private-reader-readback.mjs
-      - name: Offline owner signing handoff (actual browser, synthetic only)
+      - name: Owner-specific private operator (actual Unix socket, synthetic only)
+        run: BC1Q21_REQUIRE_FIXTURE_UNIX=1 node --test tests/owner-private-operator.test.mjs
+      - name: Offline owner signing and private socket preflight (actual browser, synthetic only)
         run: node tests/run-owner-pilot-rehearsal.mjs
       - name: Sanitized VPS inventory parser (synthetic input only)
         run: python3 -B tests/test_vps_inventory_readonly.py

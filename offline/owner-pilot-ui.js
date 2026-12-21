@@ -58,12 +58,12 @@
     const saved=await file('private',8192);if(g!==generation)return;
     const pub=session.verifyBackup(saved);
     revoke('backup',backupUrl);backupUrl=null;el('contract').textContent=JSON.stringify(pub,null,2);
-    status('Disposable recovery reimport verified. Use fabricated deposits only.');
+    status('Disposable recovery reimport verified. The displayed enrollment descriptor is public; use fabricated deposits only.');
   });
   bind('release',async g=>{
     const saved=await file('private',8192);if(g!==generation)return;
     const pub=session.loadRelease(saved);mode='release';el('contract').textContent=JSON.stringify(pub,null,2);
-    status('Disposable rehearsal recovery verified for a fixture release.');
+    status('Disposable rehearsal recovery verified for a fixture release. The displayed enrollment descriptor is public.');
   });
   bind('review',()=>{
     el('approve').checked=el('coverage').checked=false;el('reviewData').textContent='';
