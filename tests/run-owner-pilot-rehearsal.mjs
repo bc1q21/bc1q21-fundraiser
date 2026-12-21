@@ -72,8 +72,11 @@ try{
   assert.ok(!(await evaluate("document.body.innerText")).includes(backup.words));
   await click('clear');await wait(enabled('tip'));
   assert.equal(await evaluate("document.getElementById('packet').hidden && !document.getElementById('packet').hasAttribute('href') && document.getElementById('reviewData').textContent===''"),true);
-  // Local file navigation only. Blob download is local and not a network request.
-  assert.ok(requests.every(u=>u===pathToFileURL(out).href||u==='about:blank'||u.startsWith('blob:null/')),JSON.stringify(requests));
+  // Chrome's native date input may load its own embedded calendar SVG.
+  // This data URI and local Blob downloads have no network destination.
+  // Do not dump unexpected URLs: they could contain private information.
+  assert.ok(requests.every(u=>u===pathToFileURL(out).href||u==='about:blank'||u.startsWith('blob:null/')||
+    /^data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+$/.test(u)),'Unexpected resource URL in offline owner file');
   console.log('OWNER_PILOT_OFFLINE_BROWSER_FIXTURE_PASS_NO_NETWORK');
 }finally{
   if(ws)ws.close();
