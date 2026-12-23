@@ -18,6 +18,7 @@ test('campaign fields and disclosure; amount-free QR, correct matching mainnet t
 });
 test('unsafe links and invisible direction override rejected; literal hostile markup stays text',()=>{
   for(const url of ['javascript:alert(1)','data:text/html,x','http://example.com','https://user:password@example.com','https://localhost','https://example.com/\u202e'])assert.throws(()=>safeLink(url));
+  assert.equal(safeLink('@Example_1'),'https://x.com/Example_1');assert.throws(()=>safeLink('@bad/handle'));
   assert.equal(campaignData({...raw,story:'<script>alert(1)</script>'}).story,'<script>alert(1)</script>');
 });
 test('private package verified by exact corresponding contract; private card separate and mainnet prohibited',()=>{
@@ -57,7 +58,7 @@ test('paper backup restores exact original address; wrong date or address fails 
 
 // Assert alignment against the actual QR/link rectangles with a recording
 // canvas; the real browser suite also independently decodes both exports.
-test('Donate CTA centered above contribution QR, aligned captions, larger tracking QR, and clickable bounds',()=>{
+test('Equal QR panels, aligned labels, Letter canvas, prominent marketing and clickable bounds',()=>{
   const calls=[],stack=[];
   const ctx={textAlign:'start',font:'',textBaseline:'alphabetic',
     measureText:text=>({width:text.length*14}),fillRect(x,y,w,h){calls.push({rect:true,x,y,w,h,fill:this.fillStyle});},drawImage(image,x,y,w,h){calls.push({image,x,y,w,h});},
@@ -76,25 +77,25 @@ test('Donate CTA centered above contribution QR, aligned captions, larger tracki
   try{
     const m=publicMaterial(c,contract),brand={naturalWidth:375,naturalHeight:211},links=renderPoster(canvas,m,null,brand);
     const footer=links.at(-1);
-    assert.equal(footer.url,"https://bc1q21.com");assert.deepEqual(calls.find(x=>x.image===brand),{image:brand,x:68,y:canvas.height-48-211,w:375,h:211});
-    assert.equal(calls.find(x=>x.text==="bc1q21.com").align,"right");
+    assert.equal(footer.url,"https://bc1q21.com");
+    const logo=calls.find(x=>x.image===brand);assert.ok(logo&&logo.w>200&&Math.abs(logo.w/logo.h-375/211)<.02);
+    assert.ok(calls.find(x=>x.text==="Start your own").x>logo.x+logo.w);
+    assert.ok(!calls.find(x=>x.text==="bc1q21.com"));
     assert.ok(calls.find(x=>x.text===m.title).y<footer.y);
-    assert.equal(calls.find(x=>x.text===m.title).y,114);
+    assert.equal(canvas.height,Math.round(1240*11/8.5));
     assert.throws(()=>renderPoster(canvas,m,null,null),/branding image/);
-    for(const [i,label] of ['Contribute Bitcoin','Track deposits'].entries()){
+    for(const [i,label] of ['Donate Bitcoin','Track Donations'].entries()){
       const r=links[i],t=calls.find(x=>x.text===label);
       assert.equal(t.align,'center');assert.equal(t.x,r.x+r.w/2);
-      assert.equal(t.y,r.y+r.w+10);
+      assert.ok(t.y>r.y+r.w);
     }
-    const donate=calls.find(x=>x.text==='Donate'),a=links[0],b=links[1];
-    assert.equal(donate.align,'center');assert.equal(donate.x,a.x+a.w/2);assert.equal(donate.y,a.y);
-    const qrs=calls.filter(x=>x.rect&&x.fill==='#fff'&&[316,356].includes(x.w)&&x.w===x.h);
-    assert.equal(qrs.length,2);assert.equal(qrs[0].x+qrs[0].w/2,donate.x);
-    assert.ok(qrs[0].y>=donate.y+34&&qrs[0].y+qrs[0].h===qrs[1].y+qrs[1].h);
-    assert.equal(qrs[1].x+qrs[1].w/2,b.x+b.w/2);
-    assert.equal(calls.find(x=>x.text==='Contribute Bitcoin').y,calls.find(x=>x.text==='Track deposits').y);
+    const a=links[0],b=links[1];assert.equal(a.w,b.w);assert.equal(a.y,b.y);
+    const qrs=calls.filter(x=>x.rect&&x.fill==='#fff'&&x.w===a.w&&x.h===a.w);
+    assert.equal(qrs.length,2);
+    assert.equal(calls.find(x=>x.text==='Donate Bitcoin').y,calls.find(x=>x.text==='Track Donations').y);
+    assert.ok(!calls.some(x=>x.text?.startsWith('Tracking:')));
     assert.equal(calls.find(x=>x.text?.startsWith('Funding address:')).align,'start');
-    assert.equal(links[0].x+links[1].x+links[0].w,1240);
+    assert.equal(a.x+b.x+a.w,1240);
     assert.equal(stack.length,0);
   }finally{
     if(oldDoc===undefined)delete globalThis.document;else globalThis.document=oldDoc;
@@ -121,13 +122,13 @@ test('dense photo poster preserves full links, text, photo and one printable pag
     const url='https://example.com/'+ 'a'.repeat(180);
     const dense=campaignData({...raw,title:'Fundraiser '.repeat(7).trim(),beneficiary:'Beneficiary '.repeat(6).trim(),story:('A lengthy synthetic story. ').repeat(25).slice(0,600),beneficiaryLink:url,reference1:url,reference2:url});
     const material=publicMaterial(dense,contract),links=renderPoster(canvas,material,photo,brand);
-    assert.ok(canvas.height<=2100,'Dense layout too tall');
+    assert.equal(canvas.height,Math.round(1240*11/8.5));
     const pic=calls.find(c=>c.image===photo);assert.ok(pic&&pic.w>100&&pic.h>100&&Math.abs(pic.w/pic.h-2/3)<.01);
     for(const l of links)assert.ok(l.x>=0&&l.y>=0&&l.x+l.w<=canvas.width&&l.y+l.h<=canvas.height);
     assert.equal(links.filter(l=>l.url===url).length,3);
     assert.ok(calls.filter(c=>c.t).every(c=>Number(c.font.match(/(\d+)px/)[1])>=20));
     const joined=calls.filter(c=>c.t).map(c=>c.t).join(' ');assert.ok(joined.includes('A lengthy synthetic story.'));
     const pdf=rasterPDF(Uint8Array.of(255,216,255,217),canvas.width,canvas.height,links);
-    assert.match(await pdf.text(),/\/Count 1 \/Kids/);
+    assert.match(await pdf.text(),/\/Count 1 \/Kids/);assert.match(await pdf.text(),/\/MediaBox \[0 0 612 792\]/);
   }finally{globalThis.document=oldDoc;globalThis.QRCode=oldQR;}
 });

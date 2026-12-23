@@ -6,7 +6,7 @@ const b=globalThis.btcSigner;
 const hex=b.hex;
 const scriptOf=address=>hex.encode(b.OutScript.encode(b.Address(b.NETWORK).decode(address)));
 const blank=()=>({funded_txo_count:0,spent_txo_count:0,funded_txo_sum:0,spent_txo_sum:0,tx_count:0});
-export function createMainnetSimulationFixture(){
+export function createMainnetSimulationFixture({automaticDeposit=true}={}){
   const parents=new Map(),spent=new Set(),calls=[],submitted=[];
   let mtp=Math.floor(Date.now()/1000)-60,height=101,tip='aa'.repeat(32),seq=1,enabled=true,uncertain=false,deny=false;
   const block='bb'.repeat(32),key=(id,i)=>id+':'+i;
@@ -43,7 +43,7 @@ export function createMainnetSimulationFixture(){
       case 'getchainstates':return {headers:height,chainstates:[{validated:true,blocks:height,bestblockhash:tip}]};
       case 'validateaddress':{
         const address=args[0],script=scriptOf(address);
-        if(script.startsWith('0014')&&find(address).length===0)fakeDeposit(address,30000);
+        if(automaticDeposit&&script.startsWith('0014')&&find(address).length===0)fakeDeposit(address,30000);
         return {isvalid:true,address,scriptPubKey:script};
       }
       case 'getblockhash':return block;
@@ -86,7 +86,12 @@ export function createMainnetSimulationFixture(){
   };
   function confirm(){for(const p of parents.values())p.confirmed=true;}
   function mature(address,date){mtp=Math.floor(Date.parse(date+'T00:00:00Z')/1000)+3600;height++;tip='cc'.repeat(32);confirm();fakeDeposit(address,20000);fakeDeposit(address,30000);}
-  return {rpc,fetcher,calls,submitted,fakeDeposit,confirm,mature,wallClock:()=>mtp*1000+60000,
+  function simulatePayment(address,value){
+    if(automaticDeposit||!enabled||!scriptOf(address).startsWith('0014')||find(address).length!==0||!Number.isSafeInteger(value)||value<11390||value>100000000)throw Error('Invalid synthetic payment');
+    fakeDeposit(address,value);
+    return {rehearsal:true,accepted:true};
+  }
+  return {rpc,fetcher,calls,submitted,fakeDeposit,confirm,mature,simulatePayment,wallClock:()=>mtp*1000+60000,
     enabled:()=>enabled,stop:()=>{enabled=false;},uncertain:()=>{uncertain=true;},deny:()=>{deny=true;},
     output:(id,i)=>rpc('gettxout',id,i,true)};
 }

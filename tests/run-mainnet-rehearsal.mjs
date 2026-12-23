@@ -4,10 +4,10 @@ import {createMainnetSimulationFixture} from './mainnet-simulation-fixture.mjs';
 import {createMainnetSubmissionRehearsal} from '../server/mainnet-submission-rehearsal.mjs';
 import {createMainnetRehearsalRelay} from '../server/mainnet-rehearsal-relay.mjs';
 import {runFundraiserBrowser} from './run-fundraiser-browser.mjs';
-const f=createMainnetSimulationFixture();
+const f=createMainnetSimulationFixture({automaticDeposit:false});
 const candidate=createMainnetSubmissionRehearsal({network:'mainnet',operatorApproved:true,rehearsalOnly:true,
   simulatedRpc:f.rpc,simulatedFetch:f.fetcher,enabled:f.enabled,wallClock:f.wallClock,maxLookups:10,maxOther:40});
-const server=createMainnetRehearsalRelay({candidate,fixtureOnly:true});
+const server=createMainnetRehearsalRelay({candidate,fixtureOnly:true,simulatePayment:f.simulatePayment});
 await new Promise((resolve,reject)=>{server.on('error',reject);server.listen(0,'127.0.0.1',resolve);});
 try{
   await runFundraiserBrowser({url:'http://127.0.0.1:'+server.address().port+'/tests/mainnet-rehearsal.html',scopedWindowTrial:true,candidateTrial:true,

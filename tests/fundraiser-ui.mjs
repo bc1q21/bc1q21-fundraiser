@@ -65,7 +65,7 @@ try{
   const png=new Uint8Array(await (await fetch(captures['fundraiser-public-regtest.png'])).arrayBuffer());ok(png[0]===137&&png[1]===80&&png.length>5000,'PNG invalid');
   click('savePDF');await wait(()=>captures['fundraiser-public-regtest.pdf'],()=> 'PDF export failed: '+status());
   const pdfBytes=new Uint8Array(await (await fetch(captures['fundraiser-public-regtest.pdf'])).arrayBuffer());
-  const pdf=new TextDecoder().decode(pdfBytes);ok(pdf.startsWith('%PDF-1.4')&&(pdf.match(/\/Subtype \/Link/g)||[]).length===8,'PDF link annotations invalid');
+  const pdf=new TextDecoder().decode(pdfBytes);ok(pdf.startsWith('%PDF-1.4')&&(pdf.match(/\/Subtype \/Link/g)||[]).length===7,'PDF link annotations invalid');
   ok(pdf.includes(Array.from(new TextEncoder().encode('https://bc1q21.com'),b=>b.toString(16).padStart(2,'0')).join('')),'fixed brand link missing');
   ok(!pdf.includes(recovery.words)&&!pdf.includes(recovery.redeemScript),'PDF private leak');
 // Independently decode the actual exported PNG and the raster embedded in
@@ -77,10 +77,11 @@ async function decodePair(blob){
     const ctx=canvas.getContext('2d');ctx.drawImage(bm,0,0);
     const logoCanvas=document.createElement('canvas');logoCanvas.width=400;logoCanvas.height=360;
     const logoCtx=logoCanvas.getContext('2d');logoCtx.imageSmoothingEnabled=false;let footerTop=0;
-    for(const density of [1,.85,.74,.66]){
-      const y=canvas.height-Math.round(48*density)-211;
+    for(const density of [1,.90,.82,.74,.66,.58,.52,.46]){
+      const logoW=Math.round(330*Math.max(.72,density)),logoH=Math.round(logoW*211/375);
+      const y=canvas.height-Math.round(32*density)-logoH;
       logoCtx.fillStyle='#fff';logoCtx.fillRect(0,0,400,360);
-      logoCtx.drawImage(canvas,68+295,y,80,72,0,0,400,360);
+      logoCtx.drawImage(canvas,62+295*logoW/375,y,80*logoW/375,72*logoH/211,0,0,400,360);
       const pixels=logoCtx.getImageData(0,0,400,360);
       if(globalThis.jsQR(pixels.data,pixels.width,pixels.height,{inversionAttempts:'dontInvert'})?.data==='https://bc1q21.com'){footerTop=y;break;}
     }

@@ -19,3 +19,6 @@ details.wide{margin-top:0}details>summary+label{margin-top:14px}
 #fundApproval,#releaseApproval{margin-top:12px}
 #sharePanel .buttons{margin-bottom:10px}
 .payment-summary strong{overflow-wrap:anywhere;min-width:0}
+.recovery-words{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 18px;padding:18px 18px 18px 40px;background:#f2f6f7;border:1px solid #dce5e9;border-radius:8px;font:600 17px/1.6 system-ui;overflow-wrap:anywhere}
+#simulationQR{width:220px;max-width:100%;border:0}
+@media(max-width:580px){.recovery-words{grid-template-columns:repeat(2,minmax(0,1fr));font-size:16px;gap:6px 16px}#retailPayment button,#paperBackup button{width:100%}}

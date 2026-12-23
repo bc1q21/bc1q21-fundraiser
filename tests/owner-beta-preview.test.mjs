@@ -20,6 +20,10 @@ test('owner website preview is loopback fixture only; simulate and confirm fundi
     assert.equal(tip.rehearsal,true);
     const date=new Date(Date.now()+86400000).toISOString().slice(0,10);
     const {recovery}=createContract({date,network:'mainnet',medianTimePast:tip.medianTimePast});
+    assert.equal((await post('simulate-payment',{address:fundingAddress(recovery),valueSats:11390},'https://example.invalid')).status,403);
+    assert.equal((await post('simulate-payment',{address:fundingAddress(recovery),valueSats:11390,words:'not allowed'})).status,400);
+    const synthetic=await post('simulate-payment',{address:fundingAddress(recovery),valueSats:11390});assert.equal(synthetic.status,200);
+    assert.notEqual((await post('simulate-payment',{address:fundingAddress(recovery),valueSats:11390})).status,200);
     const snapshot=await (await post('funding-window',{address:fundingAddress(recovery)})).json();
     assert.equal(snapshot.rehearsal,true);
     const review=reviewCorroboratedMainnetInitialFunding({recovery,snapshot,contributionSats:10000,feeRate:2,maxTotalFeeSats:10000});

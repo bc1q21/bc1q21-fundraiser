@@ -28,6 +28,7 @@ export function createNodeClient({fetcher=globalThis.fetch,signal=()=>undefined,
     return data;
   }
   return {
+    async simulatePayment(address,valueSats){if(!mainnetRehearsal)throw Error('Simulation only');const data=await call('simulate-payment',{address,valueSats},4096);if(data.accepted!==true)throw Error('Synthetic payment failed');return data;},
     async tip(){const data=await call('tip',{});if(data.network!==network||!Number.isSafeInteger(data.medianTimePast))throw Error('Incorrect network');return data;},
     async snapshot(address){if(mainnetRehearsal)throw Error('Full snapshot unavailable');const data=await call('snapshot',{address});if(data.network!==network||data.fresh!==true||data.complete!==true||data.coverage==='verified-known-outputs'||data.completenessSource==='external-index-unverified')throw Error('Invalid snapshot');return data;},
     // A separate test-only call. Never fall back to a full or a single-index

@@ -2,13 +2,13 @@
 // reverse proxy or mainnet credentials. No real transport is configured.
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
-import {validatePublicRequest} from './public-request.mjs';
+import {validatePublicRequest,exactKeys} from './public-request.mjs';
 import {isMainnetSubmissionRehearsal} from './mainnet-submission-rehearsal.mjs';
 const routes=new Set(['web/index.html','web/fundraiser-logo.png','web/fundraiser.css','web/fundraiser.mjs','web/materials.mjs','web/workflow.mjs','web/node-client.mjs','web/mainnet-workflow.mjs',
   'src/contract-engine.mjs','src/contract-plan.mjs','src/mainnet-policy.mjs','vendor/qrcode.min.js','vendor/btc-signer.js','vendor/bip32.bundle.js','vendor/bip39.bundle.js','vendor/scure.wordlist.english.js',
   'tests/mainnet-rehearsal.html','tests/mainnet-rehearsal-browser.mjs']);
 const mime={html:'text/html; charset=utf-8',css:'text/css; charset=utf-8',js:'text/javascript; charset=utf-8',mjs:'text/javascript; charset=utf-8',png:'image/png'};
-export function createMainnetRehearsalRelay({candidate,fixtureOnly=false}={}){
+export function createMainnetRehearsalRelay({candidate,fixtureOnly=false,simulatePayment=null}={}){
   if(fixtureOnly!==true||!isMainnetSubmissionRehearsal(candidate))throw Error('Isolated fixture required');
   let active=false;
   const server=createServer({requestTimeout:15000,headersTimeout:10000,maxHeaderSize:8192},async(req,res)=>{
@@ -28,7 +28,7 @@ export function createMainnetRehearsalRelay({candidate,fixtureOnly=false}={}){
         res.writeHead(200,{'Content-Type':mime[path.split('.').at(-1)]});res.end(bytes);
       }catch{reply(404,{error:'Not found'});}return;
     }
-    const op=/^api\/(tip|funding-window|release-window|receipt|preflight|broadcast)$/.exec(path||'')?.[1];
+    const op=/^api\/(tip|funding-window|release-window|receipt|preflight|broadcast|simulate-payment)$/.exec(path||'')?.[1];
     if(req.method!=='POST'||!op){reply(404,{error:'Not found'});return;}
     if(req.headers.origin!==origin||(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin')){reply(403,{error:'Origin rejected'});return;}
     if(active){reply(429,{error:'Rehearsal busy'});return;}active=true;
@@ -38,7 +38,8 @@ export function createMainnetRehearsalRelay({candidate,fixtureOnly=false}={}){
          (req.headers['content-length']!==undefined&&(!/^\d+$/.test(req.headers['content-length'])||Number(req.headers['content-length'])>limit))){reply(400,{error:'Invalid request'});return;}
       req.setTimeout(10000,()=>req.destroy());let n=0;const chunks=[];
       for await(const chunk of req){n+=chunk.length;if(n>limit){req.destroy();return;}chunks.push(chunk);}
-      let body;try{body=validatePublicRequest(op,JSON.parse(Buffer.concat(chunks).toString('utf8')));}catch{reply(400,{error:'Invalid public request'});return;}
+      let body;try{const data=JSON.parse(Buffer.concat(chunks).toString('utf8'));if(op==='simulate-payment'){if(typeof simulatePayment!=='function')throw Error('Disabled');body=exactKeys(data,['address','valueSats']);validatePublicRequest('funding-window',{address:body.address});if(!Number.isSafeInteger(body.valueSats)||body.valueSats<11390||body.valueSats>100000000)throw Error('Invalid value');}else body=validatePublicRequest(op,data);}catch{reply(400,{error:'Invalid public request'});return;}
+      if(op==='simulate-payment'){reply(200,await simulatePayment(body.address,body.valueSats));return;}
       const result=await candidate.execute(op,body);reply(result.status,result.body);
     }catch{reply(503,{error:'Rehearsal unavailable'});}finally{active=false;}
   });

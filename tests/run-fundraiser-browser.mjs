@@ -35,7 +35,7 @@ try{
       if(path.startsWith('/api/')){
         try{
           const body=JSON.parse(req.postData),op=path.slice(5);
-          const fields={tip:[],...(candidateTrial?{'funding-window':['address'],receipt:['txid']}:{snapshot:['address']}),...(scopedWindowTrial?{'release-window':['address']}:{}),preflight:['hex','txid','feeSats'],broadcast:['hex','txid','feeSats','approved']}[op];
+          const fields={tip:[],...(candidateTrial?{'funding-window':['address'],receipt:['txid']}:{snapshot:['address']}),...(scopedWindowTrial?{'release-window':['address']}:{}),...(url.endsWith('/tests/mainnet-rehearsal.html')?{'simulate-payment':['address','valueSats']}:{}),preflight:['hex','txid','feeSats'],broadcast:['hex','txid','feeSats','approved']}[op];
           if(req.method!=='POST'||!fields||Object.keys(body).length!==fields.length||!fields.every(k=>Object.hasOwn(body,k)))privacyViolation=true;
           observed.push(op);
         }catch{privacyViolation=true;}

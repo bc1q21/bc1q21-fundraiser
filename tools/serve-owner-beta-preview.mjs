@@ -7,7 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {resolve} from 'node:path';
 
 export function ownerBetaPreview(){
-  const fixture=createMainnetSimulationFixture();
+  const fixture=createMainnetSimulationFixture({automaticDeposit:false});
   const candidate=createMainnetSubmissionRehearsal({
     network:'mainnet',operatorApproved:true,rehearsalOnly:true,
     simulatedRpc:async(method,...args)=>{
@@ -19,7 +19,7 @@ export function ownerBetaPreview(){
     simulatedFetch:fixture.fetcher,enabled:fixture.enabled,
     wallClock:fixture.wallClock,maxLookups:10,maxOther:40
   });
-  const server=createMainnetRehearsalRelay({candidate,fixtureOnly:true});
+  const server=createMainnetRehearsalRelay({candidate,fixtureOnly:true,simulatePayment:fixture.simulatePayment});
   return {server,stop:()=>fixture.stop()};
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
