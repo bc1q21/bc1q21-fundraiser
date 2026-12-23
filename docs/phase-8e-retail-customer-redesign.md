@@ -147,3 +147,28 @@ changes are isolated to the explicit mainnet-shaped rehearsal.
   output's script/amount and check that changing a hidden destination input
   cannot redirect funds. Actual BlueWallet device setup and live private
   integration are deferred acceptance gates.
+
+## Simplified beneficiary claim (fixture only)
+- Retail's visible multiline word entry, with spelling assistance, automatic
+  capitalization and autocomplete disabled; retain incorrect words for easy
+  correction. Clear words on successful local signing, session exit and
+  pagehide. Never persist or send the words.
+- Automatically verify twelve entered words locally and look up the public
+  contract only after a match. Locked/no-eligible-output messages remain
+  inline. The separate simulation clock action (not a live customer action)
+  does not release funds. Display the exact verified destination, amount and
+  mining fee immediately above Continue, with an incomplete-coverage notice.
+- One Continue on the visible eligible quote is explicit approval of that
+  quote and submission. Re-derive the destination, obtain a fresh scoped
+  snapshot, compare the exact reviewed terms, sign locally, preflight the
+  signed bytes, and submit only once. No automatic retry, no approval from
+  typing or verifying words, no intermediate review/signing pages.
+- Acknowledged submission presents pending status, amount, warm closing and
+  a single Finish which clears the session and returns home. An isolated
+  synthetic status endpoint only reports a previously submitted one-output
+  P2WPKH fixture transaction; check its exact expected script and amount.
+  Unknown or uncertain state never implies confirmation or permits automatic
+  resubmission. Public mempool links are intentionally absent for fictitious
+  transactions. Real status/explorer integration and device/wallet tests
+  remain separate live acceptance gates. Creation and all other tools remain
+  unchanged.

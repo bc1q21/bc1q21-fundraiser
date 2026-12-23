@@ -106,6 +106,14 @@ if(mainnetRehearsal){
   $('paperRelease').querySelector('summary').hidden=true;
   show('walletSetup',true);$('paperInstructions').textContent='Once your wallet is ready, enter the same 12 secret recovery words below, in the correct order, with a space between each word. Then click Continue.';
   $('paperWords').parentElement.firstChild.textContent='12 secret recovery words';
+  // Retail's visible multiline field makes a mistyped word easy to find.
+  // Do not change the diagnostic password field outside this preview.
+  const visibleWords=document.createElement('textarea');
+  for(const a of $('paperWords').attributes)if(a.name!=='type')visibleWords.setAttribute(a.name,a.value);
+  visibleWords.rows=3; $('paperWords').replaceWith(visibleWords);
+  const claimActions=$('loadPaper').parentElement;
+  claimActions.before($('claimLocked'),$('releasePaymentSummary'),$('coverageWarning'));
+  $('coverageWarning').textContent='Continue releases the verified Bitcoin shown above to your wallet, minus the mining fee. Other deposits may remain; keep your claim link and recovery words.';
   $('manualClaim').append($('paperContractFields'));
   $('destination').parentElement.firstChild.textContent='Receiving Bitcoin wallet address (simulation only)';
   $('destination').readOnly=true;show('walletFields',false);
@@ -116,7 +124,7 @@ if(mainnetRehearsal){
   $('releaseSignedHelp').textContent='The payment is prepared locally. Confirm to simulate sending Bitcoin to the receiving wallet.';
   $('releaseApprove').parentElement.lastChild.textContent=' I approve the receiving address and amounts.';
 
-  $('coverageWarning').textContent='Other deposits may remain. We can only release the Bitcoin we verify. Keep your recovery words and check again later.';
+
   $('coverageApprove').parentElement.lastChild.textContent=' I understand other deposits may remain. I will keep my recovery words and check again later.';
   $('savedRelease').parentElement.lastChild.textContent=' I kept my recovery words. ';
   $('coverageNext').textContent='A payment may take time to confirm. Keep your recovery words in case other deposits arrive.';
@@ -124,6 +132,7 @@ if(mainnetRehearsal){
 }
 let epoch=0,busy=false,active='creation',stage=1,recovery=null,contract=null,campaign=null,photos=[],draft=null;
 let simulationQuote=null,simulationAttempted=false,simulationVerified=false;
+let claimTimer=null,claimAttempted=false,claimStatusExpected=null;
 let fundingReview=null,fundingTx=null,claimReview=null,posterLinks=[],publicData=null;
 let shareFile=null,claimCardLinks=[],claimLinkValue='',claimMeta=null,handoffSaved=false,releaseAcknowledged=false;let exportsSaved=new Set();const urls=new Map();
 const inputs=['claimLookupLink','title','beneficiary','story','date','target','photo','beneficiaryLink','reference1','reference2','permission','firstContribution','backupCheck','savedPrivate','contribution','fundRate','fundMax','fundSnapshot','fundFresh','fundApprove','fundCoverageApprove','receipt','savedPublic','releaseFile','paperWords','paperDate','paperAddress','destination','releaseRate','releaseMax','releaseSnapshot','releaseFresh','releaseApprove','coverageApprove','savedRelease'];
@@ -153,6 +162,7 @@ function disposePhotos(list){for(const item of list){if(item){item.width=0;item.
 function showRetainedPhotos(){show('retainedPhotos',mainnetRehearsal&&photos.length>0);$('photoCount').textContent=photos.length?photos.length+' saved photo'+(photos.length===1?'':'s')+' for this session.':'';}
 $('removePhotos').onclick=()=>{if(stage!==1||busy)return;disposePhotos(photos);photos=[];$('photo').value='';showRetainedPhotos();};
 function clear(to=active){
+  clearTimeout(claimTimer);claimTimer=null;claimAttempted=false;claimStatusExpected=null;
   epoch++;sessionAbort.abort();sessionAbort=new AbortController();busy=false;$('creation').inert=false;$('release').inert=false;
   for(const id of [...urls.keys()])revoke(id);
   document.querySelectorAll('details').forEach(e=>e.open=false);
@@ -170,7 +180,7 @@ function clear(to=active){
   invalidateFund();show('fundCoverageWarning',false);invalidateClaim();for(const id of ['broadcastFund','broadcastRelease'])$(id).disabled=true;for(const id of ['preflightFund','preflightRelease'])$(id).disabled=false;show('fundRelay',false);show('releaseRelay',false);show('fundSigned',false);$('fundComplete').textContent='Payment prepared locally. Nothing has been sent yet.';$('releaseComplete').textContent='Release prepared locally. Nothing has been sent yet.';show('verifyReceipt',!mainnetRehearsal);show('changeNotice',false);$('changeNotice').textContent='';show('releaseControls',false);show('releaseSigned',false);show('coverageWarning',false);show('coverageNext',false);show('cancel',false);
   active=to;show('creation',to==='creation');show('release',to==='release');$('createTab').classList.toggle('current',to==='creation');$('releaseTab').classList.toggle('current',to==='release');showStep(1);
   if(mainnetRehearsal){
-    $('releasePanelTitle').textContent='Claim your fundraiser gift';show('claimLookup',true);show('claimContext',false);$('claimContext').textContent='';show('paperRelease',false);show('claimLocked',false);
+    $('releasePanelTitle').textContent='Claim your fundraiser gift';show('previewClaimResult',false);show('checkClaimStatus',false);show('previewClaimThanks',false);$('previewClaimNotice').textContent='';$('previewClaimAmount').textContent='';$('previewClaimGuidance').textContent='';$('loadPaper').disabled=false;show('claimLookup',true);show('claimContext',false);$('claimContext').textContent='';show('paperRelease',false);show('claimLocked',false);
     show('paperContractFields',true);show('simulateMaturity',false);$('simulateMaturity').disabled=false;
     show('finishRelease',false);$('finishRelease').disabled=true;show('releaseFinishBack',false);$('savedRelease').parentElement.hidden=false;show('releaseSignedHelp',true);
     $('release').querySelector('.intro').hidden=false;$('manualClaim').open=false;
@@ -392,27 +402,111 @@ function readClaimFragment(){
   if(hasSession()&&!confirm('Open the beneficiary claim and clear the current session?'))return;
   try{openPreviewClaim(raw);}catch{clear('release');status('Invalid beneficiary claim link. Open the original link or use manual recovery.');}
 }
+// Preview only: validate the words and prepare an exact quote on the same
+// screen. Typing, verifying or moving the fixture clock never submits.
 async function refreshClaimMaturity(guard){
-  if(!mainnetRehearsal||!contract||!recovery)throw Error('Recovery required');
+  if(!mainnetRehearsal||!contract||!recovery||claimAttempted)throw Error('Recovery required');
+  invalidateClaim();show('coverageWarning',false);$('loadPaper').disabled=true;
   const snapshot=await node.releaseWindow(contract.address);guard();
   const mtp=snapshot.tip?.medianTimePast;
   if(!Number.isSafeInteger(mtp))throw Error('Release status unavailable');
   const mature=mtp>contract.locktime,hasOutputs=snapshot.utxos.some(o=>o.confirmed===true&&o.unspent===true&&o.value>0);
-  show('claimLocked',!mature||!hasOutputs);show('simulateMaturity',!mature&&hasOutputs);
-  $('claimLocked').querySelector('strong').textContent=!mature?'Not ready to release yet.':'No verified deposits available right now.';
-  $('claimLocked').querySelector('p').textContent=!mature?'The Bitcoin remains locked until the release date is reached and the Bitcoin network permits release.':'Other deposits may remain. Keep your claim link and recovery words and check again later.';
-  show('releaseControls',mature&&hasOutputs);show('coverageWarning',mature&&hasOutputs);
   if(mature&&hasOutputs){
-    invalidateClaim();displayReleaseReview(snapshot);
-    return;
+    claimReview=reviewCorroboratedMainnetRelease({contract,snapshot,destination:releaseDestination(),feeRate:2,maxTotalFeeSats:10000});
+    const batch=claimReview.batches[0];
+    if(claimReview.mature&&batch){
+      show('claimLocked',false);releaseSummary(claimReview,batch);show('coverageWarning',true);$('loadPaper').disabled=false;
+      status('Ready to claim. Click Continue to release the verified Bitcoin.');return;
+    }
+    claimReview=null;
   }
-  status(!mature?'Not mature. Your Bitcoin remains locked.':'No verified deposits available right now.');
+  show('claimLocked',true);show('simulateMaturity',!mature&&hasOutputs&&!$('simulateMaturity').disabled);
+  $('claimLocked').querySelector('strong').textContent=!mature?'Not ready to release yet.':'No verified Bitcoin available to release right now.';
+  $('claimLocked').querySelector('p').textContent=!mature?'Your Bitcoin is safely locked until the release date and the Bitcoin network permits release.':'Other deposits may remain. Keep your claim link and recovery words and check again later.';
+  status(!mature?'Not mature. Your Bitcoin remains locked.':'No verified Bitcoin available to release right now.');
 }
+async function preparePreviewClaim(guard){
+  checkLive();if(!mainnetRehearsal||active!=='release'||claimAttempted||$('paperRelease').hidden)return;
+  discardPrivate();
+  let candidate;
+  try{candidate=mainnet.recoverMainnetPaper({words:value('paperWords'),date:value('paperDate'),address:value('paperAddress')});}
+  catch{guard();$('loadPaper').disabled=false;status('Could not verify your recovery words. Check spelling, order and spacing, and your original claim link. You can correct the words above.');return;}
+  guard();
+  recovery={...candidate,rehearsal:true};contract=mainnet.checkMainnetPrivatePackage(recovery);
+  claimMeta={date:candidate.date,address:candidate.address};
+  show('claimContext',true);$('claimContext').textContent='Release date: '+contract.date+' · 00:00 UTC';
+  show('claimLocked',true);show('simulateMaturity',false);
+  $('claimLocked').querySelector('strong').textContent='Checking release eligibility…';
+  $('claimLocked').querySelector('p').textContent='Checking the verified deposits for your fundraiser.';
+  status('Checking your fundraiser…');
+  await refreshClaimMaturity(guard);
+}
+const prepareClaimError='Unable to verify your fundraiser right now. Your Bitcoin has not been released. Check again later.';
+const schedulePreviewClaim=()=>{
+  clearTimeout(claimTimer);claimTimer=null;
+  if(!mainnetRehearsal||active!=='release'||claimAttempted||$('paperRelease').hidden)return;
+  $('loadPaper').disabled=false;
+  if(value('paperWords').trim().split(/\s+/).length===12&&value('paperDate')&&value('paperAddress')){
+    const token=epoch;
+    claimTimer=setTimeout(()=>{claimTimer=null;if(token===epoch&&!busy)run(preparePreviewClaim,prepareClaimError)();},400);
+  }
+};
 bind('simulateMaturity',async guard=>{
-  if(!mainnetRehearsal||!contract||!recovery||$('simulateMaturity').disabled)throw Error('Invalid simulation');
+  if(!mainnetRehearsal||!contract||!recovery||claimAttempted||$('simulateMaturity').disabled)throw Error('Invalid simulation');
   $('simulateMaturity').disabled=true;await node.simulateMaturity(contract.address,contract.date);guard();await refreshClaimMaturity(guard);
 },'Simulation stopped or uncertain. Check the release status again; do not repeat the simulation.');
-bind('recheckMaturity',refreshClaimMaturity,'Unable to verify release eligibility. Keep your claim link and words.');
+bind('recheckMaturity',refreshClaimMaturity,prepareClaimError);
+function showPreviewClaimResult(title,message,accepted=false){
+  show('claimLookup',false);show('paperRelease',false);show('releaseControls',false);show('claimContext',false);show('releaseSigned',false);show('cancel',false);
+  $('release').querySelector('.intro').hidden=true;
+  $('releasePanelTitle').textContent=accepted?'Your fundraiser gift is on its way':'Your fundraiser release';
+  $('previewClaimNotice').className=accepted?'callout success':'callout';
+  $('previewClaimNotice').textContent=title;
+  $('previewClaimAmount').textContent=accepted?'Sent to your wallet: '+fmt(releaseTx.outputSats):'';
+  $('previewClaimGuidance').textContent=message;
+  show('previewClaimThanks',accepted);show('checkClaimStatus',Boolean(claimStatusExpected));show('previewClaimResult',true);window.scrollTo(0,0);
+}
+async function claimPreview(guard){
+  clearTimeout(claimTimer);claimTimer=null;
+  if(!mainnetRehearsal||active!=='release'||claimAttempted||$('paperRelease').hidden)return;
+  if(!claimReview||!recovery||!contract){await preparePreviewClaim(guard);return;}
+  // The single Continue click approves the exact visible quote, including
+  // its incomplete coverage notice. Recheck it before any local signature.
+  if(!claimReview.mature||claimReview.batches.length!==1||$('releasePaymentSummary').hidden||$('coverageWarning').hidden)throw Error('No visible eligible quote');
+  $('loadPaper').disabled=true;status('Preparing your Bitcoin release…');
+  const approved=claimReview;
+  let tx;
+  try{
+    const snap=await node.releaseWindow(contract.address);guard();
+    if(retailReleaseAddress(recovery)!==approved.destination)throw Error('Receiving wallet changed');
+    tx=signCorroboratedMainnetRelease({recovery,snapshot:snap,approvedReview:approved,acknowledgeIncompleteCoverage:true});
+  }catch{
+    guard();invalidateClaim();show('coverageWarning',false);
+    $('loadPaper').disabled=false;status('The release could not be verified or the amounts changed. Nothing was sent. Click Continue to check again.');return;
+  }
+  // No auto-retry after signing, preflight or submission uncertainty.
+  claimAttempted=true;releaseTx=tx;
+  const b=globalThis.btcSigner,parsed=b.Transaction.fromRaw(b.hex.decode(tx.hex));
+  claimStatusExpected={txid:tx.txid,value:tx.outputSats,scriptPubKey:b.hex.encode(parsed.getOutput(0).script)};
+  recovery=null;contract=null;claimReview=null;$('paperWords').value='';$('paperDate').value='';$('paperAddress').value='';
+  show('releasePaymentSummary',false);show('coverageWarning',false);
+  try{await node.preflight(tx);guard();}
+  catch{guard();claimStatusExpected=null;releaseTx=null;showPreviewClaimResult('Release not submitted.','The transaction check failed. Nothing was sent. Keep your claim link and words and check again later.');status('Release check failed. Nothing was submitted.');return;}
+  try{await node.broadcast(tx);guard();}
+  catch{guard();showPreviewClaimResult('Submission could not be confirmed.','Do not submit again. Check status or your receiving wallet before trying again.');status('Submission uncertain. Check status before retrying.');return;}
+  releaseAcknowledged=true;
+  showPreviewClaimResult('Simulated release submitted — waiting for confirmation.','In the live version, your Bitcoin may appear as pending in your wallet. Confirmation can take minutes or longer. No real Bitcoin was broadcast.',true);
+  status('Simulated release accepted. No Bitcoin was broadcast.');
+}
+bind('checkClaimStatus',async guard=>{
+  if(!mainnetRehearsal||!claimStatusExpected||!claimAttempted)return;
+  const r=await node.simulatedReleaseStatus(claimStatusExpected.txid);guard();
+  if(r.value!==claimStatusExpected.value||r.scriptPubKey!==claimStatusExpected.scriptPubKey)throw Error('Exact output mismatch');
+  releaseAcknowledged=true;
+  showPreviewClaimResult(r.confirmed?'Simulated payment confirmed.':'Simulated payment pending confirmation.','This is a test transaction only; it cannot be viewed on the public mempool. In the live version, check your wallet or the transaction on mempool.space.',true);
+  status(r.confirmed?'Simulated confirmation verified.':'Simulated payment pending.');
+},'Unable to verify confirmation right now. Check again later; do not submit again.');
+$('previewClaimFinish').onclick=()=>{if(mainnetRehearsal&&!busy&&claimAttempted&&!$('previewClaimResult').hidden)goHome();};
 function backToClaimWords(){
   if(!mainnetRehearsal||busy||releaseTx)return;
   if(!claimMeta){clear('release');return;}
@@ -434,22 +528,12 @@ bind('loadRelease',async guard=>{
   checkLive();discardPrivate();if(mainnetRehearsal)throw Error('Use handwritten recovery words');const candidate=await readFile('releaseFile',65536);guard();loadPrivate(candidate);
 },'Invalid recovery package or wrong network. Only the matching test network and backup are accepted here.');
 bind('loadPaper',async guard=>{
+  if(mainnetRehearsal){await claimPreview(guard);return;}
   checkLive();discardPrivate();const words=value('paperWords');$('paperWords').value='';
-  let candidate;
-  try{candidate=(mainnetRehearsal?mainnet.recoverMainnetPaper:recoverPaper)({words,date:value('paperDate'),address:value('paperAddress')});}
-  catch(e){if(!mainnetRehearsal)throw e;guard();status('Could not verify your recovery words. Check their spelling, order and spacing, and your original claim link, then try again.');return;}
-  guard();
-  if(mainnetRehearsal){claimMeta={date:candidate.date,address:candidate.address};}
-  loadPrivate(mainnetRehearsal?{...candidate,rehearsal:true}:candidate);
-  if(mainnetRehearsal){
-    show('claimLookup',false);show('paperRelease',false);show('claimContext',true);$('claimContext').textContent='Release date: '+contract.date+' · 00:00 UTC';
-    show('releaseControls',false);$('release').querySelector('.intro').hidden=true;
-    show('claimLocked',true);show('simulateMaturity',false);$('claimLocked').querySelector('strong').textContent='Checking release eligibility…';$('claimLocked').querySelector('p').textContent='Keep your claim link and recovery words.';
-    await refreshClaimMaturity(guard);
-  }
-},mainnetRehearsal?'Unable to check release eligibility. Keep your recovery words and claim link, then check again.':'Recovery words, UTC date or original contract address do not match. No signing occurred.');
+  const candidate=recoverPaper({words,date:value('paperDate'),address:value('paperAddress')});guard();loadPrivate(candidate);
+},mainnetRehearsal?prepareClaimError:'Recovery words, UTC date or original contract address do not match. No signing occurred.');
 $('releaseFile').addEventListener('change',discardPrivate);
-for(const id of ['paperWords','paperDate','paperAddress'])$(id).addEventListener('input',discardPrivate);
+for(const id of ['paperWords','paperDate','paperAddress'])$(id).addEventListener('input',()=>{discardPrivate();if(mainnetRehearsal){show('coverageWarning',false);if(active==='release'&&!claimAttempted){status('Enter your 12 secret recovery words.');schedulePreviewClaim();}}});
 for(const id of ['destination','releaseRate','releaseMax','releaseSnapshot'])$(id).addEventListener(id==='releaseSnapshot'?'change':'input',invalidateClaim);
 const releaseEnable=()=>{$('signRelease').disabled=!(claimReview?.mature&&claimReview.batches.length&&recovery&&$('releaseApprove').checked&&(!scopedRelease||$('coverageApprove').checked)&&(connected||$('releaseFresh').files[0]));};
 $('releaseApprove').onchange=releaseEnable;$('coverageApprove').onchange=releaseEnable;$('releaseFresh').onchange=releaseEnable;
@@ -483,12 +567,12 @@ function displayReleaseReview(snap){
   }
 }
 bind('reviewRelease',async guard=>{
-  if(!recovery||!contract)throw Error('Recovery needed');invalidateClaim();
+  if(mainnetRehearsal||!recovery||!contract)throw Error('Recovery needed');invalidateClaim();
   const snap=await getReleaseSnapshot('releaseSnapshot',contract.address);guard();
   displayReleaseReview(snap);
 },scopedRelease?'Unable to verify a batch. The services may be unavailable or disagree. This is not a zero balance; retain your recovery package and retry after checking the destination and fee limits.':'Unable to review. Check the snapshot, destination and fee limits.');
 bind('signRelease',async guard=>{
-  if(!recovery||!claimReview||!$('releaseApprove').checked||(scopedRelease&&!$('coverageApprove').checked))throw Error('Approval needed');
+  if(mainnetRehearsal||!recovery||!claimReview||!$('releaseApprove').checked||(scopedRelease&&!$('coverageApprove').checked))throw Error('Approval needed');
   let snap;
   try{snap=await getReleaseSnapshot('releaseFresh',contract.address);guard();}
   catch(e){if(scopedRelease){guard();invalidateClaim();}throw e;}
@@ -530,12 +614,12 @@ bind('broadcastFund',async guard=>{
   }
 },'Submission was rejected or uncertain. Keep the signed transaction; check the contract balance before retrying.');
 bind('preflightRelease',async guard=>{
-  if(!connected||!releaseTx)throw Error('No signed release');
+  if(mainnetRehearsal||!connected||!releaseTx)throw Error('No signed release');
   releaseChecked=false;$('broadcastRelease').disabled=true;await node.preflight(releaseTx);guard();
   releaseChecked=true;$('broadcastRelease').disabled=false;status('Node accepted the release preflight. Broadcast only if you approve the exact transaction.');
 },'Node preflight failed. Retain the signed transaction and private backup; refresh before retrying.');
 bind('broadcastRelease',async guard=>{
-  if(!connected||!releaseTx||(!mainnetRehearsal&&!releaseChecked)||$('broadcastRelease').disabled)throw Error('Preflight required');
+  if(mainnetRehearsal||!connected||!releaseTx||(!mainnetRehearsal&&!releaseChecked)||$('broadcastRelease').disabled)throw Error('Preflight required');
   releaseChecked=false;$('broadcastRelease').disabled=true;
   if(mainnetRehearsal){
     try{await node.preflight(releaseTx);guard();}catch(e){guard();$('releaseComplete').textContent='Release check failed. Nothing was submitted.';status('Release check failed. Nothing was submitted.');return;}
@@ -545,6 +629,6 @@ bind('broadcastRelease',async guard=>{
   if(mainnetRehearsal){releaseAcknowledged=true;show('releaseRelay',false);show('releaseSignedHelp',false);$('savedRelease').parentElement.hidden=false;show('finishRelease',true);$('finishRelease').disabled=false;show('releaseFinishBack',true);}
   $('preflightRelease').disabled=true;$('releaseComplete').textContent='Release submitted. Check your receiving wallet for confirmation.';status(mainnetRehearsal?'Simulated release accepted. No Bitcoin was broadcast.':scopedRelease?'Test release broadcast accepted. Not yet confirmed. Verify receipt and return to check for further deposits.':'Test release broadcast accepted. Keep the recovery package and verify receipt on your isolated node.');
 },'Submission was rejected or uncertain. Retain the signed transaction and check the latest node state before retrying.');
-$('finishRelease').onclick=()=>{if(mainnetRehearsal&&!releaseAcknowledged)return;if(!$('savedRelease').checked){status(mainnetRehearsal?'Confirm you have kept your recovery words.':'Confirm the signed transaction and private recovery package are saved.');return;}if(mainnetRehearsal){goHome();return;}clear('release');status(mainnetRehearsal?'Release session cleared. Keep your recovery words for later deposits.':scopedRelease?'Release session cleared. Keep your original private recovery package; reload it to check for further deposits.':'Release session cleared. Keep your original private recovery package.');};
+$('finishRelease').onclick=()=>{if(mainnetRehearsal)return;if(!$('savedRelease').checked){status(mainnetRehearsal?'Confirm you have kept your recovery words.':'Confirm the signed transaction and private recovery package are saved.');return;}if(mainnetRehearsal){goHome();return;}clear('release');status(mainnetRehearsal?'Release session cleared. Keep your recovery words for later deposits.':scopedRelease?'Release session cleared. Keep your original private recovery package; reload it to check for further deposits.':'Release session cleared. Keep your original private recovery package.');};
 clear();
 if(mainnetRehearsal){readClaimFragment();addEventListener('hashchange',readClaimFragment);}

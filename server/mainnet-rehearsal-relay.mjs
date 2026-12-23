@@ -8,7 +8,7 @@ const routes=new Set(['web/index.html','web/fundraiser-logo.png','web/fundraiser
   'src/contract-engine.mjs','src/contract-plan.mjs','src/mainnet-policy.mjs','vendor/qrcode.min.js','vendor/btc-signer.js','vendor/bip32.bundle.js','vendor/bip39.bundle.js','vendor/scure.wordlist.english.js',
   'tests/mainnet-rehearsal.html','tests/mainnet-rehearsal-browser.mjs','tests/vendor/jsQR.js']);
 const mime={html:'text/html; charset=utf-8',css:'text/css; charset=utf-8',js:'text/javascript; charset=utf-8',mjs:'text/javascript; charset=utf-8',png:'image/png'};
-export function createMainnetRehearsalRelay({candidate,fixtureOnly=false,simulatePayment=null,simulateMaturity=null}={}){
+export function createMainnetRehearsalRelay({candidate,fixtureOnly=false,simulatePayment=null,simulateMaturity=null,simulatedReleaseStatus=null}={}){
   if(fixtureOnly!==true||!isMainnetSubmissionRehearsal(candidate))throw Error('Isolated fixture required');
   let active=false;
   const server=createServer({requestTimeout:15000,headersTimeout:10000,maxHeaderSize:8192},async(req,res)=>{
@@ -28,7 +28,7 @@ export function createMainnetRehearsalRelay({candidate,fixtureOnly=false,simulat
         res.writeHead(200,{'Content-Type':mime[path.split('.').at(-1)]});res.end(bytes);
       }catch{reply(404,{error:'Not found'});}return;
     }
-    const op=/^api\/(tip|funding-window|release-window|receipt|preflight|broadcast|simulate-payment|simulate-maturity)$/.exec(path||'')?.[1];
+    const op=/^api\/(tip|funding-window|release-window|receipt|preflight|broadcast|simulate-payment|simulate-maturity|simulate-release-status)$/.exec(path||'')?.[1];
     if(req.method!=='POST'||!op){reply(404,{error:'Not found'});return;}
     if(req.headers.origin!==origin||(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin')){reply(403,{error:'Origin rejected'});return;}
     if(active){reply(429,{error:'Rehearsal busy'});return;}active=true;
@@ -42,9 +42,13 @@ export function createMainnetRehearsalRelay({candidate,fixtureOnly=false,simulat
         if(typeof simulateMaturity!=='function')throw Error('Disabled');
         body=exactKeys(data,['address','date']);validatePublicRequest('release-window',{address:body.address});
         if(typeof body.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(body.date))throw Error('Invalid date');
+      }else if(op==='simulate-release-status'){
+        if(typeof simulatedReleaseStatus!=='function')throw Error('Disabled');
+        body=validatePublicRequest('receipt',data);
       }else body=validatePublicRequest(op,data);}catch{reply(400,{error:'Invalid public request'});return;}
       if(op==='simulate-payment'){reply(200,await simulatePayment(body.address,body.valueSats));return;}
       if(op==='simulate-maturity'){reply(200,await simulateMaturity(body.address,body.date));return;}
+      if(op==='simulate-release-status'){reply(200,await simulatedReleaseStatus(body.txid));return;}
       const result=await candidate.execute(op,body);reply(result.status,result.body);
     }catch{reply(503,{error:'Rehearsal unavailable'});}finally{active=false;}
   });

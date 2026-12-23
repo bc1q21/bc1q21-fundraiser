@@ -98,7 +98,16 @@ export function createMainnetSimulationFixture({automaticDeposit=true}={}){
     fakeDeposit(address,value);
     return {rehearsal:true,accepted:true};
   }
-  return {rpc,fetcher,calls,submitted,fakeDeposit,confirm,mature,simulatePayment,simulateMaturity,wallClock:()=>mtp*1000+60000,
+  // Only a submitted synthetic single-output release is observable here.
+  // No actual node or generic RPC surface.
+  function simulatedReleaseStatus(txid){
+    const p=parents.get(txid);
+    if(!enabled||!submitted.includes(txid)||!p||p.tx.outputsLength!==1)throw Error('Synthetic release unavailable');
+    const out=p.tx.getOutput(0),scriptPubKey=hex.encode(out.script);
+    if(!/^0014[0-9a-f]{40}$/.test(scriptPubKey))throw Error('Not a synthetic release output');
+    return {rehearsal:true,txid,confirmed:p.confirmed,value:Number(out.amount),scriptPubKey};
+  }
+  return {rpc,fetcher,calls,submitted,fakeDeposit,confirm,mature,simulatePayment,simulateMaturity,simulatedReleaseStatus,wallClock:()=>mtp*1000+60000,
     enabled:()=>enabled,stop:()=>{enabled=false;},uncertain:()=>{uncertain=true;},deny:()=>{deny=true;},
     output:(id,i)=>rpc('gettxout',id,i,true)};
 }

@@ -115,10 +115,11 @@ try{
   frame.width=390;await new Promise(r=>setTimeout(r,100));
   ok(d.documentElement.scrollWidth<=frame.clientWidth+2,'Mobile welcome page overflow');
   frame.width=1200;
+  ok($('paperWords').tagName==='TEXTAREA'&&$('paperWords').autocomplete==='off'&&!$('paperWords').spellcheck,'Words must be visible with browser assistance disabled');
   set('paperWords','invalid recovery words');click('loadPaper');await ready('Could not verify');
-  ok($('releaseControls').hidden&&!$('paperWords').value,'Invalid words exposed release or remained visible');
-  set('paperWords',words);click('loadPaper');await ready('Not mature.');
-  ok($('releaseControls').hidden&&!$('claimLocked').hidden&&!$('simulateMaturity').hidden&&$('signRelease').disabled,'Premature release allowed');
+  ok($('releaseControls').hidden&&$('paperWords').value==='invalid recovery words'&&!$('paperRelease').hidden,'Invalid words were cleared, or release was exposed');
+  set('paperWords',words);await ready('Not mature.');
+  ok($('releaseControls').hidden&&!$('claimLocked').hidden&&!$('simulateMaturity').hidden&&$('loadPaper').disabled&&!$('paperRelease').hidden,'Premature release allowed or navigated away from entry');
   // Compare to Retail's independent explicit BIP84 path from the original
   // synthetic words, rather than trusting the UI's hidden field or helper.
   const b=w.btcSigner;
@@ -129,19 +130,27 @@ try{
   const expectedScript=b.hex.encode(b.OutScript.encode(b.Address(b.NETWORK).decode(destination)));
   seed.fill(0);for(const k of [child,external,account,root])k.wipePrivateData();
   phase='mature and accumulate';
-  click('simulateMaturity');await ready('Review exact destination');
-  ok($('claimLocked').hidden&&!$('releaseControls').hidden&&$('walletFields').hidden&&$('destination').readOnly&&$('reviewReleaseNav').hidden&&!$('releaseApproval').hidden,'Mature release did not automatically review the derived wallet');
-  const review=JSON.parse($('releaseReview').textContent);
-  ok(review.destination===destination&&$('releasePaymentSummary').textContent.includes(destination),'Derived receiving address differs from Retail');
-  ok(review.firstBatch.inputSats===60000&&review.firstBatch.inputs.length===3,'Initial plus two deposits not collected');
+  click('simulateMaturity');await ready('Ready to claim.');
+  ok($('claimLocked').hidden&&$('releaseControls').hidden&&$('releaseApproval').hidden&&!$('releasePaymentSummary').hidden&&!$('coverageWarning').hidden&&!$('paperRelease').hidden&&!$('loadPaper').disabled,'Quote did not appear on words screen without submission');
+  ok($('releasePaymentSummary').textContent.includes(destination)&&$('releasePaymentSummary').textContent.includes('60,000 sats'),'Derived address or accumulated amount differs');
+  // Correcting a word invalidates the quote; restoring it requires a fresh verification.
+  set('paperWords',words+' invalid');ok($('releasePaymentSummary').hidden,'Edited words kept old approval');
+  set('paperWords',words);await ready('Ready to claim.');
+  frame.width=390;await new Promise(r=>setTimeout(r,100));ok(d.documentElement.scrollWidth<=frame.clientWidth+2,'Mobile claim quote overflow');
+  frame.width=1200;
   $('destination').value=b.p2wpkh(b.hex.decode('0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798'),b.NETWORK).address;
   ok($('destination').value!==destination,'Test alternate address accidentally matches');
-  check('releaseApprove');ok($('signRelease').disabled,'Coverage approval missing');check('coverageApprove');
-  click('signRelease');await ready('Signed locally, not broadcast.');const release=JSON.parse($('releaseTx').textContent);ok(!$('releaseExport').hasAttribute('href'),'Private signed release download exposed');
-  ok(release.inputSats===60000&&release.outputSats+release.feeSats===60000&&release.destination===destination,'Release accounting or derived destination mismatch');
-  ok($('finishRelease').hidden&&$('releaseApproval').hidden&&!$('broadcastRelease').disabled&&$('preflightRelease').hidden,'Separate release submission approval missing');click('broadcastRelease');await ready('Simulated release accepted.');
-  result.dataset.txid=release.txid;result.dataset.net=String(release.outputSats);result.dataset.expectedScript=expectedScript;await action('confirm-release',address);
-  check('savedRelease');click('finishRelease');await ready('Fundraiser session cleared.');ok(homeVisits===2,'Release finish did not return home');w.HTMLAnchorElement.prototype.click=originalClick;
+  const net=Number($('releasePaymentSummary').lastElementChild.lastElementChild.textContent.replace(/[^0-9]/g,''));
+  ok(net>0&&net<60000,'Invalid quote amount');
+  result.dataset.net=String(net);result.dataset.expectedScript=expectedScript;
+  await action('before-release',address);
+  click('loadPaper');click('loadPaper');await ready('Simulated release accepted.');
+  ok($('paperRelease').hidden&&!$('paperWords').value&&$('releaseControls').hidden&&!$('previewClaimResult').hidden&&!$('checkClaimStatus').hidden&&!$('previewClaimFinish').hidden&&$('previewClaimNotice').textContent.includes('waiting for confirmation'),'Completion did not replace the entry with honest pending status');
+  click('checkClaimStatus');await ready('Simulated payment pending.');
+  await action('confirm-release',address);
+  click('checkClaimStatus');await ready('Simulated confirmation verified.');
+  ok($('previewClaimNotice').textContent.includes('confirmed'),'Status check did not verify confirmation or retried release');
+  click('previewClaimFinish');await ready('Fundraiser session cleared.');ok(homeVisits===2,'Release finish did not return home');w.HTMLAnchorElement.prototype.click=originalClick;
   ok(!$('releaseExport').hasAttribute('href')&&!$('paperWords').value&&!$('releaseFile').value&&!w.localStorage.length&&!w.sessionStorage.length,'Session data retained');
-  result.textContent='PASS: mainnet-shaped browser lifecycle, simulated confirmed setup + two deposits, separate poster and beneficiary card, confirmed Finish, safe Back, friendly words-only claim and Retail-derived receiving address, no live funding QR, maturity/approval/preflight gates, exact receipt and cleanup';
+  result.textContent='PASS: mainnet-shaped browser lifecycle, simulated confirmed setup + two deposits, separate poster and beneficiary card, confirmed Finish, safe Back, friendly words-only claim and Retail-derived receiving address, no live funding QR, inline maturity/quote, one-click release, pending/confirmed checks and cleanup';
 }catch(e){result.textContent='FAIL: '+phase+' — '+e.message;}

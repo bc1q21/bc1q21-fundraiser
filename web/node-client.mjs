@@ -30,6 +30,12 @@ export function createNodeClient({fetcher=globalThis.fetch,signal=()=>undefined,
   return {
     async simulateMaturity(address,date){if(!mainnetRehearsal)throw Error('Simulation only');const data=await call('simulate-maturity',{address,date},4096);if(data.accepted!==true)throw Error('Synthetic maturity failed');return data;},
     async simulatePayment(address,valueSats){if(!mainnetRehearsal)throw Error('Simulation only');const data=await call('simulate-payment',{address,valueSats},4096);if(data.accepted!==true)throw Error('Synthetic payment failed');return data;},
+    async simulatedReleaseStatus(txid){
+      if(!mainnetRehearsal)throw Error('Simulation only');
+      const data=await call('simulate-release-status',{txid},4096);
+      if(data.txid!==txid||typeof data.confirmed!=='boolean'||!Number.isSafeInteger(data.value)||data.value<=0||!/^0014[0-9a-f]{40}$/.test(data.scriptPubKey))throw Error('Invalid simulated release status');
+      return data;
+    },
     async tip(){const data=await call('tip',{});if(data.network!==network||!Number.isSafeInteger(data.medianTimePast))throw Error('Incorrect network');return data;},
     async snapshot(address){if(mainnetRehearsal)throw Error('Full snapshot unavailable');const data=await call('snapshot',{address});if(data.network!==network||data.fresh!==true||data.complete!==true||data.coverage==='verified-known-outputs'||data.completenessSource==='external-index-unverified')throw Error('Invalid snapshot');return data;},
     // A separate test-only call. Never fall back to a full or a single-index

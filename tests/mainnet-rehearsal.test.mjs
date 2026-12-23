@@ -83,6 +83,7 @@ test('fixture-only relay: exact paths, origin, body, marker and no generic RPC o
     const post=(path,data,o=origin)=>fetch(origin+'/api/'+path,{method:'POST',headers:{origin:o,'content-type':'application/json'},body:JSON.stringify(data)});
     assert.equal((await post('tip',{},'https://evil.invalid')).status,403);
     assert.equal((await post('tip',{words:'no secrets'})).status,400);
+    assert.equal((await post('simulate-release-status',{txid:'0'.repeat(64)})).status,400);
     assert.equal((await post('getblockchaininfo',{})).status,404);
     assert.equal((await post('scan',{})).status,404);
     assert.equal((await post('tip',{})).status,200);
