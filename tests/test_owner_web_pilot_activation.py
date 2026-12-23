@@ -42,6 +42,23 @@ class TestPrivatePilot(unittest.TestCase):
         with patch.object(m,"curl_request",fake):
             m.probe_tls(True)
             with self.assertRaisesRegex(m.Stop,"https-capability"):m.probe_tls(False)
+    def test_curl_transient_retry_and_specific_failure(self):
+        failed=subprocess.CompletedProcess([],60,b"",b"private data never printed")
+        good=subprocess.CompletedProcess([],0,b"good",b"")
+        with patch.object(m,"run",side_effect=[failed,good]) as run,patch.object(m.time,"sleep"):
+            self.assertIs(m.curl_run("https-page","curl",attempts=2),good)
+            self.assertEqual(run.call_count,2)
+        with patch.object(m,"run",return_value=failed),patch.object(m.time,"sleep"):
+            with self.assertRaisesRegex(m.Stop,"^curl-https-page-exit-60$"):
+                m.curl_run("https-page","curl",attempts=2)
+    def test_wait_for_nginx_reload(self):
+        with patch.object(m,"curl_request",side_effect=[(404,b"",b""),(200,b"header",b"page")]) as curl,patch.object(m.time,"sleep"):
+            self.assertEqual(m.wait_page(lambda x:x[0]==200)[0],200)
+            self.assertEqual(curl.call_count,2)
+    def test_retained_http_site_rejects_changed_bytes(self):
+        with patch.object(m,"checked_file",return_value=b"other"):
+            with self.assertRaisesRegex(m.Stop,"retained-http-site"):
+                m.retained_http_site(m.http_block())
     def test_wrong_dns_refused(self):
         with patch.object(m,"run",return_value=subprocess.CompletedProcess([],0,b"192.0.2.1 STREAM x\n",b"")):
             with self.assertRaisesRegex(m.Stop,"dns-address-mismatch"):m.dns("192.0.2.2")
