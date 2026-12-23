@@ -14,8 +14,8 @@ import stat
 import sys
 import time
 
-OBSERVATION_SHA="209a3eb9647010972033a51ab29403c11da004287fbe61594f6ccc9f2784aa28"
-RELEASE_INSPECTOR_SHA="022b861d02ef71331021050cc0d06ed7ffc58c3db482714e410eec8b925ff1b0"
+OBSERVATION_SHA="05300cea6b13da00d3877cfe695a1ea6df58f01c91e476226ae64ecbb2b58e42"
+RELEASE_INSPECTOR_SHA="4a0cb2b81030bb01989d3f57652268634078cb62437b448bee4ad273d6214910"
 ARCHIVE=Path("/var/lib/bc1q21-fundraiser-pilot-archive")
 UNIT_REL="infrastructure/production-candidate/bc1q21-fundraiser-private-pilot.service.review"
 ENV={"PATH":"/usr/sbin:/usr/bin:/sbin:/bin","LANG":"C","LC_ALL":"C"}
@@ -176,6 +176,7 @@ def main():
     up=pf["load"]("upgrade-private-pilot-release.py");rel=up["load"]("install-private-pilot-release.py");old,new=up["manifests"](rel)
     obs=up["load"]("run-private-reader-observation.py");stage=rel["load_stage"]();runtime=stage["pinned_runtime"]()
     sub=obs["load"]("install-core-submitter.py");monitor=obs["load"]("run-private-stage.py");reader,prep=sub["load_reader"]()
+    ro["bind_current_product_checks"](reader)
     runtime["check_fixed_tools"]();uid,gid=runtime["check_identity"]()
     run=obs["run"];unit=obs["UNIT"];unit_path=obs["UNIT_PATH"];control=obs["CONTROL"];permit=obs["PERMIT"];write=control/"permit-write"
     approval_path=sub["ROOT"]/"pilot-approval";state=obs["STATE"];monitor["UNIT"]=unit

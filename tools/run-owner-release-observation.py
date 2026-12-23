@@ -3,7 +3,9 @@
 import fcntl
 import hashlib
 import json
+import math
 import os
+import pwd
 from pathlib import Path
 import re
 import sys
@@ -27,6 +29,45 @@ def load_reconciliation():
     ns={"__name__":"pinned_reconciliation","__file__":str(p)}
     exec(compile(b,str(p),"exec"),ns)
     return ns
+
+def bind_current_product_checks(reader):
+    """Apply the current Retail route policy only in 8D owner release tools.
+    All local Core, paths, listener, service and credential checks remain.
+    The old installer and its historical helper pins are not changed.
+    """
+    def current(prep,credential=None):
+        uid=pwd.getpwnam("bitcoin").pw_uid
+        require(prep["daemon_unit"](uid)["unit"]==reader["UNIT"] and prep["core_synced"](),"legacy-core")
+        require(prep["config_path_review"](uid)["compatible"] and prep["data_path_review"](uid)["compatible"]
+                and prep["settings_summary"](uid)["compatible"],"post-restart-core-paths-settings")
+        require(all(prep["run"]("systemctl","is-active",unit)=="active"
+                    for unit in ("nginx","bc1q21.service")),"existing-services")
+        listeners=[line.split()[3] for line in prep["run"]("ss","-H","-ltn").splitlines()
+                   if len(line.split())>=5 and line.split()[3].endswith(":8332")]
+        require(listeners==["127.0.0.1:8332"],"loopback")
+        def https(url,body=False):
+            return prep["run"]("curl","-q","-sS","--proto","=https","--tlsv1.2",
+                "--max-time","10","--max-filesize","1000000",
+                *([] if body else ["-o","/dev/null"]),"-w","\n%{http_code}",url)
+        # Retail deliberately returns 410 at these disused public Core
+        # routes. A 200 is now a security regression, not a health success.
+        for path in ("getblockchaininfo","scan-utxos"):
+            require(https("https://www.bc1q21.com/bitcoin/"+path)=="410","retired-public-core-route")
+        raw=https("https://www.bc1q21.com/bitcoin/price-usd",True)
+        body,_,status=raw.rpartition("\n")
+        require(status=="200","retail-current-api-status")
+        try:value=json.loads(body)
+        except (ValueError,TypeError):raise Stop("retail-current-api-json") from None
+        require(type(value) is dict and type(value.get("btc_usd")) in (int,float)
+                and 0<value["btc_usd"]<1e12 and math.isfinite(value["btc_usd"])
+                and type(value.get("stale")) is bool and type(value.get("source")) is str
+                and bool(value["source"]),"retail-current-api-shape")
+        require(prep["http"]("https://www.bc1q21.com/app/")
+                and prep["http"]("https://professional.bc1q21.com/index.html"),"existing-product-http")
+        # Core remains the release authority, never the price endpoint.
+        require(credential is not None,"release-reader-required")
+        reader["reader_checks"](credential)
+    reader["product_checks"]=current
 
 def validated_original_enrollment(reader,raw,expected,now):
     require(type(raw) is bytes and 0<len(raw)<=4096 and digest(raw)==expected,"original-enrollment-digest")
@@ -81,6 +122,7 @@ def main():
     up=pf["load"]("upgrade-private-pilot-release.py");rel=up["load"]("install-private-pilot-release.py");old,new=up["manifests"](rel)
     obs=up["load"]("run-private-reader-observation.py");stage=rel["load_stage"]();runtime=stage["pinned_runtime"]()
     sub=obs["load"]("install-core-submitter.py");monitor=obs["load"]("run-private-stage.py");reader,prep=sub["load_reader"]()
+    bind_current_product_checks(reader)
     runtime["check_fixed_tools"]();uid,gid=runtime["check_identity"]()
     state=obs["STATE"];marker=state/"submission-pending"
     require(b["marker_state"](state,uid,gid)=="pending-retained","pending-marker-required")

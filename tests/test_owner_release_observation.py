@@ -5,6 +5,8 @@ import hashlib
 import pathlib
 import runpy
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 root=pathlib.Path(__file__).resolve().parents[1]
 m=runpy.run_path(str(root/"tools/run-owner-release-observation.py"))
 rec=m["load_reconciliation"]()
@@ -46,4 +48,56 @@ class Observation(unittest.TestCase):
         for op in ("sendrawtransaction","testmempoolaccept","getnewaddress","confirmed-raw"):
             with self.assertRaises(rec["Stop"]):call(op)
         self.assertEqual(calls,[])
+class CurrentProductHealth(unittest.TestCase):
+    def check(self, *, retired=("410","410"), price='{"btc_usd":90000,"stale":false,"source":"fixture"}\n200',
+              core=True, paths=True, active=True, listener="127.0.0.1:8332", pages=True, credential=b"synthetic-reader",
+              reader_ok=True):
+        calls=[]
+        def run(*args):
+            if args[0]=="systemctl":return "active" if active else "inactive"
+            if args[0]=="ss":return "LISTEN 0 1 "+listener+" 0.0.0.0:*"
+            self.assertEqual(args[0],"curl")
+            self.assertIn("=https",args)
+            self.assertNotIn("-L",args)
+            url=args[-1];calls.append(url)
+            if url.endswith("/getblockchaininfo"):return retired[0]
+            if url.endswith("/scan-utxos"):return retired[1]
+            if url.endswith("/price-usd"):return price
+            self.fail("unexpected probe")
+        def reader_check(cred):
+            self.assertEqual(cred,credential);calls.append("local-core-reader")
+            if not reader_ok:raise RuntimeError("reader denied")
+        def http(url,body=False):
+            self.assertFalse(body);calls.append(url);return pages
+        reader={"UNIT":"bitcoind.service","reader_checks":reader_check}
+        prep={"run":run,"http":http,"daemon_unit":lambda uid:{"unit":"bitcoind.service"},
+              "core_synced":lambda:core,"config_path_review":lambda uid:{"compatible":paths},
+              "data_path_review":lambda uid:{"compatible":paths},"settings_summary":lambda uid:{"compatible":paths}}
+        m["bind_current_product_checks"](reader)
+        with patch.object(m["pwd"],"getpwnam",return_value=SimpleNamespace(pw_uid=1000)):
+            reader["product_checks"](prep,credential)
+        return calls
+    def test_retired_410_and_current_backend_required(self):
+        self.assertEqual(self.check(),[
+            "https://www.bc1q21.com/bitcoin/getblockchaininfo",
+            "https://www.bc1q21.com/bitcoin/scan-utxos",
+            "https://www.bc1q21.com/bitcoin/price-usd",
+            "https://www.bc1q21.com/app/",
+            "https://professional.bc1q21.com/index.html","local-core-reader"])
+    def test_retired_routes_fail_closed(self):
+        for statuses in (("200","410"),("410","200"),("404","410"),("410","503")):
+            with self.subTest(statuses=statuses),self.assertRaisesRegex(m["Stop"],"retired-public-core-route"):
+                self.check(retired=statuses)
+    def test_current_api_failure(self):
+        for body in ('{}\n200','not-json\n200','{}\n503',
+                     '{"btc_usd":true,"stale":false,"source":"fixture"}\n200',
+                     '{"btc_usd":NaN,"stale":false,"source":"fixture"}\n200'):
+            with self.subTest(body=body),self.assertRaises(m["Stop"]):self.check(price=body)
+        self.assertEqual(self.check(price='{"btc_usd":90000,"stale":true,"source":"fixture"}\n200')[-1],"local-core-reader")
+    def test_existing_local_and_product_guards_remain(self):
+        for kw in ({"core":False},{"paths":False},{"active":False},{"listener":"0.0.0.0:8332"},
+                   {"pages":False},{"credential":None}):
+            with self.subTest(guard=kw),self.assertRaises(m["Stop"]):self.check(**kw)
+        with self.assertRaisesRegex(RuntimeError,"reader denied"):self.check(reader_ok=False)
+
 if __name__=="__main__":unittest.main()

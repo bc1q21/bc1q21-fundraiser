@@ -9,7 +9,7 @@ import sys
 import time
 
 INSPECTOR_SHA="bcee8bf74299a4f6c8c3fece65861188dffcaaa8b63d526955cdd8e775d7d469"
-OBSERVATION_SHA="209a3eb9647010972033a51ab29403c11da004287fbe61594f6ccc9f2784aa28"
+OBSERVATION_SHA="05300cea6b13da00d3877cfe695a1ea6df58f01c91e476226ae64ecbb2b58e42"
 ID=re.compile(r"[0-9a-f]{64}")
 class Stop(RuntimeError):pass
 def require(ok,label):

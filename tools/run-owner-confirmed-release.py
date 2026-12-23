@@ -10,7 +10,7 @@ import sys
 import stat
 import time
 
-RELEASE_SHA="f5d0058860946d9f773c9e3113e17ea4176c8f01cac91f2f68fd5614847e4b69"
+RELEASE_SHA="73e039d244621f2019703c28581106069117cddc8fae94588aede894f7b06594"
 ID=re.compile(r"[0-9a-f]{64}")
 ENV={"PATH":"/usr/sbin:/usr/bin:/sbin:/bin","LANG":"C","LC_ALL":"C"}
 class Stop(RuntimeError):pass
@@ -98,6 +98,7 @@ def main():
     up=pf["load"]("upgrade-private-pilot-release.py");rel=up["load"]("install-private-pilot-release.py");old,new=up["manifests"](rel)
     obs=up["load"]("run-private-reader-observation.py");stage=rel["load_stage"]();runtime=stage["pinned_runtime"]()
     sub=obs["load"]("install-core-submitter.py");monitor=obs["load"]("run-private-stage.py");reader,prep=sub["load_reader"]()
+    ro["bind_current_product_checks"](reader)
     runtime["check_fixed_tools"]();uid,gid=runtime["check_identity"]()
     state=obs["STATE"];marker=state/"submission-pending"
     require(b["marker_state"](state,uid,gid)=="pending-retained","pending-marker-required")
