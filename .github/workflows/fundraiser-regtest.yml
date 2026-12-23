@@ -147,6 +147,8 @@ jobs:
           printf '%s  %s\n' 'a681e4f6ce524c338a105f214613605bac6c33d58c31dc5135bbc02bc458bb6c' 'bitcoin-29.0-x86_64-linux-gnu.tar.gz' | sha256sum --check -
           tar -xzf bitcoin-29.0-x86_64-linux-gnu.tar.gz bitcoin-29.0/bin/bitcoind bitcoin-29.0/bin/bitcoin-cli
           echo "$RUNNER_TEMP/bitcoin-29.0/bin" >> "$GITHUB_PATH"
+      - name: Exact private owner-web payment and receipt (actual isolated Bitcoin Core)
+        run: node tests/owner-web-payment-core-regtest.mjs
       - name: Role-separated submission and restart interlock (actual isolated Bitcoin Core)
         run: node tests/role-separated-core-regtest.mjs
       - name: Isolated Bitcoin Core lifecycle
