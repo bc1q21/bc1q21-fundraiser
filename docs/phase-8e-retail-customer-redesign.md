@@ -81,3 +81,29 @@ changes are isolated to the explicit mainnet-shaped rehearsal.
   funding layout, repeat-payment prevention, receipt gating, two-photo
   export, alignment, Letter PDF, recovery and release, and cleanup. Physical
   phone/print and actual private mainnet integration remain separate gates.
+
+## Beneficiary handoff and final owner corrections
+- First-stage Back and final Finish clear the in-memory session before opening
+  the bc1q21 homepage. Back before funding asks for confirmation when edits
+  exist; after an attempted payment the prior restrictions remain.
+- Creation introduction is shown only on stage one. The fixture-only warning
+  remains visible throughout. Poster QR labels sit nearer the codes with
+  balanced spacing below them; the same one-page Letter output is preserved.
+- After the exact initial funding receipt is verified, the organizer receives
+  a separate downloadable one-page beneficiary claim card, with the actual
+  link and QR. The link has only the public contract address and UTC date in
+  a strict same-origin loopback fragment. The card contains no recovery words.
+  The organizer provides the words securely and separately; no secret exports.
+  The poster remains public and contains no beneficiary claim link.
+- Opening or pasting the claim link populates public contract context locally
+  and asks only for the 12 secret recovery words. Manual date and address
+  entry remains an explicit fallback if the link is lost. Word and contract
+  reconstruction remains local; a verified node response determines maturity,
+  and no receiving or signing workflow is shown while locked. The actual
+  destination, verified input amounts and mining fee are approved before
+  local signing and explicit submission. No completeness guarantee is made.
+- The owner-only preview link works only on the laptop with the loopback
+  preview running. The separate synthetic maturity action advances the
+  simulated chain and adds two test deposits; it cannot interact with a
+  real node. A durable public claim URL, physical phone scan and mainnet
+  integration are still separate acceptance gates. No live Bitcoin.

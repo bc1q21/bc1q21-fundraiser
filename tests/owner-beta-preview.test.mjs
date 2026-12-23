@@ -19,7 +19,7 @@ test('owner website preview is loopback fixture only; simulate and confirm fundi
     const tip=await (await post('tip',{})).json();
     assert.equal(tip.rehearsal,true);
     const date=new Date(Date.now()+86400000).toISOString().slice(0,10);
-    const {recovery}=createContract({date,network:'mainnet',medianTimePast:tip.medianTimePast});
+    const {contract,recovery}=createContract({date,network:'mainnet',medianTimePast:tip.medianTimePast});
     assert.equal((await post('simulate-payment',{address:fundingAddress(recovery),valueSats:11390},'https://example.invalid')).status,403);
     assert.equal((await post('simulate-payment',{address:fundingAddress(recovery),valueSats:11390,words:'not allowed'})).status,400);
     const synthetic=await post('simulate-payment',{address:fundingAddress(recovery),valueSats:11390});assert.equal(synthetic.status,200);
@@ -36,6 +36,17 @@ test('owner website preview is loopback fixture only; simulate and confirm fundi
     const receipt=await (await post('receipt',{txid:signed.txid})).json();
     assert.equal(receipt.rehearsal,true);assert.equal(receipt.txid,signed.txid);
     assert.equal(receipt.coverage,'exact-confirmed-outpoint');
+    const immature=await (await post('release-window',{address:contract.address})).json();
+    assert.ok(immature.tip.medianTimePast<contract.locktime);
+    assert.equal((await post('simulate-maturity',{address:contract.address,date},'https://example.invalid')).status,403);
+    assert.equal((await post('simulate-maturity',{address:contract.address,date,words:'not allowed'})).status,400);
+    assert.notEqual((await post('simulate-maturity',{address:fundingAddress(recovery),date})).status,200);
+    assert.notEqual((await post('simulate-maturity',{address:contract.address,date:'2039-01-01'})).status,200);
+    assert.equal((await post('simulate-maturity',{address:contract.address,date})).status,200);
+    assert.notEqual((await post('simulate-maturity',{address:contract.address,date})).status,200);
+    const mature=await (await post('release-window',{address:contract.address})).json();
+    assert.ok(mature.tip.medianTimePast>contract.locktime);
+    assert.equal(mature.utxos.reduce((sum,x)=>sum+x.value,0),60000);
     stop();assert.equal((await post('tip',{})).status,503);
   }finally{server.closeAllConnections();await new Promise(r=>server.close(r));}
 });

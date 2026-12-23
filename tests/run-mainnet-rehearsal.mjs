@@ -7,7 +7,7 @@ import {runFundraiserBrowser} from './run-fundraiser-browser.mjs';
 const f=createMainnetSimulationFixture({automaticDeposit:false});
 const candidate=createMainnetSubmissionRehearsal({network:'mainnet',operatorApproved:true,rehearsalOnly:true,
   simulatedRpc:f.rpc,simulatedFetch:f.fetcher,enabled:f.enabled,wallClock:f.wallClock,maxLookups:10,maxOther:40});
-const server=createMainnetRehearsalRelay({candidate,fixtureOnly:true,simulatePayment:f.simulatePayment});
+const server=createMainnetRehearsalRelay({candidate,fixtureOnly:true,simulatePayment:f.simulatePayment,simulateMaturity:f.simulateMaturity});
 await new Promise((resolve,reject)=>{server.on('error',reject);server.listen(0,'127.0.0.1',resolve);});
 try{
   await runFundraiserBrowser({url:'http://127.0.0.1:'+server.address().port+'/tests/mainnet-rehearsal.html',scopedWindowTrial:true,candidateTrial:true,
@@ -16,7 +16,6 @@ try{
       const marker=text.slice(6),r=await command('Runtime.evaluate',{expression:"({...document.getElementById('result').dataset})",returnByValue:true}),d=r.result.value;
       if(d.ready===marker)return;
       if(marker==='confirm-funding')f.confirm();
-      else if(marker==='mature')f.mature(d.address,d.date);
       else if(marker==='confirm-release'){
         f.confirm();const out=await f.output(d.txid,0);
         if(!out||out.confirmations<1||Math.round(out.value*1e8)!==Number(d.net))throw Error('Synthetic release receipt mismatch');

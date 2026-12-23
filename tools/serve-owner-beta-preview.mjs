@@ -19,7 +19,7 @@ export function ownerBetaPreview(){
     simulatedFetch:fixture.fetcher,enabled:fixture.enabled,
     wallClock:fixture.wallClock,maxLookups:10,maxOther:40
   });
-  const server=createMainnetRehearsalRelay({candidate,fixtureOnly:true,simulatePayment:fixture.simulatePayment});
+  const server=createMainnetRehearsalRelay({candidate,fixtureOnly:true,simulatePayment:fixture.simulatePayment,simulateMaturity:fixture.simulateMaturity});
   return {server,stop:()=>fixture.stop()};
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){

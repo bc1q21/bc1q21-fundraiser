@@ -77,5 +77,11 @@ details.wide{margin-top:0}details>summary+label{margin-top:14px}
 .customer-preview .steps .active .step-name{color:var(--bc1q-blue);font-weight:600}
 .customer-preview #retainedPhotos{margin:0 0 1rem;font-size:.9rem}
 .customer-preview #removePhotos{width:auto;margin-top:.5rem}
-.customer-preview #sharePanel .wizard-actions .btn-primary{width:auto}
 .steps .step-number,.steps .step-name{padding:0;border:0}
+/* Handoff uses the same navigation controls as the Retail-derived wizard. */
+.customer-preview #sharePanel .wizard-actions .btn-primary{width:100%}
+.customer-preview #beneficiaryHandoff{margin-top:1.5rem}
+.customer-preview #claimCard{width:min(100%,460px);margin:1rem auto}
+.customer-preview #claimLink{font-size:.85rem;color:#264b5c}
+.customer-preview #claimContext{overflow-wrap:anywhere}
+.customer-preview .steps{margin-top:1rem}

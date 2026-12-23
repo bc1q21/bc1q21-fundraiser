@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {campaignData,publicMaterial,shareText,safeLink,rasterPDF,renderPoster,satsNumber} from '../web/materials.mjs';
+import {campaignData,publicMaterial,shareText,safeLink,rasterPDF,renderPoster,satsNumber,parsePreviewClaimLink,previewClaimLink,renderPreviewClaimCard} from '../web/materials.mjs';
 globalThis.window=globalThis;
 const {createContract,reviewInitialFunding,signReviewedInitialFunding,fundingAddress}=await import('../src/contract-engine.mjs');
 const {checkPrivatePackage,verifySavedPackage,privateCard,verifyFundingReceipt,testFeeAddress,recoverPaper}=await import('../web/workflow.mjs');
@@ -149,4 +149,15 @@ test('dense photo poster preserves full links, text, photo and one printable pag
     const pdf=rasterPDF(Uint8Array.of(255,216,255,217),canvas.width,canvas.height,links);
     assert.match(await pdf.text(),/\/Count 1 \/Kids/);assert.match(await pdf.text(),/\/MediaBox \[0 0 612 792\]/);
   }finally{globalThis.document=oldDoc;globalThis.QRCode=oldQR;}
+});
+
+test('Preview claim link includes only public date and address; validates origin, format and date',async()=>{
+  const main=createContract({date:c.date,network:'mainnet',medianTimePast:1800000000,nowMs:1800000000000}).contract;
+  const origin='http://127.0.0.1:18765',url=previewClaimLink(origin,main);
+  assert.deepEqual(parsePreviewClaimLink(url,origin),{date:c.date,address:main.address,url});
+  for(const bad of [url.replace('127.0.0.1','example.com'),url.replace('18765','18766'),url.replace('2030-01-01','2030-02-31'),url.replace('http:','https:'),url.replace('/web/index.html','/wrong'),url+'?secret=words',url.replace('#','?data=secret#'),url.replace('127.0.0.1','user@127.0.0.1')])assert.throws(()=>parsePreviewClaimLink(bad,origin));
+  assert.throws(()=>previewClaimLink(origin,contract));
+  const jpeg=Uint8Array.of(255,216,255,217),pdf=await rasterPDF(jpeg,100,100,[{url,x:10,y:10,w:20,h:20}]).text();
+  assert.ok(pdf.includes(Buffer.from(url).toString('hex')));
+  assert.throws(()=>rasterPDF(jpeg,100,100,[{url:'http://127.0.0.1:18765/other',x:10,y:10,w:20,h:20}]));
 });

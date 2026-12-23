@@ -7,7 +7,7 @@ const hex=b.hex;
 const scriptOf=address=>hex.encode(b.OutScript.encode(b.Address(b.NETWORK).decode(address)));
 const blank=()=>({funded_txo_count:0,spent_txo_count:0,funded_txo_sum:0,spent_txo_sum:0,tx_count:0});
 export function createMainnetSimulationFixture({automaticDeposit=true}={}){
-  const parents=new Map(),spent=new Set(),calls=[],submitted=[];
+  const parents=new Map(),spent=new Set(),matured=new Set(),calls=[],submitted=[];
   let mtp=Math.floor(Date.now()/1000)-60,height=101,tip='aa'.repeat(32),seq=1,enabled=true,uncertain=false,deny=false;
   const block='bb'.repeat(32),key=(id,i)=>id+':'+i;
   function parse(raw){const t=b.Transaction.fromRaw(hex.decode(raw));if(t.hex!==raw)throw Error('Noncanonical transaction');return t;}
@@ -86,12 +86,19 @@ export function createMainnetSimulationFixture({automaticDeposit=true}={}){
   };
   function confirm(){for(const p of parents.values())p.confirmed=true;}
   function mature(address,date){mtp=Math.floor(Date.parse(date+'T00:00:00Z')/1000)+3600;height++;tip='cc'.repeat(32);confirm();fakeDeposit(address,20000);fakeDeposit(address,30000);}
+  function simulateMaturity(address,date){
+    const time=Date.parse(date+'T00:00:00Z');
+    if(automaticDeposit||!enabled||matured.has(address)||!scriptOf(address).startsWith('a914')||
+       !available(address).some(r=>r.status.confirmed)||!Number.isFinite(time)||new Date(time).toISOString().slice(0,10)!==date||time/1000<=mtp||date>'2038-01-18')throw Error('Invalid simulated maturity');
+    matured.add(address);mature(address,date);
+    return {rehearsal:true,accepted:true};
+  }
   function simulatePayment(address,value){
     if(automaticDeposit||!enabled||!scriptOf(address).startsWith('0014')||find(address).length!==0||!Number.isSafeInteger(value)||value<11390||value>100000000)throw Error('Invalid synthetic payment');
     fakeDeposit(address,value);
     return {rehearsal:true,accepted:true};
   }
-  return {rpc,fetcher,calls,submitted,fakeDeposit,confirm,mature,simulatePayment,wallClock:()=>mtp*1000+60000,
+  return {rpc,fetcher,calls,submitted,fakeDeposit,confirm,mature,simulatePayment,simulateMaturity,wallClock:()=>mtp*1000+60000,
     enabled:()=>enabled,stop:()=>{enabled=false;},uncertain:()=>{uncertain=true;},deny:()=>{deny=true;},
     output:(id,i)=>rpc('gettxout',id,i,true)};
 }

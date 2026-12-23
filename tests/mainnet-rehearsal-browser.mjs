@@ -66,27 +66,45 @@ try{
   const pixels=ctx.getImageData(0,0,poster.width,poster.height).data;
   let colored=0,blue=0;for(let i=0;i<pixels.length;i+=4){if(pixels[i]===217&&pixels[i+1]===130&&pixels[i+2]===35)colored++;if(pixels[i]===40&&pixels[i+1]===120&&pixels[i+2]===180)blue++;}
   ok(colored>10000&&blue>10000,'One or both photos missing from poster');
-  let savedPDF;const originalClick=w.HTMLAnchorElement.prototype.click;
-  w.HTMLAnchorElement.prototype.click=function(){if(this.download==='fundraiser-MAINNET-SIMULATION.pdf')savedPDF=this.href;return originalClick.call(this);};
+  let savedPDF,claimPDF,homeVisits=0;const originalClick=w.HTMLAnchorElement.prototype.click;
+  w.HTMLAnchorElement.prototype.click=function(){if(this.href==='https://www.bc1q21.com/'&&!this.download){homeVisits++;return;}if(this.download==='fundraiser-MAINNET-SIMULATION.pdf')savedPDF=this.href;if(this.download==='fundraiser-beneficiary-claim-SIMULATION.pdf')claimPDF=this.href;return originalClick.call(this);};
   await wait(()=>!$('creation').inert,'Poster drawing not settled');click('savePDF');await ready('Public PDF download requested.');
   const pdf=await (await fetch(savedPDF)).text();ok(pdf.includes('/Count 1 /Kids')&&pdf.includes('/MediaBox [0 0 612 792]'),'Single printable PDF page missing');
-  w.HTMLAnchorElement.prototype.click=originalClick;
-  ok($('legacyText').hidden&&$('copyText').hidden,'Redundant text sharing exposed');check('savedPublic');click('finish');await ready('Fundraiser session cleared.');ok(!$('recoveryWords').children.length&&!$('title').value&&!$('photo').files.length&&$('retainedPhotos').hidden&&!w.localStorage.length&&!w.sessionStorage.length,'Creation session data retained');
+  ok($('legacyText').hidden&&$('copyText').hidden&&$('creationIntro').hidden,'Redundant text or introduction exposed');
+  const claimLink=$('claimLink').value;
+  ok(claimLink===w.location.origin+'/web/index.html#claim-v1='+releaseDate+'.'+address&&!claimLink.includes(words),'Claim link did not contain exact public contract context only');
+  ok(!$('beneficiaryHandoff').hidden&&$('claimCard').width===1240,'Beneficiary handoff card missing');
+  await import('./vendor/jsQR.js');
+  const claimQR=$('claimCard').getContext('2d').getImageData(410,470,420,420);
+  ok(globalThis.jsQR(claimQR.data,claimQR.width,claimQR.height,{inversionAttempts:'dontInvert'})?.data===claimLink,'Claim card QR did not decode to the exact public link');
+  check('savedPublic');click('finish');await ready('Save the beneficiary claim card');
+  click('saveClaimCard');await ready('Beneficiary claim card download requested.');
+  const cardPDF=await (await fetch(claimPDF)).text();
+  const hexLink=Array.from(new TextEncoder().encode(claimLink),x=>x.toString(16).padStart(2,'0')).join('');
+  ok(cardPDF.includes('/Count 1 /Kids')&&cardPDF.includes('/MediaBox [0 0 612 792]')&&cardPDF.toLowerCase().includes(hexLink)&&!cardPDF.includes(words),'Claim card PDF omitted the exact link or leaked recovery words');
+  click('finish');await ready('Fundraiser session cleared.');
+  ok(homeVisits===1&&!$('claimLink').value&&$('claimCard').width===0&&!$('recoveryWords').children.length&&!$('title').value&&!$('photo').files.length&&$('retainedPhotos').hidden&&!w.localStorage.length&&!w.sessionStorage.length,'Creation session data retained or homepage navigation missing');
   phase='release before maturity';
-  click('releaseTab');set('paperDate',releaseDate);set('paperAddress',address);set('paperWords',words);click('loadPaper');await ready('Simulated mainnet recovery verified.');
-  // Fixture destination is the derived mainnet-format funding address of the synthetic package, not a real wallet.
+  w.location.hash=new URL(claimLink).hash;await ready('Enter your 12 secret recovery words.');
+  ok($('claimLookup').hidden&&$('paperContractFields').hidden&&!$('paperRelease').hidden&&$('paperDate').value===releaseDate&&$('paperAddress').value===address&&!w.location.hash,'Claim link did not open words-only recovery');
+  set('paperWords','invalid recovery words');click('loadPaper');await ready('Could not verify');
+  ok($('releaseControls').hidden&&!$('paperWords').value,'Invalid words exposed release or remained visible');
+  set('paperWords',words);click('loadPaper');await ready('Not mature.');
+  ok($('releaseControls').hidden&&!$('claimLocked').hidden&&!$('simulateMaturity').hidden&&$('signRelease').disabled,'Premature release allowed');
+  // Fixture destination: synthetic mainnet-format address, never a real payment.
   const b=w.btcSigner;const destination=b.p2wpkh(b.hex.decode('0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798'),b.NETWORK).address;
-  set('destination',destination);click('reviewRelease');await ready('Not mature');check('releaseApprove');ok($('signRelease').disabled,'Premature release allowed');
   phase='mature and accumulate';
-  await action('mature',address,releaseDate);
+  click('simulateMaturity');await ready('Recovery verified. Enter your receiving wallet address.');
+  ok($('claimLocked').hidden&&!$('releaseControls').hidden,'Mature release did not display receiving wallet');
+  set('destination',destination);
   click('reviewRelease');await ready('Review exact destination');const review=JSON.parse($('releaseReview').textContent);
   ok(review.firstBatch.inputSats===60000&&review.firstBatch.inputs.length===3,'Initial plus two deposits not collected');
   check('releaseApprove');ok($('signRelease').disabled,'Coverage approval missing');check('coverageApprove');
   click('signRelease');await ready('Signed locally, not broadcast.');const release=JSON.parse($('releaseTx').textContent);ok(!$('releaseExport').hasAttribute('href'),'Private signed release download exposed');
   ok(release.inputSats===60000&&release.outputSats+release.feeSats===60000,'Release accounting mismatch');
-  ok($('releaseApproval').hidden&&!$('broadcastRelease').disabled&&$('preflightRelease').hidden,'Separate release submission approval missing');click('broadcastRelease');await ready('Simulated release accepted.');
+  ok($('finishRelease').hidden&&$('releaseApproval').hidden&&!$('broadcastRelease').disabled&&$('preflightRelease').hidden,'Separate release submission approval missing');click('broadcastRelease');await ready('Simulated release accepted.');
   result.dataset.txid=release.txid;result.dataset.net=String(release.outputSats);await action('confirm-release',address);
-  check('savedRelease');click('finishRelease');await ready('Release session cleared.');
+  check('savedRelease');click('finishRelease');await ready('Fundraiser session cleared.');ok(homeVisits===2,'Release finish did not return home');w.HTMLAnchorElement.prototype.click=originalClick;
   ok(!$('releaseExport').hasAttribute('href')&&!$('paperWords').value&&!$('releaseFile').value&&!w.localStorage.length&&!w.sessionStorage.length,'Session data retained');
-  result.textContent='PASS: mainnet-shaped browser lifecycle, simulated confirmed setup + two deposits, no live funding QR, maturity/approval/preflight gates, exact receipt and cleanup';
+  result.textContent='PASS: mainnet-shaped browser lifecycle, simulated confirmed setup + two deposits, beneficiary link/card, words-only claim, no live funding QR, maturity/approval/preflight gates, exact receipt and cleanup';
 }catch(e){result.textContent='FAIL: '+phase+' — '+e.message;}

@@ -67,6 +67,48 @@ export async function sanitizePhoto(file){
     return canvas; // Pixels only. No original file or metadata is retained.
   }finally{bm.close();}
 }
+
+// Preview-only handoff links contain public date and address, never recovery
+// words. A fragment keeps those data out of HTTP request paths and logs.
+export function parsePreviewClaimLink(raw,expectedOrigin){
+  if(typeof raw!=='string'||raw.length>180)fail('Invalid claim link');
+  let u;try{u=new URL(raw);}catch{fail('Invalid claim link');}
+  if(u.protocol!=='http:'||u.hostname!=='127.0.0.1'||!u.port||u.username||u.password||u.search||u.pathname!=='/web/index.html'||(expectedOrigin&&u.origin!==expectedOrigin))fail('Invalid preview claim link');
+  const match=/^#claim-v1=(\d{4}-\d{2}-\d{2})\.([3][1-9A-HJ-NP-Za-km-z]{25,34})$/.exec(u.hash);
+  if(!match)fail('Invalid claim link');
+  const date=match[1],ms=Date.parse(date+'T00:00:00Z');
+  if(!Number.isFinite(ms)||new Date(ms).toISOString().slice(0,10)!==date||ms/1000<500000000||date>'2038-01-18')fail('Invalid release date');
+  return Object.freeze({date,address:match[2],url:u.href});
+}
+export function previewClaimLink(origin,contract){
+  if(contract?.network!=='mainnet')fail('Preview contract required');
+  return parsePreviewClaimLink(origin+'/web/index.html#claim-v1='+contract.date+'.'+contract.address,origin).url;
+}
+export function renderPreviewClaimCard(canvas,link,brand){
+  const claim=parsePreviewClaimLink(link);
+  if(brand?.naturalWidth!==375||brand?.naturalHeight!==211)fail('Brand image unavailable');
+  const W=1240,H=Math.round(W*11/8.5),P=90;canvas.width=W;canvas.height=H;
+  const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);ctx.textBaseline='top';ctx.fillStyle='#a13e13';ctx.font='700 27px system-ui';ctx.fillText('PRIVATE PREVIEW ONLY — NO REAL BITCOIN',P,76);
+  ctx.fillStyle='#264b5c';ctx.font='800 56px system-ui';ctx.fillText('Your fundraiser claim card',P,150);
+  ctx.font='600 34px system-ui';ctx.fillText('Release date: '+claim.date+' · 00:00 UTC',P,246);
+  ctx.font='400 30px system-ui';
+  ctx.fillText('Scan the QR code or open the link to claim Bitcoin.',P,310);
+  ctx.fillText('You will need the 12 secret recovery words separately.',P,358);
+  ctx.fillText('Never write those words on this card.',P,406);
+  const size=420,x=(W-size)/2,y=470;drawQR(ctx,claim.url,x,y,size);
+  ctx.font='600 28px system-ui';ctx.fillStyle='#264b5c';
+  const linkRows=lines(ctx,claim.url,W-2*P);linkRows.forEach((row,i)=>ctx.fillText(row,P,920+i*40));
+  const top=920+linkRows.length*40+34;
+  ctx.font='400 29px system-ui';
+  ctx.fillText('Fundraiser address (for manual recovery):',P,top);
+  ctx.font='600 29px system-ui';ctx.fillText(claim.address,P,top+45);
+  ctx.font='400 25px system-ui';ctx.fillText('Simulation only. This link works on the preview laptop',P,top+110);
+  ctx.fillText('while the private preview is running, not on a public website.',P,top+146);
+  if(top+190>H-245)fail('Claim card overflow');
+  ctx.drawImage(brand,P,H-240,375,211);
+  return [{url:claim.url,x,y,w:size,h:size},{url:claim.url,x:P,y:920,w:W-2*P,h:linkRows.length*40}];
+}
+
 function qrMatrix(value){
   if(typeof globalThis.QRCode!=='function')fail('Local QR library unavailable');
   const holder=document.createElement('div');
@@ -148,11 +190,11 @@ export function renderPoster(canvas,m,photo,brand){
   text(m.story,'400 29px system-ui','#293e48',1.4);gap(28);
   text('Release: '+m.date+' · 00:00 UTC','700 32px system-ui');gap(8);
   text('Claim eligibility depends on Bitcoin consensus.','400 23px system-ui');gap(10);
-  if(m.target){text('Target: '+m.target.toLocaleString('en-US')+' sats','600 30px system-ui');gap(16);}
+  if(m.target){text('Target: '+m.target.toLocaleString('en-US')+' sats','600 30px system-ui');}
   // Equal-sized QR areas and matching labels; no printed tracking URL.
-  const qrTop=y+space(12),qrSize=Math.max(244,space(328)),column=available/2,
+  const qrTop=y+space(4),qrSize=Math.max(244,space(328)),column=available/2,
     leftCenter=P+column/2,rightCenter=leftCenter+column,
-    left=leftCenter-qrSize/2,right=rightCenter-qrSize/2,captionTop=qrTop+qrSize+space(5);
+    left=leftCenter-qrSize/2,right=rightCenter-qrSize/2,captionTop=qrTop+qrSize+Math.max(1,space(2)),captionHeight=Math.ceil(Number(fontFor('800 31px system-ui').match(/\d+/g).at(-1))*1.25);
   operations.push(ctx=>{
     drawQR(ctx,m.funding,left,qrTop,qrSize);drawQR(ctx,m.tracking,right,qrTop,qrSize);
     ctx.save();ctx.fillStyle='#264b5c';ctx.textBaseline='top';ctx.textAlign='center';
@@ -161,8 +203,8 @@ export function renderPoster(canvas,m,photo,brand){
     ctx.fillText('Track Donations',rightCenter,captionTop);
     ctx.restore();
   });
-  links.push({url:m.funding,x:left,y:qrTop,w:qrSize,h:qrSize+space(46)},{url:m.tracking,x:right,y:qrTop,w:qrSize,h:qrSize+space(46)});
-  y=qrTop+qrSize+space(53);
+  links.push({url:m.funding,x:left,y:qrTop,w:qrSize,h:captionTop-qrTop+captionHeight},{url:m.tracking,x:right,y:qrTop,w:qrSize,h:captionTop-qrTop+captionHeight});
+  y=captionTop+captionHeight+space(28);
   text('Funding address: '+m.address,'500 25px system-ui','#264b5c',1.35,available,P,m.funding);gap(10);
   if(m.beneficiaryLink){text('Beneficiary: '+m.beneficiaryLink,'500 23px system-ui','#264b5c',1.35,available,P,m.beneficiaryLink);gap(8);}
   for(let i=0;i<m.references.length;i++){text('Organizer-supplied reference '+(i+1)+': '+m.references[i],'500 23px system-ui','#264b5c',1.35,available,P,m.references[i]);gap(8);}
@@ -211,7 +253,8 @@ export function rasterPDF(jpeg,width,height,links){
   const write=v=>{const b=typeof v==='string'?asBytes(v):v;parts.push(b);length+=b.length;};
   const obj=(id,body,stream)=>{offsets[id]=length;write(id+' 0 obj\n'+body);if(stream){write('\nstream\n');write(stream);write('\nendstream');}write('\nendobj\n');};
   const annotations=links.map((l,i)=>{
-    if(!/^(https:\/\/|bitcoin:)/.test(l.url)||![l.x,l.y,l.w,l.h].every(Number.isFinite)||l.x<0||l.y<0||l.x+l.w>width||l.y+l.h>height)fail('Invalid PDF link');
+    let permitted=/^(https:\/\/|bitcoin:)/.test(l.url);if(!permitted){try{parsePreviewClaimLink(l.url);permitted=true;}catch{}}
+    if(!permitted||![l.x,l.y,l.w,l.h].every(Number.isFinite)||l.x<0||l.y<0||l.x+l.w>width||l.y+l.h>height)fail('Invalid PDF link');
     const rect=[x+l.x*scale,y+(height-l.y-l.h)*scale,x+(l.x+l.w)*scale,y+(height-l.y)*scale].map(n).join(' ');
     return {id:6+i,body:'<< /Type /Annot /Subtype /Link /Rect ['+rect+'] /Border [0 0 0] /A << /S /URI /URI <'+uriHex(l.url)+'> >> >>'};
   });
