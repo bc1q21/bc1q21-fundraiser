@@ -80,6 +80,9 @@ try{
   await unlink(join(journalDir,'unresolved.json'));approval=null;await delay(10100);f.mature(address,date);
   // Fake wall clock is injected ONLY in this disposable synthetic browser.
   await cmd('Page.addScriptToEvaluateOnNewDocument',{source:'Date.now=()=>'+f.wallClock()+';'});
+  // A fragment-only navigation does not start a fresh beneficiary document.
+  // Explicitly leave the organizer page, then navigate to the claim link.
+  await cmd('Page.navigate',{url:'about:blank'});await wait('location.href==="about:blank"');
   await cmd('Page.navigate',{url:claim});await wait(visible('claimEntry')+' && document.getElementById("claimContext").textContent.includes("Release date")');
   await ev('document.getElementById("paperWords").value='+JSON.stringify(words));await click('loadPaper');await wait(visible('releasePaymentSummary'));
   await click('loadPaper');await wait(visible('releaseAuthorization'));if(await ev('document.getElementById("paperWords").value.length')!==0)throw Error('Claim words retained in DOM');
