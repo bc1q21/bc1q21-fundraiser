@@ -54,6 +54,14 @@ def fsyncdir(p):
     fd=os.open(p,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
     try:os.fsync(fd)
     finally:os.close(fd)
+def curl_run(label,*args,input=None,attempts=1):
+    """Only report the fixed probe name and numeric exit code, never headers or credentials."""
+    for i in range(attempts):
+        r=run(*args,input=input,allow=True,timeout=20)
+        if r.returncode==0:return r
+        if i+1<attempts and r.returncode in (7,28,35,52,56,60):
+            time.sleep(1);continue
+        raise Stop(f"curl-{label}-exit-{r.returncode}")
 def rootdir(p,mode=None):
     s=p.lstat()
     require(stat.S_ISDIR(s.st_mode) and s.st_uid==0 and not s.st_mode&0o022 and (mode is None or stat.S_IMODE(s.st_mode)==mode),"directory-identity")
@@ -158,7 +166,7 @@ def health():
     for u in ("nginx","bitcoind","bc1q21.service","certbot.timer"):
         require(run("/usr/bin/systemctl","is-active",u).stdout.strip()==b"active","existing-service-health")
     for url in ("https://www.bc1q21.com/app/","https://professional.bc1q21.com/index.html"):
-        require(run("/usr/bin/curl","-qfsS","--max-time","15","-o","/dev/null","-w","%{http_code}",url,timeout=20).stdout==b"200","existing-product-health")
+        require(curl_run("existing-product","/usr/bin/curl","-qfsS","--max-time","15","-o","/dev/null","-w","%{http_code}",url,attempts=3).stdout==b"200","existing-product-health")
     require(int(re.search(rb"^MemAvailable:\s+(\d+)",Path("/proc/meminfo").read_bytes(),re.M).group(1))>=1024*1024,"memory")
 def dns(ip):
     for i in range(12):
@@ -184,14 +192,15 @@ def account_absent():
     else:raise Stop("group-collision")
 def curl_request(path,*,post=False,origin=ORIGIN,tls=True,ip="127.0.0.1",spoof=None):
     url=(ORIGIN if tls else "http://"+HOST)+path
-    args=["/usr/bin/curl","-q","-sS","--max-time","15","--proto","=https" if tls else "=http",
+    args=["/usr/bin/curl","-q","-sS","--noproxy","*","--max-time","15","--proto","=https" if tls else "=http",
           "--resolve",f"{HOST}:{443 if tls else 80}:{ip}","-D","-","-w","\n%{http_code}",url]
     cfg=""
     if post:
         cfg+='request = "POST"\nheader = "Origin: '+origin+'"\nheader = "Sec-Fetch-Site: same-origin"\nheader = "Content-Type: application/json"\ndata = "{}"\n'
     if spoof:
         cfg+='header = "X-Forwarded-For: '+spoof+'"\nheader = "X-Real-IP: '+spoof+'"\n'
-    r=run(*args,"--config","-",input=cfg.encode())
+    label=("https" if tls else "http")+"-"+("page" if path=="/web/index.html" else "capabilities" if path=="/api/capabilities" else "signer" if path=="/vendor/btc-signer.js" else "invalid-submit" if path=="/api/submit-intent" else "acme")
+    r=curl_run(label,*args,"--config","-",input=cfg.encode(),attempts=5 if not post else 1)
     data,status=r.stdout.rsplit(b"\n",1)
     headers,body=data.split(b"\r\n\r\n",1)
     return int(status),headers.lower(),body
@@ -204,10 +213,18 @@ def listen_reader():
     pid=run("/usr/bin/systemctl","show","--property=MainPID","--value",UNIT).stdout.strip()
     require(re.fullmatch(rb"[1-9]\d*",pid) and len(listen.splitlines())==1 and b"127.0.0.1:18767" in listen and b"pid="+pid+b"," in listen,"reader-loopback")
     require(run("/usr/bin/systemctl","is-active",UNIT).stdout.strip()==b"active","reader-active")
-    r=run("/usr/bin/curl","-q","-sS","--max-time","10","-H","Host: "+HOST,"-o","/dev/null","-w","%{http_code}","http://127.0.0.1:18767/web/index.html")
+    r=curl_run("direct-reader","/usr/bin/curl","-q","-sS","--noproxy","*","--max-time","10","-H","Host: "+HOST,"-o","/dev/null","-w","%{http_code}","http://127.0.0.1:18767/web/index.html",attempts=5)
     require(r.stdout==b"401","private-gateway-no-direct-access")
+def wait_page(predicate,*,spoof=None):
+    # Reload sends a signal; workers serving the new vhost may not be ready yet.
+    # Never weaken certificate validation or retry a payment request.
+    for i in range(10):
+        result=curl_request("/web/index.html",spoof=spoof)
+        if predicate(result):return result
+        if i<9:time.sleep(1)
+    raise Stop("https-page-unexpected-status-"+str(result[0]))
 def probe_tls(payments):
-    status,h,body=curl_request("/web/index.html")
+    status,h,body=wait_page(lambda x:x[0]==200 and b"content-security-policy:" in x[1])
     require(status==200 and b"content-security-policy:" in h and b"cache-control: no-store" in h and b"strict-transport-security:" in h and b"<!doctype html>" in body.lower(),"https-private-page")
     status,h,body=curl_request("/api/capabilities",post=True)
     mode="owner-mainnet-payment-v1" if payments else "owner-mainnet-v1"
@@ -234,8 +251,19 @@ def check_writer(uid,gid):
     else:raise Stop("writer-socket")
     require(run("/usr/bin/systemctl","is-active",WRITER).stdout.strip()==b"active","writer-active")
     require(absent(WRITE_CONTROL/"approval.json") and not any(WRITE_STATE.iterdir()) and not any(PROOF_STATE.iterdir()),"writer-state-not-empty")
+def retained_http_site(http):
+    # Only the exact HTTP-only site left by the preceding failed activation is reusable.
+    require(checked_file(VHOST,0,0o644,32768)==http,"retained-http-site")
+    require(LINK.is_symlink() and LINK.lstat().st_uid==0 and os.readlink(LINK)==str(VHOST),"retained-http-link")
+    for p in (CERT,Path("/etc/letsencrypt/archive")/HOST):rootdir(p)
+    for name in ("fullchain.pem","privkey.pem"):
+        p=CERT/name
+        require(p.is_symlink() and p.lstat().st_uid==0 and p.resolve().parent==Path("/etc/letsencrypt/archive")/HOST and p.is_file(),"retained-certificate")
+    s=RENEWAL.lstat()
+    require(stat.S_ISREG(s.st_mode) and s.st_uid==0 and not s.st_mode&0o022,"retained-renewal")
 def main():
-    require(os.geteuid()==0 and re.fullmatch(r"[1-9][0-9]*",os.environ.get("SUDO_UID","")) and len(sys.argv)==5 and sys.argv[1]=="--owner-approved-private-pilot","explicit-owner-sudo")
+    require(os.geteuid()==0 and re.fullmatch(r"[1-9][0-9]*",os.environ.get("SUDO_UID","")) and len(sys.argv)==5 and sys.argv[1] in ("--owner-approved-private-pilot","--owner-approved-resume-pilot"),"explicit-owner-sudo")
+    resume=sys.argv[1]=="--owner-approved-resume-pilot"
     ip=str(ipaddress.IPv4Address(sys.argv[3]));peer=str(ipaddress.IPv4Address(sys.argv[4]))
     require(ipaddress.ip_address(ip).is_global and ipaddress.ip_address(peer).is_global,"public-ip")
     os.umask(0o077);reader_template,payment_template,writer_template=manifest_verify(Path(sys.argv[2]),int(os.environ["SUDO_UID"]))
@@ -246,29 +274,36 @@ def main():
     try:pwd.getpwnam(WRITEUSER)
     except KeyError:pass
     else:raise Stop("writer-account-collision")
-    for p in (CONF,CONTROL,UNITFILE,WRITERFILE,VHOST,LINK,CERT,RENEWAL,Path("/etc/letsencrypt/archive")/HOST,WRITE_CONTROL,WRITE_STATE,PROOF_STATE,WRITER_SOCKET.parent):
+    for p in (CONF,CONTROL,UNITFILE,WRITERFILE,WRITE_CONTROL,WRITE_STATE,PROOF_STATE,WRITER_SOCKET.parent):
         require(absent(p),"private-namespace-collision")
     for p in (VHOST.parent,LINK.parent,WEBROOT,WEBROOT/".well-known",WEBROOT/".well-known/acme-challenge",UNITFILE.parent):rootdir(p)
+    http=http_block()
+    if resume:retained_http_site(http)
+    else:
+        for p in (VHOST,LINK,CERT,RENEWAL,Path("/etc/letsencrypt/archive")/HOST):require(absent(p),"private-namespace-collision")
     config=run("/usr/sbin/nginx","-T").stdout
-    require(b"include /etc/nginx/sites-enabled/*;" in config and HOST.encode() not in config and b"18767" not in config,"nginx-namespace")
+    require(b"include /etc/nginx/sites-enabled/*;" in config and config.count(HOST.encode())==(http.count(HOST.encode()) if resume else 0) and b"18767" not in config,"nginx-namespace")
     nginx_version=run("/usr/sbin/nginx","-V")
     require(b"--with-http_realip_module" in nginx_version.stdout+nginx_version.stderr,"original-peer-module")
     print("PASS: DNS, existing products and isolated namespace",flush=True)
-    http=http_block();tls_local=tls_block("127.0.0.1");tls_owner=tls_block(peer)
-    vhost=False;linked=False;group=False;reader_user=False;writer_user=False;reader_unit=False;writer_unit=False;control=False;conf=False;cert=False;current=http
+    tls_local=tls_block("127.0.0.1");tls_owner=tls_block(peer)
+    vhost=resume;linked=resume;group=False;reader_user=False;writer_user=False;reader_unit=False;writer_unit=False;control=False;conf=False;cert=resume;current=http
     canary=None
     try:
-        write_new(VHOST,http,0o644);vhost=True;LINK.symlink_to(VHOST);linked=True;fsyncdir(LINK.parent)
-        reload_nginx()
-        marker=secrets.token_hex(24);canary=WEBROOT/".well-known/acme-challenge"/("fundraiser-probe-"+marker)
-        write_new(canary,marker.encode(),0o644)
-        status,_,body=curl_request("/.well-known/acme-challenge/"+canary.name,tls=False,ip=ip)
-        require(status==200 and body==marker.encode(),"acme-webroot-probe")
-        canary.unlink();canary=None
-        run("/usr/bin/certbot","certonly","--non-interactive","--webroot","-w",str(WEBROOT),"--cert-name",HOST,"-d",HOST,"--keep-until-expiring",timeout=180)
-        require((CERT/"fullchain.pem").is_file() and (CERT/"privkey.pem").is_file() and RENEWAL.is_file(),"certificate")
-        cert=True
-        print("PASS: dedicated Fundraiser certificate",flush=True)
+        if resume:
+            print("PASS: existing Fundraiser certificate and HTTP-only site retained",flush=True)
+        else:
+            write_new(VHOST,http,0o644);vhost=True;LINK.symlink_to(VHOST);linked=True;fsyncdir(LINK.parent)
+            reload_nginx()
+            marker=secrets.token_hex(24);canary=WEBROOT/".well-known/acme-challenge"/("fundraiser-probe-"+marker)
+            write_new(canary,marker.encode(),0o644)
+            status,_,body=curl_request("/.well-known/acme-challenge/"+canary.name,tls=False,ip=ip)
+            require(status==200 and body==marker.encode(),"acme-webroot-probe")
+            canary.unlink();canary=None
+            run("/usr/bin/certbot","certonly","--non-interactive","--webroot","-w",str(WEBROOT),"--cert-name",HOST,"-d",HOST,"--keep-until-expiring",timeout=180)
+            require((CERT/"fullchain.pem").is_file() and (CERT/"privkey.pem").is_file() and RENEWAL.is_file(),"certificate")
+            cert=True
+            print("PASS: dedicated Fundraiser certificate",flush=True)
         run("/usr/sbin/groupadd","--system",USER);group=True
         create_user(USER);reader_user=True;r=check_user(USER)
         CONF.mkdir(mode=0o700);conf=True
@@ -282,7 +317,9 @@ def main():
         run("/usr/bin/systemd-analyze","verify",str(UNITFILE),timeout=30)
         run("/usr/bin/systemctl","daemon-reload")
         run("/usr/bin/systemctl","start",UNIT,timeout=80);listen_reader()
+        print("PASS: private reader listening",flush=True)
         replace_owned(VHOST,http,tls_local);current=tls_local;reload_nginx()
+        print("PASS: HTTPS configuration loaded; checking certificate and private route",flush=True)
         probe_tls(False);health()
         print("PASS: read-only HTTPS gateway and direct-access denial",flush=True)
         # Qualify the very same TLS edge locally before opening to the owner IP.
@@ -301,7 +338,7 @@ def main():
         probe_tls(True);health()
         print("PASS: live Core role checks, local payment workflow, no approval or broadcast",flush=True)
         replace_owned(VHOST,tls_local,tls_owner);current=tls_owner;reload_nginx()
-        require(curl_request("/web/index.html",spoof=peer)[0]==403,"non-owner-peer-denial")
+        wait_page(lambda x:x[0]==403,spoof=peer)
         health();check_writer(w.pw_uid,w.pw_gid)
         print("PRIVATE_OWNER_PAYMENT_PILOT_PASS — no browser password, owner network only, no Bitcoin sent",flush=True)
         print("Open https://"+HOST+"/web/index.html",flush=True)
