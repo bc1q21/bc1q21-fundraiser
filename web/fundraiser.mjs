@@ -49,7 +49,10 @@ function fundingSummary(r){
 }
 function releaseSummary(r,b){
   if(!b){show('releasePaymentSummary',false);return;}
-  payment('releasePaymentSummary',[addressRow('Receiving address',r.destination),
+  payment('releasePaymentSummary',mainnetRehearsal?[
+    addressRow('Receiving wallet address',r.destination),['Fundraiser amount available',fmt(b.inputSats)],
+    ['Bitcoin mining fee',fmt(b.feeSats)],['Your wallet will receive',fmt(b.outputSats)]
+  ]:[addressRow('Receiving address',r.destination),
     ['Verified amount available in this payment',fmt(b.inputSats)],['Bitcoin mining fee',fmt(b.feeSats)],
     ['Additional bc1q21 fee',fmt(0)],['Your wallet receives',fmt(b.outputSats)]]);
 }
@@ -113,7 +116,7 @@ if(mainnetRehearsal){
   visibleWords.rows=3; $('paperWords').replaceWith(visibleWords);
   const claimActions=$('loadPaper').parentElement;
   claimActions.before($('claimLocked'),$('releasePaymentSummary'),$('coverageWarning'));
-  $('coverageWarning').textContent='Continue releases the verified Bitcoin shown above to your wallet, minus the mining fee. Other deposits may remain; keep your claim link and recovery words.';
+  $('coverageWarning').textContent='Click Continue to send the amount shown to your wallet. Other donations may remain or become available later.';
   $('manualClaim').append($('paperContractFields'));
   $('destination').parentElement.firstChild.textContent='Receiving Bitcoin wallet address (simulation only)';
   $('destination').readOnly=true;show('walletFields',false);
@@ -130,7 +133,7 @@ if(mainnetRehearsal){
   $('coverageNext').textContent='A payment may take time to confirm. Keep your recovery words in case other deposits arrive.';
 
 }
-let epoch=0,busy=false,active='creation',stage=1,recovery=null,contract=null,campaign=null,photos=[],draft=null;
+let epoch=0,busy=false,returningHome=false,active='creation',stage=1,recovery=null,contract=null,campaign=null,photos=[],draft=null;
 let simulationQuote=null,simulationAttempted=false,simulationVerified=false;
 let claimTimer=null,claimAttempted=false,claimStatusExpected=null;
 let fundingReview=null,fundingTx=null,claimReview=null,posterLinks=[],publicData=null;
@@ -161,7 +164,10 @@ const detailFields=['title','beneficiary','story','date','target','beneficiaryLi
 function disposePhotos(list){for(const item of list){if(item){item.width=0;item.height=0;}}}
 function showRetainedPhotos(){show('retainedPhotos',mainnetRehearsal&&photos.length>0);$('photoCount').textContent=photos.length?photos.length+' saved photo'+(photos.length===1?'':'s')+' for this session.':'';}
 $('removePhotos').onclick=()=>{if(stage!==1||busy)return;disposePhotos(photos);photos=[];$('photo').value='';showRetainedPhotos();};
-function clear(to=active){
+function clear(to=active,leaving=false){
+  returningHome=leaving;
+  // Never expose a reset creation or claim screen while navigating home.
+  if(leaving){show('creation',false);show('release',false);}
   clearTimeout(claimTimer);claimTimer=null;claimAttempted=false;claimStatusExpected=null;
   epoch++;sessionAbort.abort();sessionAbort=new AbortController();busy=false;$('creation').inert=false;$('release').inert=false;
   for(const id of [...urls.keys()])revoke(id);
@@ -178,10 +184,10 @@ function clear(to=active){
   for(const id of ['contractAddress','contractDate','fundAddress','fundReview','fundTx','releaseContract','releaseReview','releaseTx'])$(id).textContent='';
   $('publicText').value='';for(const id of [...fundFields,...releaseFields])$(id).disabled=false;
   invalidateFund();show('fundCoverageWarning',false);invalidateClaim();for(const id of ['broadcastFund','broadcastRelease'])$(id).disabled=true;for(const id of ['preflightFund','preflightRelease'])$(id).disabled=false;show('fundRelay',false);show('releaseRelay',false);show('fundSigned',false);$('fundComplete').textContent='Payment prepared locally. Nothing has been sent yet.';$('releaseComplete').textContent='Release prepared locally. Nothing has been sent yet.';show('verifyReceipt',!mainnetRehearsal);show('changeNotice',false);$('changeNotice').textContent='';show('releaseControls',false);show('releaseSigned',false);show('coverageWarning',false);show('coverageNext',false);show('cancel',false);
-  active=to;show('creation',to==='creation');show('release',to==='release');$('createTab').classList.toggle('current',to==='creation');$('releaseTab').classList.toggle('current',to==='release');showStep(1);
+  active=to;show('creation',!leaving&&to==='creation');show('release',!leaving&&to==='release');$('createTab').classList.toggle('current',to==='creation');$('releaseTab').classList.toggle('current',to==='release');showStep(1);
   if(mainnetRehearsal){
-    $('releasePanelTitle').textContent='Claim your fundraiser gift';show('previewClaimResult',false);show('checkClaimStatus',false);show('previewClaimThanks',false);$('previewClaimNotice').textContent='';$('previewClaimAmount').textContent='';$('previewClaimGuidance').textContent='';$('loadPaper').disabled=false;show('claimLookup',true);show('claimContext',false);$('claimContext').textContent='';show('paperRelease',false);show('claimLocked',false);
-    show('paperContractFields',true);show('simulateMaturity',false);$('simulateMaturity').disabled=false;
+    $('releasePanelTitle').textContent='Claim your fundraiser gift';show('previewClaimResult',false);show('checkClaimStatus',false);show('previewClaimLateDonations',false);show('previewClaimThanks',false);$('previewClaimNotice').textContent='';$('previewClaimAmount').textContent='';$('previewClaimGuidance').textContent='';$('loadPaper').disabled=false;show('claimLookup',true);show('claimContext',false);$('claimContext').textContent='';show('paperRelease',false);show('claimLocked',false);
+    show('paperContractFields',true);show('simulateMaturity',false);show('recheckMaturity',true);$('simulateMaturity').disabled=false;
     show('finishRelease',false);$('finishRelease').disabled=true;show('releaseFinishBack',false);$('savedRelease').parentElement.hidden=false;show('releaseSignedHelp',true);
     $('release').querySelector('.intro').hidden=false;$('manualClaim').open=false;
   }
@@ -190,13 +196,14 @@ function clear(to=active){
 function hasSession(){return recovery||contract||campaign||photos.length||draft||fundingTx||claimReview||claimMeta||detailFields.some(id=>$(id).value)||$('permission').checked||value('firstContribution')!=='10,000'||['photo','releaseFile','paperWords'].some(id=>$(id).value);}
 function switchTo(to){if(mainnetRehearsal||busy)return;if(to===active)return;if(hasSession()&&!confirm('Clear this session? Keep your recovery information, especially if funds were sent.'))return;clear(to);}
 function goHome(){
-  clear('creation');status('Fundraiser session cleared. Your downloaded files remain under your control.');
+  if(returningHome)return;
+  clear('creation',true);status('Fundraiser session cleared. Returning to bc1q21…');
   const link=document.createElement('a');link.href='https://www.bc1q21.com/';link.rel='noreferrer';link.click();
 }
 $('createBack').onclick=()=>{if(!mainnetRehearsal||busy||stage!==1)return;if(hasSession()&&!confirm('Return to the bc1q21 homepage and discard these unsaved details?'))return;goHome();};
 $('createTab').onclick=()=>switchTo('creation');$('releaseTab').onclick=()=>switchTo('release');
 $('cancel').onclick=()=>{if(confirm('Clear this session? Unsaved campaign and recovery data will be lost. Keep your recovery words, especially if funds were sent.')){clear();status('Session cleared. Keep your recovery information.');}};
-addEventListener('pagehide',()=>clear());
+addEventListener('pagehide',()=>clear(active,returningHome));
 addEventListener('pageshow',e=>{if(e.persisted)clear();});
 addEventListener('beforeunload',e=>{if(recovery&&stage!==1){e.preventDefault();e.returnValue='';}});
 async function readFile(id,max=128000000){
@@ -406,7 +413,7 @@ function readClaimFragment(){
 // screen. Typing, verifying or moving the fixture clock never submits.
 async function refreshClaimMaturity(guard){
   if(!mainnetRehearsal||!contract||!recovery||claimAttempted)throw Error('Recovery required');
-  invalidateClaim();show('coverageWarning',false);$('loadPaper').disabled=true;
+  invalidateClaim();show('coverageWarning',false);$('loadPaper').disabled=true;show('recheckMaturity',true);
   const snapshot=await node.releaseWindow(contract.address);guard();
   const mtp=snapshot.tip?.medianTimePast;
   if(!Number.isSafeInteger(mtp))throw Error('Release status unavailable');
@@ -421,9 +428,12 @@ async function refreshClaimMaturity(guard){
     claimReview=null;
   }
   show('claimLocked',true);show('simulateMaturity',!mature&&hasOutputs&&!$('simulateMaturity').disabled);
-  $('claimLocked').querySelector('strong').textContent=!mature?'Not ready to release yet.':'No verified Bitcoin available to release right now.';
-  $('claimLocked').querySelector('p').textContent=!mature?'Your Bitcoin is safely locked until the release date and the Bitcoin network permits release.':'Other deposits may remain. Keep your claim link and recovery words and check again later.';
-  status(!mature?'Not mature. Your Bitcoin remains locked.':'No verified Bitcoin available to release right now.');
+  show('recheckMaturity',mature);
+  const dateReached=Date.now()>=contract.locktime*1000;
+  $('claimLocked').querySelector('strong').textContent=!mature?(hasOutputs?'Your gift is safely waiting for you.':'Your gift is not yet available.'):'No verified Bitcoin available to release right now.';
+  $('claimLocked').querySelector('p').textContent=!mature?(dateReached?'Your release date has arrived, but the Bitcoin network has not unlocked your gift yet. Please try again shortly.':'Your release date has not yet been reached. Please return on or after the release date shown above to claim your Bitcoin.'):'Other deposits may remain. Keep your claim link and recovery words and check again later.';
+  // Avoid duplicating the inline message below the navigation buttons.
+  status('');
 }
 async function preparePreviewClaim(guard){
   checkLive();if(!mainnetRehearsal||active!=='release'||claimAttempted||$('paperRelease').hidden)return;
@@ -435,7 +445,7 @@ async function preparePreviewClaim(guard){
   recovery={...candidate,rehearsal:true};contract=mainnet.checkMainnetPrivatePackage(recovery);
   claimMeta={date:candidate.date,address:candidate.address};
   show('claimContext',true);$('claimContext').textContent='Release date: '+contract.date+' · 00:00 UTC';
-  show('claimLocked',true);show('simulateMaturity',false);
+  show('claimLocked',true);show('simulateMaturity',false);show('recheckMaturity',true);
   $('claimLocked').querySelector('strong').textContent='Checking release eligibility…';
   $('claimLocked').querySelector('p').textContent='Checking the verified deposits for your fundraiser.';
   status('Checking your fundraiser…');
@@ -454,9 +464,10 @@ const schedulePreviewClaim=()=>{
 };
 bind('simulateMaturity',async guard=>{
   if(!mainnetRehearsal||!contract||!recovery||claimAttempted||$('simulateMaturity').disabled)throw Error('Invalid simulation');
-  $('simulateMaturity').disabled=true;await node.simulateMaturity(contract.address,contract.date);guard();await refreshClaimMaturity(guard);
+  $('simulateMaturity').disabled=true;show('recheckMaturity',true);await node.simulateMaturity(contract.address,contract.date);guard();await refreshClaimMaturity(guard);
 },'Simulation stopped or uncertain. Check the release status again; do not repeat the simulation.');
 bind('recheckMaturity',refreshClaimMaturity,prepareClaimError);
+const pendingWalletGuidance='In your BlueWallet, or whichever Bitcoin wallet you have chosen, your funds may appear as pending until the transaction is confirmed. Confirmation may take a few minutes, several hours, or occasionally longer.';
 function showPreviewClaimResult(title,message,accepted=false){
   show('claimLookup',false);show('paperRelease',false);show('releaseControls',false);show('claimContext',false);show('releaseSigned',false);show('cancel',false);
   $('release').querySelector('.intro').hidden=true;
@@ -465,7 +476,7 @@ function showPreviewClaimResult(title,message,accepted=false){
   $('previewClaimNotice').textContent=title;
   $('previewClaimAmount').textContent=accepted?'Sent to your wallet: '+fmt(releaseTx.outputSats):'';
   $('previewClaimGuidance').textContent=message;
-  show('previewClaimThanks',accepted);show('checkClaimStatus',Boolean(claimStatusExpected));show('previewClaimResult',true);window.scrollTo(0,0);
+  show('previewClaimLateDonations',accepted);show('previewClaimThanks',accepted);show('checkClaimStatus',Boolean(claimStatusExpected));show('previewClaimResult',true);window.scrollTo(0,0);
 }
 async function claimPreview(guard){
   clearTimeout(claimTimer);claimTimer=null;
@@ -496,7 +507,7 @@ async function claimPreview(guard){
   try{await node.broadcast(tx);guard();}
   catch{guard();showPreviewClaimResult('Submission could not be confirmed.','Do not submit again. Check status or your receiving wallet before trying again.');status('Submission uncertain. Check status before retrying.');return;}
   releaseAcknowledged=true;
-  showPreviewClaimResult('Simulated release submitted — waiting for confirmation.','In the live version, your Bitcoin may appear as pending in your wallet. Confirmation can take minutes or longer. No real Bitcoin was broadcast.',true);
+  showPreviewClaimResult('Simulated release submitted — waiting for confirmation.',pendingWalletGuidance,true);
   status('Simulated release accepted. No Bitcoin was broadcast.');
 }
 bind('checkClaimStatus',async guard=>{
@@ -504,7 +515,7 @@ bind('checkClaimStatus',async guard=>{
   const r=await node.simulatedReleaseStatus(claimStatusExpected.txid);guard();
   if(r.value!==claimStatusExpected.value||r.scriptPubKey!==claimStatusExpected.scriptPubKey)throw Error('Exact output mismatch');
   releaseAcknowledged=true;
-  showPreviewClaimResult(r.confirmed?'Simulated payment confirmed.':'Simulated payment pending confirmation.','This is a test transaction only; it cannot be viewed on the public mempool. In the live version, check your wallet or the transaction on mempool.space.',true);
+  showPreviewClaimResult(r.confirmed?'Simulated payment confirmed.':'Simulated payment pending confirmation.',r.confirmed?'This simulated transaction is confirmed. No real Bitcoin was broadcast.':pendingWalletGuidance,true);
   status(r.confirmed?'Simulated confirmation verified.':'Simulated payment pending.');
 },'Unable to verify confirmation right now. Check again later; do not submit again.');
 $('previewClaimFinish').onclick=()=>{if(mainnetRehearsal&&!busy&&claimAttempted&&!$('previewClaimResult').hidden)goHome();};

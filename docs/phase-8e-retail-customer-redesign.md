@@ -172,3 +172,27 @@ changes are isolated to the explicit mainnet-shaped rehearsal.
   transactions. Real status/explorer integration and device/wallet tests
   remain separate live acceptance gates. Creation and all other tools remain
   unchanged.
+
+## Final owner wording and exit polish (fixture only)
+- A verified locked gift has a reassuring inline message referring to the
+  release date already displayed. The duplicate status and Check again
+  control are hidden while locked; the synthetic maturity control is
+  retained only in the fixture. If wall-clock date has arrived but the
+  consensus lock is still active, explain that network eligibility is
+  pending. Never imply that unverified deposits were found.
+- The eligible quote uses four rows: receiving wallet address, fundraiser
+  amount available, mining fee and wallet receipt. Omit the zero setup fee
+  at release; no fee or transaction logic changes. Keep the incomplete
+  coverage qualification in the explicit Continue notice.
+- Accepted submission uses the existing simulation marker and plain
+  BlueWallet/compatible wallet pending-confirmation guidance, without
+  implying that confirmation timing is guaranteed. Explain why a donation
+  QR may still receive late contributions and how to use the original
+  claim link and words again. Status check remains synthetic; a real
+  transaction link is a separate live qualification.
+- Finish clears all existing in-memory and DOM session data before direct
+  homepage navigation, hiding both application panels during navigation,
+  including pagehide. BFCache restoration resets to a clean creation
+  screen. No intermediate page is rendered by the app. The browser test
+  observes hidden panels at navigation and during simulated pagehide.
+  Physical browser navigation timing is still owner acceptance.
