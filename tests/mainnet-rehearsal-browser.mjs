@@ -111,24 +111,37 @@ try{
   phase='release before maturity';
   w.location.hash=new URL(claimLink).hash;await ready('Enter your 12 secret recovery words.');
   ok($('workflowNav').hidden&&$('claimLookup').hidden&&$('paperContractFields').hidden&&!$('paperRelease').hidden&&$('paperDate').value===releaseDate&&$('paperAddress').value===address&&!w.location.hash,'Claim link did not open words-only recovery');
+  ok($('release').querySelector('.intro h1').textContent==='Your fundraiser gift'&&!$('walletSetup').hidden&&$('walletSetup').textContent.includes('same 12 secret recovery words')&&$('walletSetup').querySelector('a[href="https://bluewallet.io/"]')&&$('walletSetup').querySelector('a[href="https://bluewallet.io/docs/import-wallet/"]'),'Friendly wallet setup or trusted guide missing');
+  frame.width=390;await new Promise(r=>setTimeout(r,100));
+  ok(d.documentElement.scrollWidth<=frame.clientWidth+2,'Mobile welcome page overflow');
+  frame.width=1200;
   set('paperWords','invalid recovery words');click('loadPaper');await ready('Could not verify');
   ok($('releaseControls').hidden&&!$('paperWords').value,'Invalid words exposed release or remained visible');
   set('paperWords',words);click('loadPaper');await ready('Not mature.');
   ok($('releaseControls').hidden&&!$('claimLocked').hidden&&!$('simulateMaturity').hidden&&$('signRelease').disabled,'Premature release allowed');
-  // Fixture destination: synthetic mainnet-format address, never a real payment.
-  const b=w.btcSigner;const destination=b.p2wpkh(b.hex.decode('0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798'),b.NETWORK).address;
+  // Compare to Retail's independent explicit BIP84 path from the original
+  // synthetic words, rather than trusting the UI's hidden field or helper.
+  const b=w.btcSigner;
+  const {HDKey}=await import('../vendor/bip32.bundle.js'),{bip39}=await import('../vendor/bip39.bundle.js');
+  const seed=bip39.mnemonicToSeedSync(words),root=HDKey.fromMasterSeed(seed);
+  const account=root.derive("m/84'/0'/0'"),external=account.deriveChild(0),child=external.deriveChild(1);
+  const destination=b.p2wpkh(new w.Uint8Array(child.publicKey),b.NETWORK).address;
+  const expectedScript=b.hex.encode(b.OutScript.encode(b.Address(b.NETWORK).decode(destination)));
+  seed.fill(0);for(const k of [child,external,account,root])k.wipePrivateData();
   phase='mature and accumulate';
-  click('simulateMaturity');await ready('Recovery verified. Enter your receiving wallet address.');
-  ok($('claimLocked').hidden&&!$('releaseControls').hidden,'Mature release did not display receiving wallet');
-  set('destination',destination);
-  click('reviewRelease');await ready('Review exact destination');const review=JSON.parse($('releaseReview').textContent);
+  click('simulateMaturity');await ready('Review exact destination');
+  ok($('claimLocked').hidden&&!$('releaseControls').hidden&&$('walletFields').hidden&&$('destination').readOnly&&$('reviewReleaseNav').hidden&&!$('releaseApproval').hidden,'Mature release did not automatically review the derived wallet');
+  const review=JSON.parse($('releaseReview').textContent);
+  ok(review.destination===destination&&$('releasePaymentSummary').textContent.includes(destination),'Derived receiving address differs from Retail');
   ok(review.firstBatch.inputSats===60000&&review.firstBatch.inputs.length===3,'Initial plus two deposits not collected');
+  $('destination').value=b.p2wpkh(b.hex.decode('0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798'),b.NETWORK).address;
+  ok($('destination').value!==destination,'Test alternate address accidentally matches');
   check('releaseApprove');ok($('signRelease').disabled,'Coverage approval missing');check('coverageApprove');
   click('signRelease');await ready('Signed locally, not broadcast.');const release=JSON.parse($('releaseTx').textContent);ok(!$('releaseExport').hasAttribute('href'),'Private signed release download exposed');
-  ok(release.inputSats===60000&&release.outputSats+release.feeSats===60000,'Release accounting mismatch');
+  ok(release.inputSats===60000&&release.outputSats+release.feeSats===60000&&release.destination===destination,'Release accounting or derived destination mismatch');
   ok($('finishRelease').hidden&&$('releaseApproval').hidden&&!$('broadcastRelease').disabled&&$('preflightRelease').hidden,'Separate release submission approval missing');click('broadcastRelease');await ready('Simulated release accepted.');
-  result.dataset.txid=release.txid;result.dataset.net=String(release.outputSats);await action('confirm-release',address);
+  result.dataset.txid=release.txid;result.dataset.net=String(release.outputSats);result.dataset.expectedScript=expectedScript;await action('confirm-release',address);
   check('savedRelease');click('finishRelease');await ready('Fundraiser session cleared.');ok(homeVisits===2,'Release finish did not return home');w.HTMLAnchorElement.prototype.click=originalClick;
   ok(!$('releaseExport').hasAttribute('href')&&!$('paperWords').value&&!$('releaseFile').value&&!w.localStorage.length&&!w.sessionStorage.length,'Session data retained');
-  result.textContent='PASS: mainnet-shaped browser lifecycle, simulated confirmed setup + two deposits, separate poster and beneficiary card, confirmed Finish, safe Back, words-only claim, no live funding QR, maturity/approval/preflight gates, exact receipt and cleanup';
+  result.textContent='PASS: mainnet-shaped browser lifecycle, simulated confirmed setup + two deposits, separate poster and beneficiary card, confirmed Finish, safe Back, friendly words-only claim and Retail-derived receiving address, no live funding QR, maturity/approval/preflight gates, exact receipt and cleanup';
 }catch(e){result.textContent='FAIL: '+phase+' — '+e.message;}

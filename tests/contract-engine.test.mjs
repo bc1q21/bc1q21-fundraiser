@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createHash, createPublicKey, verify} from 'node:crypto';
+import {createHash, createPublicKey, createHmac, createECDH, pbkdf2Sync, verify} from 'node:crypto';
 globalThis.window=globalThis; // Only the Node test adapter; actual browser has window.
-const { createContract, reconstructContract, recoverContract, fundingAddress,
+const { createContract, reconstructContract, recoverContract, fundingAddress, retailReleaseAddress,
   reviewRelease, signReviewedRelease }=await import('../src/contract-engine.mjs');
 const {btcSigner:b}=globalThis;
 const {hex}=b;
@@ -45,6 +45,34 @@ test('fresh 128-bit mnemonic, private/public separation, deterministic recovery,
   assert.throws(()=>recoverContract({...recovery,derivationPath:"m/84'/0'/0'/1/1"}));
   assert.throws(()=>createContract({date:'2030-01-01',network:'regtest',medianTimePast:contract.locktime,nowMs:contract.locktime*1000}));
 });
+// Independent BIP39/BIP32 implementation with Node/OpenSSL crypto, no
+// derivation helper from the browser's pinned libraries. Random test-only words.
+test('Retail receiving address derives the second BIP84 external key from the verified original words',()=>{
+  const c=createContract({date:'2030-01-01',network:'mainnet',medianTimePast:1800000000,nowMs:1800000000000});
+  const seed=pbkdf2Sync(c.recovery.words.normalize('NFKD'),'mnemonic',2048,64,'sha512');
+  const hmac=(key,data)=>createHmac('sha512',key).update(data).digest();
+  const compressed=key=>{const ec=createECDH('secp256k1');ec.setPrivateKey(key);return ec.getPublicKey(null,'compressed');};
+  const n=BigInt('0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141');
+  let pair=hmac('Bitcoin seed',seed);seed.fill(0);
+  let key=Buffer.from(pair.subarray(0,32)),chain=Buffer.from(pair.subarray(32));pair.fill(0);
+  try{
+    for(const index of [0x80000054,0x80000000,0x80000000,0,1]){
+      const idx=Buffer.alloc(4);idx.writeUInt32BE(index);
+      const prefix=index>=0x80000000?Buffer.concat([Buffer.alloc(1),key]):compressed(key);
+      const next=hmac(chain,Buffer.concat([prefix,idx]));
+      const sum=(BigInt('0x'+next.subarray(0,32).toString('hex'))+BigInt('0x'+key.toString('hex')))%n;
+      key.fill(0);chain.fill(0);prefix.fill(0);
+      key=Buffer.from(sum.toString(16).padStart(64,'0'),'hex');chain=Buffer.from(next.subarray(32));next.fill(0);
+    }
+    const expected=b.p2wpkh(compressed(key),b.NETWORK).address;
+    assert.equal(retailReleaseAddress(c.recovery),expected);
+    assert.notEqual(expected,fundingAddress(c.recovery));
+    assert.notEqual(expected,c.contract.address);
+    assert.throws(()=>retailReleaseAddress({...c.recovery,words:other.recovery.words}));
+    assert.throws(()=>retailReleaseAddress({...c.recovery,address:other.contract.address}));
+  }finally{key.fill(0);chain.fill(0);}
+});
+
 test('six independent actual serialized parents, all signed, exact single output and fees, independent OpenSSL ECDSA verification',()=>{
   const inputs=[10726,10458,12543,17048,15377,9147].map((v,i)=>fixture(i+1,v,true,i%2===0));
   const snapshot=snap(inputs), approval=review(snapshot), result=sign(snapshot,approval);

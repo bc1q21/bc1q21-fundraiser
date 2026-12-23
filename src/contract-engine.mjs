@@ -17,6 +17,9 @@ const MAX_PARENT_BYTES = 1000000;
 const MAX_INPUTS = 500;
 const KEY_PATH = [0x80000054,0x80000000,0x80000000,1,0];
 const FUNDING_PATH = [0x80000054,0x80000000,0x80000000,0,0];
+// Retail's second BIP84 external receiving address. Distinct from the
+// temporary funding wallet and the time-locked signing key.
+const RETAIL_RELEASE_PATH = [0x80000054,0x80000000,0x80000000,0,1];
 const fail = message => { throw new Error(message); };
 
 function networkFor(name) {
@@ -86,6 +89,13 @@ export function recoverContract(recovery) {
 export function fundingAddress(recovery) {
   const c=recoverContract(recovery);
   return withKey(recovery.words,FUNDING_PATH,key=>btc.p2wpkh(key.publicKey,networkFor(c.network)).address);
+}
+
+// Verify the original contract before deriving a receiving wallet address.
+// No recovery word or key leaves the local caller.
+export function retailReleaseAddress(recovery) {
+  const c=recoverContract(recovery);
+  return withKey(recovery.words,RETAIL_RELEASE_PATH,key=>btc.p2wpkh(key.publicKey,networkFor(c.network)).address);
 }
 
 function canonicalPublicContract(contract) {

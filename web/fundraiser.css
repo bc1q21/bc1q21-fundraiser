@@ -88,3 +88,5 @@ details.wide{margin-top:0}details>summary+label{margin-top:14px}
 
 .customer-preview #finishConfirmation ul{padding-left:1.35rem;margin:0 0 1.5rem}.customer-preview #finishConfirmation li{margin-bottom:.6rem}
 @media(max-width:420px){.customer-preview .steps .step-name{font-size:.72rem;overflow-wrap:anywhere}}
+
+.customer-preview #walletSetup h3{font-size:1.12rem;line-height:1.3;margin:1rem 0 .5rem}.customer-preview #walletSetup p{margin:.5rem 0 .85rem}.customer-preview #walletSetup a{color:var(--bc1q-blue);text-decoration:underline}

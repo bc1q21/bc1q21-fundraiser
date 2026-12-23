@@ -1,4 +1,4 @@
-import {createContract,fundingAddress,reviewInitialFunding,signReviewedInitialFunding,reviewRelease,signReviewedRelease,reviewCorroboratedRegtestRelease,signCorroboratedRegtestRelease,reviewCorroboratedRegtestInitialFunding,signCorroboratedRegtestInitialFunding,reviewCorroboratedMainnetRelease,signCorroboratedMainnetRelease,reviewCorroboratedMainnetInitialFunding,signCorroboratedMainnetInitialFunding} from '../src/contract-engine.mjs';
+import {createContract,fundingAddress,retailReleaseAddress,reviewInitialFunding,signReviewedInitialFunding,reviewRelease,signReviewedRelease,reviewCorroboratedRegtestRelease,signCorroboratedRegtestRelease,reviewCorroboratedRegtestInitialFunding,signCorroboratedRegtestInitialFunding,reviewCorroboratedMainnetRelease,signCorroboratedMainnetRelease,reviewCorroboratedMainnetInitialFunding,signCorroboratedMainnetInitialFunding} from '../src/contract-engine.mjs';
 import {campaignData,publicMaterial,shareText,sanitizePhoto,renderPoster,rasterPDF,drawQR,satsNumber,parsePreviewClaimLink,previewClaimLink,renderPreviewClaimCard} from './materials.mjs';
 import {TEST_NETWORK,testFeeAddress,checkPrivatePackage,verifySavedPackage,privateCard,verifyFundingReceipt,verifyExactRegtestFundingReceipt,recoverPaper} from './workflow.mjs';
 
@@ -100,14 +100,15 @@ if(mainnetRehearsal){
   $('sharePanel').querySelector('p').textContent='Download or share your public poster. Keep the 12 secret recovery words private between you and the beneficiary.';
   show('copyText',false);show('legacyText',false);
   show('sharePoster',false);
-  $('release').querySelector('.intro>p:last-child').textContent='Once your fundraiser’s release date has been reached, enter your 12 secret recovery words to claim your Bitcoin.';
-  $('releasePanelTitle').textContent='Release your Bitcoin';
+  $('release').querySelector('.intro h1').textContent='Your fundraiser gift';
+  $('release').querySelector('.intro>p:last-child').textContent='People have come together to support you. Once your fundraiser’s release date has been reached, you can claim the Bitcoin raised for you.';
+  $('releasePanelTitle').textContent='Claim your fundraiser gift';
   $('paperRelease').querySelector('summary').hidden=true;
-  $('paperRelease').querySelector('p').textContent='Enter the 12 secret recovery words in order, separated by a space. Simulation only — never enter real recovery words.';
+  show('walletSetup',true);$('paperInstructions').textContent='Once your wallet is ready, enter the same 12 secret recovery words below, in the correct order, with a space between each word. Then click Continue.';
   $('paperWords').parentElement.firstChild.textContent='12 secret recovery words';
   $('manualClaim').append($('paperContractFields'));
   $('destination').parentElement.firstChild.textContent='Receiving Bitcoin wallet address (simulation only)';
-  $('destination').closest('.fields').querySelector('details').hidden=true;
+  $('destination').readOnly=true;show('walletFields',false);
   for(const [back,next] of [['claimBack','loadPaper'],['walletBack','reviewRelease'],['reviewBack','signRelease'],['releaseFinishBack','finishRelease']]){
     show(back,true);$(back).nextElementSibling.hidden=false;$(next).className='btn-primary';$(next).textContent=next==='finishRelease'?'Finish':'Continue';
   }
@@ -143,7 +144,7 @@ const showStep=n=>{stage=n;for(let i=1;i<=(mainnetRehearsal?5:4);i++){const step
   if(mainnetRehearsal)window.scrollTo(0,0);};
 function invalidateFund(){$('fundCoverageApprove').checked=false;$('fundCoverageApprove').disabled=true;show('fundCoverageApproveLabel',false);fundingReview=null;$('fundReview').textContent='';show('paymentSummary',false);show('fundDetails',false);show('fundApproval',false);show('reviewFund',true);$('fundApprove').checked=false;$('fundFresh').value='';$('signFund').disabled=true;}
 function invalidateClaim(){
-  claimReview=null;if(mainnetRehearsal){show('walletFields',true);show('reviewReleaseNav',true);} $('releaseReview').textContent='';show('releasePaymentSummary',false);show('releaseDetails',false);show('releaseApproval',false);show('reviewRelease',true);$('releaseApprove').checked=false;$('releaseFresh').value='';$('signRelease').disabled=true;
+  claimReview=null;if(mainnetRehearsal){show('walletFields',false);show('reviewReleaseNav',true);} $('releaseReview').textContent='';show('releasePaymentSummary',false);show('releaseDetails',false);show('releaseApproval',false);show('reviewRelease',true);$('releaseApprove').checked=false;$('releaseFresh').value='';$('signRelease').disabled=true;
   $('coverageApprove').checked=false;$('coverageApprove').disabled=true;show('coverageApproveLabel',false);show('coverageSummary',false);
   for(const id of ['coverageGross','coverageFees','coverageNet','coverageCounts','coverageDeferred'])$(id).textContent='';
 }
@@ -169,7 +170,7 @@ function clear(to=active){
   invalidateFund();show('fundCoverageWarning',false);invalidateClaim();for(const id of ['broadcastFund','broadcastRelease'])$(id).disabled=true;for(const id of ['preflightFund','preflightRelease'])$(id).disabled=false;show('fundRelay',false);show('releaseRelay',false);show('fundSigned',false);$('fundComplete').textContent='Payment prepared locally. Nothing has been sent yet.';$('releaseComplete').textContent='Release prepared locally. Nothing has been sent yet.';show('verifyReceipt',!mainnetRehearsal);show('changeNotice',false);$('changeNotice').textContent='';show('releaseControls',false);show('releaseSigned',false);show('coverageWarning',false);show('coverageNext',false);show('cancel',false);
   active=to;show('creation',to==='creation');show('release',to==='release');$('createTab').classList.toggle('current',to==='creation');$('releaseTab').classList.toggle('current',to==='release');showStep(1);
   if(mainnetRehearsal){
-    show('claimLookup',true);show('claimContext',false);$('claimContext').textContent='';show('paperRelease',false);show('claimLocked',false);
+    $('releasePanelTitle').textContent='Claim your fundraiser gift';show('claimLookup',true);show('claimContext',false);$('claimContext').textContent='';show('paperRelease',false);show('claimLocked',false);
     show('paperContractFields',true);show('simulateMaturity',false);$('simulateMaturity').disabled=false;
     show('finishRelease',false);$('finishRelease').disabled=true;show('releaseFinishBack',false);$('savedRelease').parentElement.hidden=false;show('releaseSignedHelp',true);
     $('release').querySelector('.intro').hidden=false;$('manualClaim').open=false;
@@ -401,7 +402,11 @@ async function refreshClaimMaturity(guard){
   $('claimLocked').querySelector('strong').textContent=!mature?'Not ready to release yet.':'No verified deposits available right now.';
   $('claimLocked').querySelector('p').textContent=!mature?'The Bitcoin remains locked until the release date is reached and the Bitcoin network permits release.':'Other deposits may remain. Keep your claim link and recovery words and check again later.';
   show('releaseControls',mature&&hasOutputs);show('coverageWarning',mature&&hasOutputs);
-  status(!mature?'Not mature. Your Bitcoin remains locked.':!hasOutputs?'No verified deposits available right now.':'Recovery verified. Enter your receiving wallet address.');
+  if(mature&&hasOutputs){
+    invalidateClaim();displayReleaseReview(snapshot);
+    return;
+  }
+  status(!mature?'Not mature. Your Bitcoin remains locked.':'No verified deposits available right now.');
 }
 bind('simulateMaturity',async guard=>{
   if(!mainnetRehearsal||!contract||!recovery||$('simulateMaturity').disabled)throw Error('Invalid simulation');
@@ -416,7 +421,7 @@ function backToClaimWords(){
 $('claimBack').onclick=()=>{if(!mainnetRehearsal||busy)return;clear('release');};
 $('claimLookupBack').onclick=()=>{if(!mainnetRehearsal||busy||active!=='release'||$('claimLookup').hidden)return;goHome();};
 $('walletBack').onclick=backToClaimWords;
-$('reviewBack').onclick=()=>{if(!mainnetRehearsal||busy||releaseTx)return;invalidateClaim();status('Enter or check your receiving wallet address.');};
+$('reviewBack').onclick=backToClaimWords;
 function loadPrivate(candidate){
   if(mainnetRehearsal&&candidate?.rehearsal!==true)throw Error('Synthetic backup required');
   const c=(mainnetRehearsal?mainnet.checkMainnetPrivatePackage:checkPrivatePackage)(candidate);invalidateClaim();recovery=candidate;contract=c;
@@ -430,7 +435,10 @@ bind('loadRelease',async guard=>{
 },'Invalid recovery package or wrong network. Only the matching test network and backup are accepted here.');
 bind('loadPaper',async guard=>{
   checkLive();discardPrivate();const words=value('paperWords');$('paperWords').value='';
-  const candidate=(mainnetRehearsal?mainnet.recoverMainnetPaper:recoverPaper)({words,date:value('paperDate'),address:value('paperAddress')});guard();
+  let candidate;
+  try{candidate=(mainnetRehearsal?mainnet.recoverMainnetPaper:recoverPaper)({words,date:value('paperDate'),address:value('paperAddress')});}
+  catch(e){if(!mainnetRehearsal)throw e;guard();status('Could not verify your recovery words. Check their spelling, order and spacing, and your original claim link, then try again.');return;}
+  guard();
   if(mainnetRehearsal){claimMeta={date:candidate.date,address:candidate.address};}
   loadPrivate(mainnetRehearsal?{...candidate,rehearsal:true}:candidate);
   if(mainnetRehearsal){
@@ -439,16 +447,18 @@ bind('loadPaper',async guard=>{
     show('claimLocked',true);show('simulateMaturity',false);$('claimLocked').querySelector('strong').textContent='Checking release eligibility…';$('claimLocked').querySelector('p').textContent='Keep your claim link and recovery words.';
     await refreshClaimMaturity(guard);
   }
-},mainnetRehearsal?'Could not verify the recovery words or claim, or the release status is unavailable. Check your words and original link, then try again.':'Recovery words, UTC date or original contract address do not match. No signing occurred.');
+},mainnetRehearsal?'Unable to check release eligibility. Keep your recovery words and claim link, then check again.':'Recovery words, UTC date or original contract address do not match. No signing occurred.');
 $('releaseFile').addEventListener('change',discardPrivate);
 for(const id of ['paperWords','paperDate','paperAddress'])$(id).addEventListener('input',discardPrivate);
 for(const id of ['destination','releaseRate','releaseMax','releaseSnapshot'])$(id).addEventListener(id==='releaseSnapshot'?'change':'input',invalidateClaim);
 const releaseEnable=()=>{$('signRelease').disabled=!(claimReview?.mature&&claimReview.batches.length&&recovery&&$('releaseApprove').checked&&(!scopedRelease||$('coverageApprove').checked)&&(connected||$('releaseFresh').files[0]));};
 $('releaseApprove').onchange=releaseEnable;$('coverageApprove').onchange=releaseEnable;$('releaseFresh').onchange=releaseEnable;
-bind('reviewRelease',async guard=>{
-  if(!recovery||!contract)throw Error('Recovery needed');invalidateClaim();
-  const snap=await getReleaseSnapshot('releaseSnapshot',contract.address);guard();
-  claimReview=(mainnetRehearsal?reviewCorroboratedMainnetRelease:scopedRelease?reviewCorroboratedRegtestRelease:reviewRelease)({contract,snapshot:snap,destination:value('destination').trim(),feeRate:Number(value('releaseRate')),maxTotalFeeSats:amount('releaseMax')});
+function releaseDestination(){
+  return mainnetRehearsal?retailReleaseAddress(recovery):value('destination').trim();
+}
+function displayReleaseReview(snap){
+  if(!recovery||!contract)throw Error('Recovery needed');
+  claimReview=(mainnetRehearsal?reviewCorroboratedMainnetRelease:scopedRelease?reviewCorroboratedRegtestRelease:reviewRelease)({contract,snapshot:snap,destination:releaseDestination(),feeRate:Number(value('releaseRate')),maxTotalFeeSats:amount('releaseMax')});
   if(scopedRelease){
     const r=claimReview,b=r.batches[0],fmt=n=>n.toLocaleString('en-US');
     $('coverageGross').textContent='Eligible batch inputs: '+fmt(b?.inputSats??0)+' sats';
@@ -464,20 +474,25 @@ bind('reviewRelease',async guard=>{
       verifiedImmatureCoinbaseSats:r.pendingSats,mature:r.mature,deferred:r.deferred,immature:r.pending,
       totalMiningFees:r.totalFeeSats,totalNet:r.netSats,firstBatch:b||null});
     releaseSummary(r,r.mature?b:null);show('releaseDetails',!mainnetRehearsal);show('releaseApproval',Boolean(r.mature&&b));
-    if(mainnetRehearsal&&r.mature&&b){show('walletFields',false);show('reviewReleaseNav',false);}
+    if(mainnetRehearsal){show('walletFields',false);show('reviewReleaseNav',!(r.mature&&b));$('releasePanelTitle').textContent=r.mature&&b?'Your Bitcoin is ready to claim':'Claim your fundraiser gift';}
     status(!r.mature?'Not mature according to the supplied chain median time.':!b?'No eligible verified batch found. Other deposits may exist; keep your recovery package and recheck.':'Review exact destination, amounts and coverage. Confirm both acknowledgements before signing this batch.');
   }else{
     $('releaseReview').textContent=json({contractAddress:claimReview.contractAddress,destination:claimReview.destination,confirmedSats:claimReview.confirmedSats,pendingSats:claimReview.pendingSats,mature:claimReview.mature,deferred:claimReview.deferred,batches:claimReview.batches.length,totalMiningFees:claimReview.totalFeeSats,totalNet:claimReview.netSats,firstBatch:claimReview.batches[0]||null});
     releaseSummary(claimReview,claimReview.mature?claimReview.batches[0]:null);show('releaseDetails',true);show('releaseApproval',Boolean(claimReview.mature&&claimReview.batches.length));
     status(!claimReview.mature?'Not mature according to the supplied chain median time.':!claimReview.batches.length?'No eligible economic inputs. Retain your backup for later deposits.':'Review exact destination, amounts, deferred outputs and first batch. Refresh the snapshot before signing.');
   }
+}
+bind('reviewRelease',async guard=>{
+  if(!recovery||!contract)throw Error('Recovery needed');invalidateClaim();
+  const snap=await getReleaseSnapshot('releaseSnapshot',contract.address);guard();
+  displayReleaseReview(snap);
 },scopedRelease?'Unable to verify a batch. The services may be unavailable or disagree. This is not a zero balance; retain your recovery package and retry after checking the destination and fee limits.':'Unable to review. Check the snapshot, destination and fee limits.');
 bind('signRelease',async guard=>{
   if(!recovery||!claimReview||!$('releaseApprove').checked||(scopedRelease&&!$('coverageApprove').checked))throw Error('Approval needed');
   let snap;
   try{snap=await getReleaseSnapshot('releaseFresh',contract.address);guard();}
   catch(e){if(scopedRelease){guard();invalidateClaim();}throw e;}
-  if(value('destination').trim()!==claimReview.destination||Number(value('releaseRate'))!==claimReview.feeRate||amount('releaseMax')!==claimReview.maxTotalFeeSats)throw Error('Changed terms');
+  if(releaseDestination()!==claimReview.destination||Number(value('releaseRate'))!==claimReview.feeRate||amount('releaseMax')!==claimReview.maxTotalFeeSats)throw Error('Changed terms');
   let tx;
   try{tx=scopedRelease?(mainnetRehearsal?signCorroboratedMainnetRelease:signCorroboratedRegtestRelease)({recovery,snapshot:snap,approvedReview:claimReview,acknowledgeIncompleteCoverage:$('coverageApprove').checked}):signReviewedRelease({recovery,snapshot:snap,approvedReview:claimReview,batchIndex:0});}
   catch(e){if(scopedRelease)invalidateClaim();throw e;}

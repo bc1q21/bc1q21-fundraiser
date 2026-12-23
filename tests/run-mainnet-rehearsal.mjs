@@ -18,7 +18,7 @@ try{
       if(marker==='confirm-funding')f.confirm();
       else if(marker==='confirm-release'){
         f.confirm();const out=await f.output(d.txid,0);
-        if(!out||out.confirmations<1||Math.round(out.value*1e8)!==Number(d.net))throw Error('Synthetic release receipt mismatch');
+        if(!out||out.confirmations<1||Math.round(out.value*1e8)!==Number(d.net)||out.scriptPubKey?.hex!==d.expectedScript)throw Error('Synthetic release receipt mismatch');
       }else throw Error('Unexpected fixture marker');
       await command('Runtime.evaluate',{expression:"document.getElementById('result').dataset.ready="+JSON.stringify(marker)});
     }});

@@ -125,3 +125,25 @@ changes are isolated to the explicit mainnet-shaped rehearsal.
   on the prior initiated exports; only then clear the session and return
   to the homepage. Browser export events are not proof of disk storage;
   the explicit acknowledgement remains required.
+
+## Beneficiary welcome and Retail-derived receiving wallet
+- The claimant sees a welcoming heading, the release date, plain-language
+  wallet setup guidance using the same 12 words, BlueWallet's official
+  website and instructions, and a clear simulation-only warning. No actual
+  wallet setup or real recovery words are needed in the synthetic preview.
+- The preview derives the receiving address locally using Retail's second
+  BIP84 external address (m/84'/0'/0'/0/1) after the recovery words and
+  original contract match. It does not accept a manually entered destination.
+  The general engine and other diagnostic/owner release paths retain their
+  existing destination capabilities. Neither the funding path nor CLTV
+  contract/signing path changes.
+- Verified maturity and confirmed outputs lead directly to the existing
+  exact amount/fee/destination review. Explicit approvals, refreshed
+  snapshot, review binding, local signing and separate preflight/submission
+  remain. The expected receiving address is re-derived before signing.
+  Invalid words fail locally and prompt for spelling, order and spacing.
+- Tests compare to an independent Node/OpenSSL key derivation and to the
+  original Retail path in the browser, verify the actual simulated receiving
+  output's script/amount and check that changing a hidden destination input
+  cannot redirect funds. Actual BlueWallet device setup and live private
+  integration are deferred acceptance gates.
