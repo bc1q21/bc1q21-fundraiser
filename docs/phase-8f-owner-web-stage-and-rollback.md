@@ -121,3 +121,32 @@ already broadcast Bitcoin transaction or suggest retrying an uncertain
 one. Activation/rollback commands require review of the actual host's
 existing DNS, TLS and service layout; none were run in preparing this
 package.
+
+## Private read-only HTTPS activation helper
+
+The separately checksum-pinned `tools/activate-owner-web-reader.py` performs
+the owner-approved reader increment only. It verifies every staged file and
+the isolated runtime against the original manifest, checks existing product
+health, exact DNS and a free namespace, creates only the new dedicated
+HTTP ACME vhost, tests its challenge path, and obtains a separate Certbot
+webroot certificate without changing any existing certificate or renewal
+timer. It creates a locked reader account (not the writer account), root
+control and digest-only owner credential, verifies/starts the reviewed
+reader unit, and then installs the exact restricted HTTPS proxy. It tests
+actual TLS hostname and certificate verification, unauthenticated and
+incorrect-token denial, authenticated read-only capabilities, origin
+denial, signing-asset and submit-route denial, and neighboring products.
+No writer unit, writer permit, real address or spend. The owner password
+is displayed only after successful checks: never paste or screenshot it
+into chat, never use it as a wallet seed. It is not stored in plaintext
+on the server. Authenticated probe credentials are passed via process
+stdin, not arguments or environment.
+
+On failure the helper revokes the reader permit, stops/removes only the
+new reader, and rolls the new vhost back to challenge-only if a dedicated
+certificate was issued; otherwise removes the new vhost. It retains any
+certificate for renewal/review, never touches the old certificates, and
+does not attempt to retry or delete pre-existing accounts or host config.
+An unsuccessful activation with retained certificate requires inspection
+before any retry. All live host/TLS checks are owner-executed, not claimed
+from local synthetic unit tests.
