@@ -32,7 +32,7 @@ function fieldCheck(id,fn){try{return fn();}catch(e){throw new FieldIssue(id,e.m
 function markField(e){
   const el=$(e.id);const details=el.closest('details');if(details)details.open=true;
   el.setAttribute('aria-invalid','true');el.setCustomValidity(e.message);
-  status(e.message);el.scrollIntoView({block:'center'});el.focus();el.reportValidity();
+  status(e.message);requestAnimationFrame(()=>{if(el.getAttribute('aria-invalid')==='true'){el.scrollIntoView({block:'center'});el.focus();el.reportValidity();}});
 }
 for(const id of [...fields,'photo','permission','firstContribution','paperWords'])$(id).addEventListener('input',()=>{
   $(id).removeAttribute('aria-invalid');$(id).setCustomValidity('');
@@ -74,7 +74,8 @@ $('date').min=new Date(Date.now()+86400000).toISOString().slice(0,10);
 // Edit plain digits; only insert grouping on blur so the caret never jumps.
 for(const id of ['target','firstContribution']){
   $(id).addEventListener('focus',()=>{const e=$(id);try{if(e.value)e.value=String(satsNumber(e.value));}catch{}});
-  $(id).addEventListener('blur',()=>{const e=$(id);try{if(e.value)e.value=satsNumber(e.value).toLocaleString('en-US');}catch{}});
+  const format=()=>{const e=$(id);try{if(e.value)e.value=satsNumber(e.value).toLocaleString('en-US');}catch{}};
+  $(id).addEventListener('change',format);$(id).addEventListener('blur',format);
 }
 function validateCampaign(){
   for(const [id,label] of [['title','fundraiser title'],['beneficiary','beneficiary or organization'],['story','fundraiser story']])

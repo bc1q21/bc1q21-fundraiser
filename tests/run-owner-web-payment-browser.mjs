@@ -68,7 +68,7 @@ try{
   if(automatic){
     await ev('document.getElementById("beneficiaryLink").value="example.org";document.getElementById("target").value="2,000000";');
     await click('generate');await wait('document.getElementById("target").getAttribute("aria-invalid")==="true"');
-    await ev('(()=>{const e=document.getElementById("target");e.focus();e.value="20000";e.dispatchEvent(new Event("input"));e.blur();})()');
+    await ev('(()=>{const e=document.getElementById("target");e.focus();e.value="20000";e.dispatchEvent(new Event("input",{bubbles:true}));e.dispatchEvent(new Event("change",{bubbles:true}));e.blur();})()');
     if(await ev('document.getElementById("target").value')!=='20,000')throw Error('Incorrect grouped input');
   }
   await click('generate');await wait(visible('backupPanel'));
