@@ -187,7 +187,23 @@ export function renderPoster(canvas,m,photo,brand){
     });
     y+=panelH+space(24);
   }
-  text(m.story,'400 29px system-ui','#293e48',1.4);gap(28);
+  // Give the cause a distinct reading area without competing with the title.
+  // Reserve the background operation before laying out text so both formats
+  // use the exact same story box, line wrapping and typography.
+  const storyTop=y,storyPad=Math.max(5,space(18)),storyInset=storyPad+Math.max(5,space(9));
+  let storyBottom;
+  operations.push(ctx=>{
+    ctx.fillStyle='#f0f5f6';ctx.fillRect(P,storyTop,available,storyBottom-storyTop);
+    ctx.fillStyle='#375b6e';ctx.fillRect(P,storyTop,Math.max(5,space(7)),storyBottom-storyTop);
+  });
+  y+=storyPad;
+  if(density>.58){
+    text('The story','800 32px system-ui','#264b5c',1.15,available-storyInset-storyPad,P+storyInset);gap(8);
+    text(m.story,'600 31px system-ui','#293e48',1.4,available-storyInset-storyPad,P+storyInset);
+  }else{
+    text('The story: '+m.story,'600 31px system-ui','#293e48',1.25,available-storyInset-storyPad,P+storyInset);
+  }
+  y+=storyPad;storyBottom=y;gap(28);
   text('Release: '+m.date+' · 00:00 UTC','700 32px system-ui');gap(8);
   text('Claim eligibility depends on Bitcoin consensus.','400 23px system-ui');gap(10);
   if(m.target){text('Target: '+m.target.toLocaleString('en-US')+' sats','600 30px system-ui');}

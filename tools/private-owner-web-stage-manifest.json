@@ -52,7 +52,7 @@
     "web/fundraiser-logo.png": "2ee0efdd30dc108c64d0cb69265f9413a3455681684ac81a130ecc3b75990e7b",
     "web/fundraiser.css": "2e6d85b409c40943430c299fbd6b37e9e1f79f0a9470cb805bdc85ea091849be",
     "web/mainnet-workflow.mjs": "6d933f88d89e72c482a7cb66b2c8c5e8eac2c3f76586d228949ac6bbacfff1ef",
-    "web/materials.mjs": "61d28a7ac712d5c38bb0216435cf5c67b3266f687f70e3035c57c9511650099b",
+    "web/materials.mjs": "b49128ae84cdff1efd90907d992ec3634c08277980ae745e477c25325aae67dd",
     "web/owner-web-client.mjs": "c4857ee50e637da01303a0dbe7bbb89ac12d3d4cc83c1b221d6b140c421ae53e",
     "web/owner-web-materials.mjs": "2d7d9e75bfa42b9066925547e3f625187354ba92bb811d8ab72e0917ba9e64ce",
     "web/owner-web-payment-ui.mjs": "856e449053d36fc01aec7a86fa0556769ca090a69554c5e88b0a7e4e3307d155",

@@ -62,7 +62,7 @@ test('Equal QR panels, aligned labels, Letter canvas, prominent marketing and cl
   const calls=[],stack=[];
   const ctx={textAlign:'start',font:'',textBaseline:'alphabetic',
     measureText:text=>({width:text.length*14}),fillRect(x,y,w,h){calls.push({rect:true,x,y,w,h,fill:this.fillStyle});},drawImage(image,x,y,w,h){calls.push({image,x,y,w,h});},
-    fillText(text,x,y){calls.push({text,x,y,align:this.textAlign});},
+    fillText(text,x,y){calls.push({text,x,y,align:this.textAlign,font:this.font});},
     save(){stack.push({textAlign:this.textAlign,font:this.font,textBaseline:this.textBaseline,fillStyle:this.fillStyle});},
     restore(){Object.assign(this,stack.pop());}
   };
@@ -84,6 +84,11 @@ test('Equal QR panels, aligned labels, Letter canvas, prominent marketing and cl
     }
     assert.ok(!calls.find(x=>x.text==="bc1q21.com"));
     assert.ok(calls.find(x=>x.text===m.title).y<footer.y);
+    const storyBox=calls.find(x=>x.rect&&x.fill==='#f0f5f6'),heading=calls.find(x=>x.text==='The story'),story=calls.find(x=>x.text===m.story);
+    assert.ok(storyBox&&heading&&story&&heading.y<story.y);
+    assert.equal(heading.x,story.x);assert.ok(story.x>storyBox.x&&story.y<storyBox.y+storyBox.h);
+    assert.match(heading.font,/^800 /);assert.match(story.font,/^600 /);
+    assert.ok(calls.find(x=>x.text?.startsWith('Release:')).y>storyBox.y+storyBox.h);
     assert.equal(canvas.height,Math.round(1240*11/8.5));
     assert.throws(()=>renderPoster(canvas,m,null,null),/branding image/);
     for(const [i,label] of ['Donate Bitcoin','Track Donations'].entries()){
