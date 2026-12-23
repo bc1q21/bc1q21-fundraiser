@@ -196,7 +196,7 @@ async function confirmFunding(guard){
   const snapshot=await (candidate?node.receipt(fundingTx.txid):getSnapshot('receipt',contract.address));guard();
   (mainnetRehearsal?mainnet.verifyExactMainnetFundingReceipt:candidate?verifyExactRegtestFundingReceipt:verifyFundingReceipt)({recovery,contract,signed:fundingTx,snapshot,contribution:fundingReview.contributionSats,feeAddress:fee});
   const change=fundingTx.changeSats;
-  if(change>0){$('changeNotice').textContent='Your change: '+fmt(change)+' returned to your temporary wallet, not the fundraiser. Recover unused Bitcoin with the independent recovery tool before giving the beneficiary your recovery words. No additional bc1q21 fee applies.';show('changeNotice',true);}
+  if(change>0){$('changeNotice').textContent='Your change: '+fmt(change)+' returned to your unlocked temporary funding address, not the fundraiser. Recover unused Bitcoin with the independent recovery tool before giving the beneficiary your recovery words. No additional bc1q21 fee applies.';show('changeNotice',true);}
   $('receipt').value='';revoke('fundExport');fundingTx=null;fundingReview=null;recovery=null;fundChecked=false;
   $('publicText').value=shareText(publicData);showStep(4);status(candidate?'Exact initial output confirmed and unspent; the signed transaction includes the one-time fee. Review and save the public materials.':'Initial contribution and one-time fee verified against the supplied confirmed snapshot. Review and save the public materials.');
 }
