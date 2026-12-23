@@ -77,10 +77,11 @@ if(connected){
 if(mainnetRehearsal){
   $('testNotice').textContent='MAINNET-SHAPED SIMULATION ONLY — DO NOT SEND REAL BITCOIN. All node responses are synthetic.';
   document.documentElement.classList.add('customer-preview');
-  for(let i=1;i<=4;i++)$('step'+i).querySelector('.step-number').textContent=String(i);
+  show('workflowNav',false);show('step5',true);
+  for(let i=1;i<=5;i++)$('step'+i).querySelector('.step-number').textContent=String(i);
   $('generate').textContent='Continue';$('generate').className='btn-primary';
-  show('createBack',true);$('createBack').disabled=false;$('createBack').nextElementSibling.hidden=false;show('finishBack',true);
-  $('finish').className='btn-primary';
+  show('createBack',true);$('createBack').disabled=false;$('createBack').nextElementSibling.hidden=false;
+  show('legacyFinish',false);show('posterNavigation',true);
   $('broadcastFund').textContent='Confirm simulated payment';$('broadcastRelease').textContent='Confirm simulated release';
   $('preflightFund').hidden=true;$('preflightRelease').hidden=true;
   $('fundSignedHelp').textContent='Review the exact payment above. Confirm to simulate the payment; no real Bitcoin will be sent.';
@@ -96,8 +97,7 @@ if(mainnetRehearsal){
   $('backupPanel').querySelector('h2').textContent='Your 12 secret recovery words';
   const recoveryNotice=$('backupPanel').querySelector('.warning');recoveryNotice.className='callout small';
   recoveryNotice.textContent='These 12 words are the key to your fundraiser’s Bitcoin. You’ll need them to claim the funds after the release date. They are generated in your browser and are never sent to bc1q21. Simulation only — never use real recovery words.';
-  $('sharePanel').querySelector('p').textContent='Download or share your public poster. Keep the 12 recovery words private between you and the beneficiary. Securely provide the beneficiary with these words and the separate claim link or card so they can claim the Bitcoin.';
-  $('savedPublic').parentElement.lastChild.textContent=' I saved my poster and beneficiary claim information, and kept the 12 recovery words safe.';
+  $('sharePanel').querySelector('p').textContent='Download or share your public poster. Keep the 12 secret recovery words private between you and the beneficiary.';
   show('copyText',false);show('legacyText',false);
   show('sharePoster',false);
   $('release').querySelector('.intro>p:last-child').textContent='Once your fundraiser’s release date has been reached, enter your 12 secret recovery words to claim your Bitcoin.';
@@ -137,9 +137,10 @@ function launchDownload(id,blob,filename){
 }
 const makeJson=o=>new Blob([json(o)],{type:'application/json'});
 const makeText=s=>new Blob([s],{type:'text/plain;charset=utf-8'});
-const showStep=n=>{stage=n;for(let i=1;i<=4;i++){const step=$('step'+i);step.classList.toggle('active',i===n);step.classList.toggle('done',i<n);if(i===n)step.setAttribute('aria-current','step');else step.removeAttribute('aria-current');}
+const showStep=n=>{stage=n;for(let i=1;i<=(mainnetRehearsal?5:4);i++){const step=$('step'+i);step.classList.toggle('active',i===n);step.classList.toggle('done',i<n);if(i===n)step.setAttribute('aria-current','step');else step.removeAttribute('aria-current');}
   if(mainnetRehearsal)show('creationIntro',n===1);
-  ['details','backupPanel','fundPanel','sharePanel'].forEach((id,i)=>show(id,i===n-1));};
+  ['details','backupPanel','fundPanel','sharePanel','beneficiaryHandoff'].forEach((id,i)=>show(id,i===n-1));
+  if(mainnetRehearsal)window.scrollTo(0,0);};
 function invalidateFund(){$('fundCoverageApprove').checked=false;$('fundCoverageApprove').disabled=true;show('fundCoverageApproveLabel',false);fundingReview=null;$('fundReview').textContent='';show('paymentSummary',false);show('fundDetails',false);show('fundApproval',false);show('reviewFund',true);$('fundApprove').checked=false;$('fundFresh').value='';$('signFund').disabled=true;}
 function invalidateClaim(){
   claimReview=null;if(mainnetRehearsal){show('walletFields',true);show('reviewReleaseNav',true);} $('releaseReview').textContent='';show('releasePaymentSummary',false);show('releaseDetails',false);show('releaseApproval',false);show('reviewRelease',true);$('releaseApprove').checked=false;$('releaseFresh').value='';$('signRelease').disabled=true;
@@ -156,7 +157,7 @@ function clear(to=active){
   document.querySelectorAll('details').forEach(e=>e.open=false);
   if(!connected){for(const id of ['fundExport','releaseExport']){const d=$(id).closest('details');d.open=true;d.querySelector('summary').textContent='Save signed transaction for your node';}}
   recovery=null;contract=null;campaign=null;claimCardLinks=[];claimLinkValue='';claimMeta=null;handoffSaved=false;releaseAcknowledged=false;simulationQuote=null;simulationAttempted=false;simulationVerified=false;draft=null;
-  $('recoveryConfirmation').close();$('fundBack').disabled=false;$('fundContinue').disabled=true;show('simulationPaid',false);
+  $('recoveryConfirmation').close();$('finishConfirmation').close();$('fundBack').disabled=false;$('fundContinue').disabled=true;show('simulationPaid',false);
   $('recoveryWords').replaceChildren();$('retailTotal').replaceChildren();$('simulatePay').disabled=false;show('simulatePay',true);show('checkSimReceipt',false);if(mainnetRehearsal){$('paperRelease').open=true;show('sharePoster',false);}fundingReview=null;fundingTx=null;claimReview=null;releaseTx=null;fundChecked=false;releaseChecked=false;posterLinks=[];publicData=null;exportsSaved.clear();shareFile=null;
   disposePhotos(photos);photos=[];showRetainedPhotos();
   $('claimCard').width=0;$('claimCard').height=0;$('claimLink').value='';show('beneficiaryHandoff',false);
@@ -176,7 +177,7 @@ function clear(to=active){
   $('date').min=new Date(Date.now()+86400000).toISOString().slice(0,10);status('');
 }
 function hasSession(){return recovery||contract||campaign||photos.length||draft||fundingTx||claimReview||claimMeta||detailFields.some(id=>$(id).value)||$('permission').checked||value('firstContribution')!=='10,000'||['photo','releaseFile','paperWords'].some(id=>$(id).value);}
-function switchTo(to){if(busy)return;if(to===active)return;if(hasSession()&&!confirm('Clear this session? Keep your recovery information, especially if funds were sent.'))return;clear(to);}
+function switchTo(to){if(mainnetRehearsal||busy)return;if(to===active)return;if(hasSession()&&!confirm('Clear this session? Keep your recovery information, especially if funds were sent.'))return;clear(to);}
 function goHome(){
   clear('creation');status('Fundraiser session cleared. Your downloaded files remain under your control.');
   const link=document.createElement('a');link.href='https://www.bc1q21.com/';link.rel='noreferrer';link.click();
@@ -327,7 +328,7 @@ async function confirmFunding(guard){
 }
 async function showPoster(guard){
   $('publicText').value=shareText(publicData);showStep(4);
-  if(mainnetRehearsal){$('claimLink').value=claimLinkValue;show('beneficiaryHandoff',true);}
+  if(mainnetRehearsal)$('claimLink').value=claimLinkValue;
   if(mainnetRehearsal&&typeof navigator.share==='function'&&typeof navigator.canShare==='function'){
     try{const blob=await canvasBlob('image/png');guard();const file=new File([blob],'fundraiser-MAINNET-SIMULATION.png',{type:'image/png'});if(navigator.canShare({files:[file]})){shareFile=file;show('sharePoster',true);}else show('sharePoster',false);}catch{guard();show('sharePoster',false);}
   }
@@ -343,19 +344,33 @@ bind('saveText',async guard=>{if(mainnetRehearsal||stage!==4)throw Error('Not fu
 $('copyText').onclick=async()=>{if(mainnetRehearsal||stage!==4||busy)return;const token=epoch;try{await navigator.clipboard.writeText(shareText(publicData));if(token===epoch){exportsSaved.add('text');status('Public text copied. No private information was copied.');}}catch{if(token===epoch){$('publicText').closest('details').open=true;$('publicText').select();status('Copy the selected public text manually, or save the text file.');}}};
 $('sharePoster').onclick=async()=>{if(stage!==4||busy||!shareFile)return;const token=epoch;try{await navigator.share({files:[shareFile]});if(token===epoch){exportsSaved.add('shared');status('Sharing menu completed.');}}catch{if(token===epoch)status('Sharing not completed. You can download the poster instead.');}};
 $('copyClaim').onclick=async()=>{
-  if(!mainnetRehearsal||stage!==4||busy||!simulationVerified||!claimLinkValue)return;
+  if(!mainnetRehearsal||stage!==5||busy||!simulationVerified||!claimLinkValue)return;
   const token=epoch;
   try{await navigator.clipboard.writeText(claimLinkValue);if(token===epoch){handoffSaved=true;status('Beneficiary claim link copied. Give the recovery words separately.');}}
   catch{if(token===epoch){$('claimLink').select();status('Copy the selected link manually, or download the claim card.');}}
 };
 bind('saveClaimCard',async guard=>{
-  if(!mainnetRehearsal||stage!==4||!simulationVerified||!claimLinkValue)throw Error('No claim card');
+  if(!mainnetRehearsal||stage!==5||!simulationVerified||!claimLinkValue)throw Error('No claim card');
   const jpeg=await canvasBlob('image/jpeg',.98,'claimCard');guard();const bytes=new Uint8Array(await jpeg.arrayBuffer());guard();
   const pdf=rasterPDF(bytes,$('claimCard').width,$('claimCard').height,claimCardLinks);
   launchDownload('claimPDF',pdf,'fundraiser-beneficiary-claim-SIMULATION.pdf');handoffSaved=true;
   status('Beneficiary claim card download requested. Keep the recovery words separate.');
 },'Unable to download claim card. Copy the claim link instead.');
-$('finish').onclick=()=>{if(stage!==4||!$('savedPublic').checked||!exportsSaved.size){status(mainnetRehearsal?'Download or share your poster and confirm your recovery words are safe.':'Save and check at least one public export, then confirm your backup is retained.');return;}if(mainnetRehearsal){if(!handoffSaved){status('Save the beneficiary claim card or copy the claim link before finishing.');return;}goHome();return;}clear('creation');status('Fundraiser session cleared. Your downloaded files remain under your control.');};
+// In the owner preview, the confirmed funding step is read-only when revisited.
+function fundedCreationAt(n){return mainnetRehearsal&&active==='creation'&&!busy&&stage===n&&simulationVerified&&simulationAttempted&&!recovery&&Boolean(publicData&&claimLinkValue);}
+$('posterBack').onclick=()=>{if(!fundedCreationAt(4))return;showStep(3);status('Payment confirmed. Continue to your fundraiser poster.');};
+$('posterContinue').onclick=()=>{if(!fundedCreationAt(4))return;showStep(5);status('Save the claim card or copy the claim link for your beneficiary.');};
+$('finishBack').onclick=()=>{if(!fundedCreationAt(5))return;showStep(4);status('Your fundraiser poster is ready.');};
+$('finishHandoff').onclick=()=>{if(fundedCreationAt(5)&&!$('finishConfirmation').open)$('finishConfirmation').showModal();};
+$('finishNo').onclick=()=>$('finishConfirmation').close();
+$('finishYes').onclick=()=>{
+  if(!fundedCreationAt(5)||!$('finishConfirmation').open)return;
+  $('finishConfirmation').close();
+  if(!exportsSaved.size){showStep(4);status('Download or share your poster before finishing.');return;}
+  if(!handoffSaved){status('Save the beneficiary claim card or copy the claim link before finishing.');return;}
+  goHome();
+};
+$('finish').onclick=()=>{if(mainnetRehearsal||stage!==4||!$('savedPublic').checked||!exportsSaved.size){status('Save and check at least one public export, then confirm your backup is retained.');return;}clear('creation');status('Fundraiser session cleared. Your downloaded files remain under your control.');};
 
 function displayClaimEntry(meta){
   claimMeta=meta;show('claimLookup',false);show('claimContext',true);$('claimContext').textContent='Release date: '+meta.date+' · 00:00 UTC';
@@ -399,6 +414,7 @@ function backToClaimWords(){
   const meta=claimMeta;clear('release');displayClaimEntry(meta);status('Enter your 12 secret recovery words.');
 }
 $('claimBack').onclick=()=>{if(!mainnetRehearsal||busy)return;clear('release');};
+$('claimLookupBack').onclick=()=>{if(!mainnetRehearsal||busy||active!=='release'||$('claimLookup').hidden)return;goHome();};
 $('walletBack').onclick=backToClaimWords;
 $('reviewBack').onclick=()=>{if(!mainnetRehearsal||busy||releaseTx)return;invalidateClaim();status('Enter or check your receiving wallet address.');};
 function loadPrivate(candidate){

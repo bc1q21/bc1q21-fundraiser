@@ -56,20 +56,20 @@ details.wide{margin-top:0}details>summary+label{margin-top:14px}
 .customer-preview .funding-section{margin-top:1rem;padding:1rem;background:#fff9e6;border-radius:8px;border-left:4px solid #ff9800}
 .customer-preview .address-display{margin:1rem 0;padding:1rem;background:#f8f9fa;border-radius:8px;text-align:center}
 .customer-preview #simulationQR{margin:1rem auto}
-.customer-preview #recoveryConfirmation{width:calc(100% - 2rem);max-width:560px;padding:0;border:0;background:transparent;color:hsl(205,20%,32%);max-height:calc(100% - 2rem);overflow:auto}
-.customer-preview #recoveryConfirmation::backdrop{background:rgba(0,0,0,.45)}
-.customer-preview #recoveryConfirmation .card{background:#fff;border:1px solid #e5e7eb;border-top:none;border-radius:0 0 8px 8px;padding:1rem}
-.customer-preview #recoveryConfirmation article{margin:0;padding:0 1rem;box-shadow:none;border:none}
-@media(min-width:576px){.customer-preview #recoveryConfirmation article{padding-inline:1.25rem}}
-@media(min-width:768px){.customer-preview #recoveryConfirmation article{padding-inline:1.5rem}}
-@media(min-width:992px){.customer-preview #recoveryConfirmation article{padding-inline:1.75rem}}
-@media(min-width:1200px){.customer-preview #recoveryConfirmation article{padding-inline:2rem}}
-.customer-preview #recoveryConfirmation h3{font-size:1.5rem;font-weight:700;line-height:1.15;margin:0 0 2.25rem;color:hsl(205,25%,23%)}
-.customer-preview #recoveryConfirmation p{margin:0 0 1.5rem}
-.customer-preview #recoveryConfirmation .actions button{flex:1 1 100%}
-.customer-preview .steps{position:relative;display:flex;justify-content:space-between;align-items:center;padding:0 4px 18px;gap:0}
+.customer-preview :is(#recoveryConfirmation,#finishConfirmation){width:calc(100% - 2rem);max-width:560px;padding:0;border:0;background:transparent;color:hsl(205,20%,32%);max-height:calc(100% - 2rem);overflow:auto}
+.customer-preview :is(#recoveryConfirmation,#finishConfirmation)::backdrop{background:rgba(0,0,0,.45)}
+.customer-preview :is(#recoveryConfirmation,#finishConfirmation) .card{background:#fff;border:1px solid #e5e7eb;border-top:none;border-radius:0 0 8px 8px;padding:1rem}
+.customer-preview :is(#recoveryConfirmation,#finishConfirmation) article{margin:0;padding:0 1rem;box-shadow:none;border:none}
+@media(min-width:576px){.customer-preview :is(#recoveryConfirmation,#finishConfirmation) article{padding-inline:1.25rem}}
+@media(min-width:768px){.customer-preview :is(#recoveryConfirmation,#finishConfirmation) article{padding-inline:1.5rem}}
+@media(min-width:992px){.customer-preview :is(#recoveryConfirmation,#finishConfirmation) article{padding-inline:1.75rem}}
+@media(min-width:1200px){.customer-preview :is(#recoveryConfirmation,#finishConfirmation) article{padding-inline:2rem}}
+.customer-preview :is(#recoveryConfirmation,#finishConfirmation) h3{font-size:1.5rem;font-weight:700;line-height:1.15;margin:0 0 2.25rem;color:hsl(205,25%,23%)}
+.customer-preview :is(#recoveryConfirmation,#finishConfirmation) p{margin:0 0 1.5rem}
+.customer-preview :is(#recoveryConfirmation,#finishConfirmation) .actions button{flex:1 1 100%}
+.customer-preview .steps{position:relative;display:flex;justify-content:space-between;align-items:flex-start;padding:0 4px 18px;gap:0}
 .customer-preview .steps::before{content:"";position:absolute;left:0;right:0;top:22px;height:4px;background:var(--step-gray);border-radius:999px}
-.customer-preview .steps>span{position:relative;display:flex;flex-direction:column;align-items:center;gap:.35rem;z-index:1;width:25%;padding:0;border:0;white-space:normal}
+.customer-preview .steps>span{position:relative;display:flex;flex:1 1 0;min-width:0;flex-direction:column;align-items:center;gap:.35rem;z-index:1;padding:0;border:0;white-space:normal}
 .customer-preview .steps .step-number{width:36px;height:36px;border-radius:999px;border:3px solid var(--step-gray);background:#fff;display:grid;place-items:center;color:var(--step-text);font-weight:700;padding:0}
 .customer-preview .steps .step-name{font-size:.85rem;color:var(--step-text);text-align:center;border:0;padding:0}
 .customer-preview .steps .active .step-number{border-color:var(--bc1q-blue);color:var(--bc1q-blue)}
@@ -80,8 +80,11 @@ details.wide{margin-top:0}details>summary+label{margin-top:14px}
 .steps .step-number,.steps .step-name{padding:0;border:0}
 /* Handoff uses the same navigation controls as the Retail-derived wizard. */
 .customer-preview #sharePanel .wizard-actions .btn-primary{width:100%}
-.customer-preview #beneficiaryHandoff{margin-top:1.5rem}
+.customer-preview #beneficiaryHandoff{margin-top:0}
 .customer-preview #claimCard{width:min(100%,460px);margin:1rem auto}
 .customer-preview #claimLink{font-size:.85rem;color:#264b5c}
 .customer-preview #claimContext{overflow-wrap:anywhere}
 .customer-preview .steps{margin-top:1rem}
+
+.customer-preview #finishConfirmation ul{padding-left:1.35rem;margin:0 0 1.5rem}.customer-preview #finishConfirmation li{margin-bottom:.6rem}
+@media(max-width:420px){.customer-preview .steps .step-name{font-size:.72rem;overflow-wrap:anywhere}}

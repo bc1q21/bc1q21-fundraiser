@@ -107,3 +107,21 @@ changes are isolated to the explicit mainnet-shaped rehearsal.
   simulated chain and adds two test deposits; it cannot interact with a
   real node. A durable public claim URL, physical phone scan and mainnet
   integration are still separate acceptance gates. No live Bitcoin.
+
+## Owner-approved five-step refinement
+- Hide creation/release workflow tabs throughout the isolated customer
+  preview; the beneficiary enters by the claim link. Legacy diagnostics
+  keep their original navigation. No Retail, Professional or live route
+  changes.
+- Step four is the public poster only; step five is the separate beneficiary
+  claim card, with the same link and QR. Back and Continue use the Retail
+  controls. Back from the poster returns to the confirmed, read-only payment
+  screen; cannot re-open signing, expose recovery words or permit another
+  payment. Back from the claim card preserves both exports and the link.
+- Finish opens a Retail-style modal rather than an inline checkbox. The
+  organizer confirms they saved/shared the poster, retained the claim card
+  or link and safely wrote down the 12 words to give the beneficiary
+  separately. No closes the modal and preserves the session. Yes is gated
+  on the prior initiated exports; only then clear the session and return
+  to the homepage. Browser export events are not proof of disk storage;
+  the explicit acknowledgement remains required.
