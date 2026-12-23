@@ -71,6 +71,7 @@ jobs:
         run: |
           python3 -B tests/test_owner_web_stage.py
           python3 -B tests/test_owner_web_activation.py
+          python3 -B tests/test_owner_web_pilot_activation.py
       - name: Read-only Core reader preparation guards (synthetic input only)
         run: python3 -B tests/test_core_reader_preparation.py
       - name: Core reader installation and rollback guards (synthetic files and mocked restart only)
@@ -169,6 +170,8 @@ jobs:
             timeout 90 sudo apt-get update -qq
             timeout 90 sudo apt-get install -y --no-install-recommends nginx
           fi
+      - name: Password-free owner pilot TLS peer restriction (actual isolated nginx)
+        run: python3 -B tests/test_owner_web_pilot_nginx.py
       - name: Mounted isolated nginx, role-separated Core submission and browser lifecycle
         run: node tests/connected-regtest.mjs --role-separated-mount
       - name: Live Mempool HTTPS compatibility probe (public fixtures ONLY)

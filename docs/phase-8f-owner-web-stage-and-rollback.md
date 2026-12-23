@@ -150,3 +150,24 @@ does not attempt to retry or delete pre-existing accounts or host config.
 An unsuccessful activation with retained certificate requires inspection
 before any retry. All live host/TLS checks are owner-executed, not claimed
 from local synthetic unit tests.
+
+## Password-free temporary owner pilot
+
+Owner requested no additional browser password. The new
+`activate-owner-web-pilot.py` uses the existing SSH client's public IPv4
+as the temporary allowed original TCP peer at the dedicated HTTPS vhost.
+This is a short private test, not a production identity mechanism; shared
+or changing egress IPs are a limitation. The randomly generated internal
+loopback gateway credential remains root-only (digest passed to the
+gateway, private nginx include supplies the header); it is never shown
+to the owner, put in browser cookies, URLs, or logs. The original peer
+guard does not trust X-Forwarded-For or rewritten remote addresses.
+During installation the vhost first permits localhost only, verifies
+the actual HTTPS read-only page, then qualifies the role-separated writer
+and exact payment-mode page using the same edge before switching to
+the SSH peer and demonstrating localhost/forged-header denial. No public
+navigation, no automatic transaction authorization, no actual spend.
+The owner must still approve the exact signed transaction locally;
+the pilot may not be opened publicly or shared with other donors.
+On failure, stop/revoke only the new units/permits and retain issued
+certificate and any private writer evidence. No prior service changes.
