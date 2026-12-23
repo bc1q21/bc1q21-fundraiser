@@ -24,19 +24,21 @@ export function ownerWebControl(inspect=lstatSync){
   };
 }
 async function main(){
-  if(process.argv.length!==3||process.argv[2]!=='--owner-approved-private-web-read-only'||
+  if(process.argv.length!==3||!['--owner-approved-private-web-read-only','--owner-approved-private-web-payment-pilot'].includes(process.argv[2])||
     process.env.CREDENTIALS_DIRECTORY!=='/run/credentials/bc1q21-fundraiser-web-reader.service'||!process.getuid?.())fail();
   const enabled=ownerWebControl();
   if(!enabled())fail();
   const tokenDigest=await ownerWebTokenDigest();
   const rpc=await createOwnerWebCoreReader({operatorApproved:true,enabled});
   const read=createMainnetReadOnlyCandidate({network:'mainnet',operatorApproved:true,rpc,enabled,fetcher:globalThis.fetch});
-  const server=createOwnerWebGateway({operatorApproved:true,tokenDigest,read,enabled,feeQuote:()=>ownerFeeEstimate({enabled})});
+  const paymentPilot=process.argv[2]==='--owner-approved-private-web-payment-pilot';
+  const payments=paymentPilot?(await import('../server/owner-web-writer-socket.mjs')).ownerWriterClient():undefined;
+  const server=createOwnerWebGateway({operatorApproved:true,tokenDigest,read,enabled,feeQuote:()=>ownerFeeEstimate({enabled}),paymentPilot,payments});
   const close=()=>{server.closeAllConnections();server.close(()=>process.exit(0));};
   process.once('SIGTERM',close);process.once('SIGINT',close);process.once('SIGHUP',close);
   server.once('error',()=>{console.error('Owner web reader stopped');process.exit(1);});
   if(!enabled())fail();
-  server.listen(18767,'127.0.0.1',()=>console.log('Owner web reader ready — read-only, no payment capability'));
+  server.listen(18767,'127.0.0.1',()=>console.log(paymentPilot?'Owner web payment gateway ready — exact writer approval required':'Owner web reader ready — read-only, no payment capability'));
   const tick=setInterval(()=>{if(!enabled()){clearInterval(tick);close();}},1000);tick.unref();
 }
 if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){

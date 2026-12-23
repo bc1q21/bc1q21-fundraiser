@@ -2,6 +2,7 @@
 // not an authorization to fund or publish. No existing operator state changes.
 export const OWNER_ORIGIN='https://fundraiser.bc1q21.com';
 export const OWNER_MODE='owner-mainnet-v1';
+export const OWNER_PAYMENT_MODE='owner-mainnet-payment-v1';
 export const OWNER_CLAIM_PATH='/web/index.html';
 export const PILOT_LIMITS=Object.freeze({
   contributionMin:10000,contributionMax:20000,feeMax:2000,

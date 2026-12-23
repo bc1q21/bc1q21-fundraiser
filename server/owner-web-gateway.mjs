@@ -5,7 +5,7 @@
 import {createServer} from 'node:http';
 import {createHash,timingSafeEqual} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
-import {OWNER_ORIGIN,OWNER_MODE} from '../src/owner-web-policy.mjs';
+import {OWNER_ORIGIN,OWNER_MODE,OWNER_PAYMENT_MODE} from '../src/owner-web-policy.mjs';
 import {validatePublicRequest,exactKeys} from './public-request.mjs';
 const HOST=new URL(OWNER_ORIGIN).host;
 const READ=new Set(['tip','funding-window','release-window','receipt','fee-quote','capabilities']);
@@ -19,6 +19,12 @@ const files=new Map([
   ['web/owner-web-client.mjs','web/owner-web-client.mjs'],
   ['src/owner-web-policy.mjs','src/owner-web-policy.mjs']
 ]);
+const PAYMENT=new Set(['review-intent','submit-intent']);
+const paymentFiles=new Map([...files,['web/index.html','web/owner-web-payment.html'],
+  ...['web/owner-web-payment-ui.mjs','web/owner-web-materials.mjs','web/mainnet-workflow.mjs','web/materials.mjs',
+    'src/contract-engine.mjs','src/contract-plan.mjs','src/mainnet-policy.mjs','vendor/btc-signer.js',
+    'vendor/bip32.bundle.js','vendor/bip39.bundle.js','vendor/scure.wordlist.english.js','vendor/qrcode.min.js'].map(p=>[p,p])]);
+paymentFiles.delete('web/owner-web-status.mjs');
 const MIME={html:'text/html; charset=utf-8',css:'text/css; charset=utf-8',js:'text/javascript; charset=utf-8',mjs:'text/javascript; charset=utf-8',png:'image/png'};
 const CSP="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'";
 const fail=()=>{throw Error('Owner browser gateway unavailable');};
@@ -32,9 +38,11 @@ function authDigest(header){
   if(!/^owner:[0-9a-f]{64}$/.test(value)||decoded.length!==70||!Buffer.from(value,'ascii').equals(decoded))return null;
   return hash(value.slice(6));
 }
-export function createOwnerWebGateway({operatorApproved=false,tokenDigest,read,feeQuote,enabled}={}){
+export function createOwnerWebGateway({operatorApproved=false,tokenDigest,read,feeQuote,enabled,paymentPilot=false,payments}={}){
   if(operatorApproved!==true||typeof tokenDigest!=='string'||!(/^[0-9a-f]{64}$/).test(tokenDigest)||
     typeof read?.execute!=='function'||typeof feeQuote!=='function'||typeof enabled!=='function')fail();
+  if(typeof paymentPilot!=='boolean'||(paymentPilot&&(typeof payments?.ready!=='function'||typeof payments?.execute!=='function'))||(!paymentPilot&&payments!==undefined))fail();
+  const assets=paymentPilot?paymentFiles:files,mode=paymentPilot?OWNER_PAYMENT_MODE:OWNER_MODE;
   const expected=Buffer.from(tokenDigest,'hex');
   let active=false,lastQuote=-Infinity;
   const server=createServer({headersTimeout:5000,requestTimeout:10000,maxHeaderSize:8192},async(req,res)=>{
@@ -58,43 +66,47 @@ export function createOwnerWebGateway({operatorApproved=false,tokenDigest,read,f
     }
     if(enabled()!==true)return reply(503,{error:'Unavailable'});
     const path=req.url?.slice(1);
-    if(req.method==='GET'&&files.has(path)){
+    if(req.method==='GET'&&assets.has(path)){
       // The read-only staging document has no private-word input, fundable
       // QR, signing library or simulation controls.
       if(req.headers['sec-fetch-site']==='cross-site'&&path!=='web/index.html')return deny();
       try{
-        const bytes=await readFile(new URL('../'+files.get(path),import.meta.url));
+        const bytes=await readFile(new URL('../'+assets.get(path),import.meta.url));
         res.writeHead(200,{'Content-Type':MIME[path.split('.').at(-1)]});return res.end(bytes);
       }catch{return reply(503,{error:'Unavailable'});}
     }
     const op=/^api\/([a-z-]+)$/.exec(path||'')?.[1];
-    if(req.method!=='POST'||!READ.has(op))return reply(404,{error:'Unavailable'});
+    const write=paymentPilot&&PAYMENT.has(op),max=write?22000:512;
+    if(req.method!=='POST'||(!READ.has(op)&&!write))return reply(404,{error:'Unavailable'});
     if(req.headers.origin!==OWNER_ORIGIN||req.headers['sec-fetch-site']!=='same-origin')return deny();
     if(req.headers['content-type']!=='application/json'||req.headers['transfer-encoding']!==undefined||
-       req.headers['content-encoding']!==undefined||!/^\d{1,3}$/.test(req.headers['content-length']||'')||
-       +req.headers['content-length']<2||+req.headers['content-length']>512)return reply(400,{error:'Invalid request'});
+       req.headers['content-encoding']!==undefined||!/^\d{1,5}$/.test(req.headers['content-length']||'')||
+       +req.headers['content-length']<2||+req.headers['content-length']>max)return reply(400,{error:'Invalid request'});
     if(active)return reply(429,{error:'Busy; retry later'});
     active=true;
     try{
       const chunks=[];let size=0;const timer=setTimeout(()=>req.destroy(),5000);
-      try{for await(const c of req){size+=c.length;if(size>512){req.destroy();return;}chunks.push(c);}}
+      try{for await(const c of req){size+=c.length;if(size>max){req.destroy();return;}chunks.push(c);}}
       finally{clearTimeout(timer);}
       if(size!==+req.headers['content-length'])return reply(400,{error:'Invalid request'});
       let body;try{
         body=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,size)));
-        if(['fee-quote','capabilities'].includes(op))exactKeys(body,[]);else validatePublicRequest(op,body);
+        if(write){const {parseOwnerIntent}=await import('./owner-web-intent.mjs');parseOwnerIntent(body);}
+        else if(['fee-quote','capabilities'].includes(op))exactKeys(body,[]);else validatePublicRequest(op,body);
       }catch{return reply(400,{error:'Invalid request'});}
       if(enabled()!==true)return reply(503,{error:'Unavailable'});
       let result;
-      if(op==='capabilities')result={status:200,body:{network:'mainnet',paymentsEnabled:false}};
+      if(write)result=await payments.execute(op,body);
+      else if(op==='capabilities')result={status:200,body:{network:'mainnet',paymentsEnabled:paymentPilot&&await payments.ready()===true}};
       else if(op==='fee-quote'){
         const t=performance.now();if(t-lastQuote<10000)return reply(429,{error:'Busy; retry later'});
         lastQuote=t;result={status:200,body:await feeQuote()};
       }
       else result=await read.execute(op,body);
+      if(write&&enabled()===true&&result?.status===403&&result.body?.outcome==='authorization-required'&&result.body.network==='mainnet')return reply(403,{mode,data:{network:'mainnet',outcome:'authorization-required'}});
       if(enabled()!==true||!result||result.status!==200||result.body?.network!=='mainnet'||
         Object.hasOwn(result.body,'rehearsal'))return reply(503,{error:'Unavailable'});
-      reply(200,{mode:OWNER_MODE,data:result.body});
+      reply(200,{mode,data:result.body});
     }catch{return reply(503,{error:'Unavailable'});}
     finally{active=false;}
   });

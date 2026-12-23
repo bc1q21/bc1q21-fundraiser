@@ -6,6 +6,7 @@ import {credentialAclIsPrivate} from './systemd-reader-credential.mjs';
 import {verifyRestrictedCoreReadiness,CORE_READ_METHODS} from './restricted-core-rpc.mjs';
 import {RegtestRpcRejected} from './regtest-rpc.mjs';
 const DIR='/run/credentials/bc1q21-fundraiser-web-reader.service';
+const WRITE_DIR='/run/credentials/bc1q21-fundraiser-web-writer.service';
 const ROLE='bc1q21fundraiser';
 const fail=()=>{throw Error('Owner website reader unavailable');};
 const ID=/^[0-9a-f]{64}$/,HEX=/^(?:[0-9a-f]{2})+$/,ADDRESS=/^[0-9A-Za-z]{14,90}$/;
@@ -28,11 +29,12 @@ s=os.fstat(fd)
 if not stat.S_ISREG(s.st_mode) or s.st_uid!=0 or stat.S_IMODE(s.st_mode)!=0o440 or not os.fstatvfs(fd).f_flag & os.ST_RDONLY:
     sys.exit(1)
 sys.stdout.write(os.getxattr(fd,'system.posix_acl_access').hex())`;
-async function getCredential(name){
-  if(!['core-reader','owner-web-token-digest'].includes(name)||process.env.CREDENTIALS_DIRECTORY!==DIR||!process.getuid?.())fail();
-  const dir=await lstat(DIR);
+export async function getOwnerWebCredential(name,writerContext=false){
+  const directory=writerContext===true?WRITE_DIR:DIR;
+  if(!(writerContext===true?['core-reader','core-submitter']:['core-reader','owner-web-token-digest']).includes(name)||process.env.CREDENTIALS_DIRECTORY!==directory||!process.getuid?.())fail();
+  const dir=await lstat(directory);
   if(!dir.isDirectory()||dir.uid!==0||(dir.mode&0o027))fail();
-  const f=await open(DIR+'/'+name,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+  const f=await open(directory+'/'+name,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
   try{
     const a=await f.stat();
     if(!a.isFile()||a.uid!==0||(a.mode&0o7777)!==0o440||a.size<64||a.size>128)fail();
@@ -48,13 +50,13 @@ async function getCredential(name){
   }finally{await f.close();}
 }
 export async function ownerWebTokenDigest(){
-  const data=await getCredential('owner-web-token-digest');
+  const data=await getOwnerWebCredential('owner-web-token-digest');
   if(!/^[0-9a-f]{64}\n$/.test(data))fail();
   return data.trim();
 }
-export async function createOwnerWebCoreReader({operatorApproved=false,enabled}={}){
+export async function createOwnerWebCoreReader({operatorApproved=false,enabled,writerContext=false}={}){
   if(operatorApproved!==true||typeof enabled!=='function'||enabled()!==true)fail();
-  const value=await getCredential('core-reader');
+  const value=await getOwnerWebCredential('core-reader',writerContext);
   if(!new RegExp('^'+ROLE+':[0-9a-f]{64}\\n$').test(value))fail();
   const auth=Buffer.from(value.trim(),'ascii').toString('base64');
   let id=0,active=false;
