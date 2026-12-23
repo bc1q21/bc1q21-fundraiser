@@ -1,0 +1,44 @@
+// Review candidate only. Separate private service; no wallet or writer
+// credential, prior marker, approval, or production deploy hook.
+import {lstatSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+import {resolve} from 'node:path';
+import {createOwnerWebCoreReader,ownerWebTokenDigest} from '../server/owner-web-core-reader.mjs';
+import {createMainnetReadOnlyCandidate} from '../server/mainnet-readonly-candidate.mjs';
+import {createOwnerWebGateway} from '../server/owner-web-gateway.mjs';
+import {ownerFeeEstimate} from '../server/owner-web-fees.mjs';
+const CONTROL='/run/bc1q21-fundraiser-web-control';
+const fail=()=>{throw Error('Owner web reader stopped');};
+export function ownerWebControl(inspect=lstatSync){
+  let armed=false,revoked=false;
+  return ()=>{
+    if(revoked)return false;
+    let ok=false;
+    try{
+      const d=inspect(CONTROL),f=inspect(CONTROL+'/permit-read');
+      ok=d.isDirectory()&&d.uid===0&&d.gid===0&&(d.mode&0o7777)===0o755&&
+        f.isFile()&&f.uid===0&&f.gid===0&&f.nlink===1&&f.size===0&&(f.mode&0o7777)===0o444;
+    }catch{}
+    if(armed&&!ok)revoked=true;if(ok)armed=true;
+    return ok&&!revoked;
+  };
+}
+async function main(){
+  if(process.argv.length!==3||process.argv[2]!=='--owner-approved-private-web-read-only'||
+    process.env.CREDENTIALS_DIRECTORY!=='/run/credentials/bc1q21-fundraiser-web-reader.service'||!process.getuid?.())fail();
+  const enabled=ownerWebControl();
+  if(!enabled())fail();
+  const tokenDigest=await ownerWebTokenDigest();
+  const rpc=await createOwnerWebCoreReader({operatorApproved:true,enabled});
+  const read=createMainnetReadOnlyCandidate({network:'mainnet',operatorApproved:true,rpc,enabled,fetcher:globalThis.fetch});
+  const server=createOwnerWebGateway({operatorApproved:true,tokenDigest,read,enabled,feeQuote:()=>ownerFeeEstimate({enabled})});
+  const close=()=>{server.closeAllConnections();server.close(()=>process.exit(0));};
+  process.once('SIGTERM',close);process.once('SIGINT',close);process.once('SIGHUP',close);
+  server.once('error',()=>{console.error('Owner web reader stopped');process.exit(1);});
+  if(!enabled())fail();
+  server.listen(18767,'127.0.0.1',()=>console.log('Owner web reader ready — read-only, no payment capability'));
+  const tick=setInterval(()=>{if(!enabled()){clearInterval(tick);close();}},1000);tick.unref();
+}
+if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
+  main().catch(()=>{console.error('Owner web reader stopped');process.exitCode=1;});
+}
