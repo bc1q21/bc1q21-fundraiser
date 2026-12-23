@@ -55,3 +55,29 @@ incomplete address coverage as a guarantee.
 The existing contract engine, core reader/writer, repository release
 artifacts and server permission model are not redesigned. Browser fixture
 changes are isolated to the explicit mainnet-shaped rehearsal.
+
+## Consolidated owner-preview refinement
+- Retail Pico v1.5.13 and style.css inspected read-only at the above pin;
+  use the Retail button sizing, colors, responsive type sizing, circle
+  stepper, recovery callout, confirmation dialog and deposit panel conventions.
+  Fundraiser-specific content and existing program safeguards are retained.
+- Details labels explain optional credibility references directly; initial
+  contribution is at least 10,000 sats, separate from setup and mining fees.
+- Up to two optional JPEG/PNG photos, 8 MB each; recommend 1600 × 1200
+  landscape or 1200 × 1600 portrait. Other dimensions fit without distortion.
+  Locally decoded pixels only; a single centered fitted frame or two
+  balanced slots. No photo means no image area. Letter page remains the
+  fixed output; reject overflow before funding. Marketing text right aligned
+  to the same inset as the logo on the left. Logo dimensions remain native.
+- Back before payment retains public form draft and sanitized image pixels
+  only in the current session. Returning from recovery to details discards
+  the abandoned unfunded contract and words; continuing creates new ones.
+  Returning from the funding page before any attempt shows the same words.
+  The recovery acknowledgement modal gates Continue. Once payment starts,
+  Back and repeated payment are disabled; only the exact verified receipt
+  enables Continue to the poster. No persistent secret download or storage.
+- Automated checks exercise both dialog decisions, draft and photo retention,
+  newly generated words after editing, mobile layout at 390px, desktop
+  funding layout, repeat-payment prevention, receipt gating, two-photo
+  export, alignment, Letter PDF, recovery and release, and cleanup. Physical
+  phone/print and actual private mainnet integration remain separate gates.

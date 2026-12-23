@@ -59,7 +59,7 @@ export async function sanitizePhoto(file){
   const bm=await createImageBitmap(file);
   try{
     if(!bm.width||!bm.height||bm.width*bm.height>40000000)fail('Photograph dimensions too large.');
-    const scale=Math.min(1,1400/Math.max(bm.width,bm.height));
+    const scale=Math.min(1,1600/Math.max(bm.width,bm.height));
     const canvas=document.createElement('canvas');
     canvas.width=Math.max(1,Math.round(bm.width*scale));canvas.height=Math.max(1,Math.round(bm.height*scale));
     const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
@@ -102,6 +102,8 @@ function lines(ctx,text,width){
 // Single canvas is the exact preview and PNG source; PDF embeds the same
 // raster with clickable link rectangles. Layout measures before rendering.
 export function renderPoster(canvas,m,photo,brand){
+  const photos=Array.isArray(photo)?photo:photo?[photo]:[];
+  if(photos.length>2||photos.some(p=>!p||!Number.isFinite(p.width)||!Number.isFinite(p.height)||p.width<1||p.height<1))fail('Choose up to two valid photos.');
   if(brand?.naturalWidth!==375||brand?.naturalHeight!==211)fail('Official branding image unavailable');
   const W=1240,H=Math.round(W*11/8.5),P=62,available=W-2*P;canvas.width=W;
   // Prefer the spacious approved design. Dense/photo posters use a measured
@@ -122,10 +124,26 @@ export function renderPoster(canvas,m,photo,brand){
   if(m.test){text(m.rehearsal?'MAINNET-SHAPED SIMULATION — DO NOT DONATE REAL BITCOIN':'REGTEST DEMONSTRATION — DO NOT DONATE REAL BITCOIN','700 26px system-ui','#a13e13');gap(20);}
   text(m.title,'800 66px system-ui','#264b5c',1.12);gap(12);
   text('Beneficiary: '+m.beneficiary,'600 32px system-ui');gap(22);
-  if(photo){
-    const panelH=Math.max(185,space(380)),top=y;
-    const scale=Math.min(available/photo.width,panelH/photo.height),w=Math.round(photo.width*scale),h=Math.round(photo.height*scale);
-    operations.push(ctx=>{ctx.fillStyle='#e9eef0';ctx.fillRect(P,top,available,panelH);ctx.drawImage(photo,Math.round((W-w)/2),top+Math.floor((panelH-h)/2),w,h);});y+=panelH+space(24);
+  if(photos.length){
+    // Keep every pixel of the supplied photo visible, use a fitted neutral
+    // frame for one photo or two balanced slots with a small gutter.
+    const panelH=Math.max(185,space(420)),top=y,gutter=space(18),pad=space(12);
+    const slotW=photos.length===2?Math.floor((available-gutter)/2):available;
+    const items=photos.map((image,i)=>{
+      const scale=Math.min((slotW-2*pad)/image.width,(panelH-2*pad)/image.height);
+      const w=Math.max(1,Math.round(image.width*scale)),h=Math.max(1,Math.round(image.height*scale));
+      const frameW=photos.length===1?Math.min(slotW,w+2*pad):slotW;
+      const x=photos.length===1?Math.round((W-frameW)/2):P+i*(slotW+gutter);
+      return {image,w,h,x,frameW};
+    });
+    operations.push(ctx=>{
+      ctx.fillStyle='#e9eef0';
+      for(const {image,w,h,x,frameW} of items){
+        ctx.fillRect(x,top,frameW,panelH);
+        ctx.drawImage(image,x+Math.floor((frameW-w)/2),top+Math.floor((panelH-h)/2),w,h);
+      }
+    });
+    y+=panelH+space(24);
   }
   text(m.story,'400 29px system-ui','#293e48',1.4);gap(28);
   text('Release: '+m.date+' · 00:00 UTC','700 32px system-ui');gap(8);
@@ -155,11 +173,11 @@ export function renderPoster(canvas,m,photo,brand){
   operations.push(ctx=>{
     ctx.fillStyle='#e5e7eb';ctx.fillRect(P,logoTop-space(15),available,3);
     ctx.drawImage(brand,P,logoTop,logoW,logoH);
-    ctx.save();ctx.fillStyle='#375b6e';ctx.textAlign='center';ctx.textBaseline='middle';
-    const center=P+logoW+(available-logoW)/2;
-    ctx.font=fontFor('700 32px system-ui');ctx.fillText('Inspired to make a difference?',center,logoTop+logoH*.30,available-logoW-20);
-    ctx.font=fontFor('800 39px system-ui');ctx.fillText('Start your own',center,logoTop+logoH*.55);
-    ctx.fillText('Bitcoin fundraiser!',center,logoTop+logoH*.79);
+    ctx.save();ctx.fillStyle='#375b6e';ctx.textAlign='right';ctx.textBaseline='middle';
+    const right=W-P,marketingWidth=available-logoW-20;
+    ctx.font=fontFor('700 32px system-ui');ctx.fillText('Inspired to make a difference?',right,logoTop+logoH*.30,marketingWidth);
+    ctx.font=fontFor('800 39px system-ui');ctx.fillText('Start your own',right,logoTop+logoH*.55,marketingWidth);
+    ctx.fillText('Bitcoin fundraiser!',right,logoTop+logoH*.79,marketingWidth);
     ctx.restore();
   });
   links.push({url:'https://bc1q21.com',x:P,y:logoTop,w:available,h:logoH});

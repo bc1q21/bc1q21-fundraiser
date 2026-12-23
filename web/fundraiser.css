@@ -22,3 +22,60 @@ details.wide{margin-top:0}details>summary+label{margin-top:14px}
 .recovery-words{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 18px;padding:18px 18px 18px 40px;background:#f2f6f7;border:1px solid #dce5e9;border-radius:8px;font:600 17px/1.6 system-ui;overflow-wrap:anywhere}
 #simulationQR{width:220px;max-width:100%;border:0}
 @media(max-width:580px){.recovery-words{grid-template-columns:repeat(2,minmax(0,1fr));font-size:16px;gap:6px 16px}#retailPayment button,#paperBackup button{width:100%}}
+
+/* Customer-preview controls derived from Retail Frontend/static/style.css
+   and its Pico v1.5.13 (MIT) button, type and responsive size rules.
+   Scope to the isolated customer preview; diagnostic regtest is unchanged. */
+.customer-preview{--bc1q-blue:#375b6e;--bc1q-orange:#f59c1a;--step-gray:#e5e7eb;--step-text:#64748b;--spacing:1rem;--font-size:16px;font-size:var(--font-size);background:#fff}
+@media(min-width:576px){.customer-preview{--font-size:17px}}
+@media(min-width:768px){.customer-preview{--font-size:18px}}
+@media(min-width:992px){.customer-preview{--font-size:19px}}
+@media(min-width:1200px){.customer-preview{--font-size:20px}}
+.customer-preview body{background:#fff}
+.customer-preview .panel{background:#fff;border:1px solid #e5e7eb;border-radius:0 0 8px 8px;padding:1rem;box-shadow:none}
+.customer-preview .wizard-actions{display:flex;align-items:center;gap:.75rem;justify-content:space-between;border-top:1px solid #e5e7eb;padding-top:1rem;margin-top:1rem}
+.customer-preview .wizard-actions .spacer{flex:1}
+.customer-preview .wizard-actions .btn-primary{min-width:140px}
+.customer-preview .btn-primary,.customer-preview .btn-outline{display:block;width:100%;margin:0 0 var(--spacing);font-family:inherit;font-weight:400;font-size:1rem;line-height:1.5;padding:.75rem 1rem;border:1px solid var(--bc1q-blue);border-radius:.25rem;text-align:center;transition:background-color .2s ease-in-out,border-color .2s ease-in-out,color .2s ease-in-out,box-shadow .2s ease-in-out}
+.customer-preview .btn-primary{background:var(--bc1q-blue);color:#fff}
+.customer-preview .btn-outline{background:#fff;color:var(--bc1q-blue)}
+.customer-preview .btn-primary:disabled,.customer-preview .btn-outline:disabled{opacity:.5;pointer-events:none}
+.customer-preview .actions{display:flex;gap:.5rem;flex-wrap:wrap}
+.customer-preview .small{font-size:.9rem}
+.customer-preview .muted{color:#6b7280}
+.customer-preview .callout{background:#f6fafe;border:1px solid #dbeafe;color:#0b4a82;border-radius:.5rem;padding:.75rem 1rem;margin:.75rem 0 1rem}
+.customer-preview .callout.success{background:#e8f5e8;border-left:4px solid #4caf50;color:#245d3c}
+.customer-preview .callout-critical{background:#2b1600;color:#ffedd5;border:2px solid #ff7a00;border-left:12px solid #ff7a00;border-radius:.75rem;padding:1rem 1.25rem;margin:1rem 0 1.25rem;box-shadow:0 0 0 2px rgba(255,122,0,.35) inset,0 8px 24px rgba(0,0,0,.45)}
+.customer-preview .callout-critical .callout-title{display:flex;align-items:center;gap:.5rem;font-weight:700;font-size:1.05rem;margin:0 0 .5rem}
+.customer-preview .callout-critical .callout-title::before{content:"⚠";font-size:1.25rem;line-height:1}
+.customer-preview .callout-critical p{color:#fff}
+.customer-preview .seed-list{list-style:none;padding:0;margin:.25rem 0 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.25rem .75rem;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;user-select:none}
+.customer-preview .seed-list li{white-space:nowrap;color:white}
+.customer-preview .seed-list b{display:inline-block;min-width:1.8rem;margin-right:.25rem;color:#ff7a00}
+@media(max-width:600px){.customer-preview .seed-list{grid-template-columns:repeat(2,minmax(0,1fr))}.customer-preview .seed-list li{white-space:normal;overflow-wrap:anywhere}}
+.customer-preview .funding-section{margin-top:1rem;padding:1rem;background:#fff9e6;border-radius:8px;border-left:4px solid #ff9800}
+.customer-preview .address-display{margin:1rem 0;padding:1rem;background:#f8f9fa;border-radius:8px;text-align:center}
+.customer-preview #simulationQR{margin:1rem auto}
+.customer-preview #recoveryConfirmation{width:calc(100% - 2rem);max-width:560px;padding:0;border:0;background:transparent;color:hsl(205,20%,32%);max-height:calc(100% - 2rem);overflow:auto}
+.customer-preview #recoveryConfirmation::backdrop{background:rgba(0,0,0,.45)}
+.customer-preview #recoveryConfirmation .card{background:#fff;border:1px solid #e5e7eb;border-top:none;border-radius:0 0 8px 8px;padding:1rem}
+.customer-preview #recoveryConfirmation article{margin:0;padding:0 1rem;box-shadow:none;border:none}
+@media(min-width:576px){.customer-preview #recoveryConfirmation article{padding-inline:1.25rem}}
+@media(min-width:768px){.customer-preview #recoveryConfirmation article{padding-inline:1.5rem}}
+@media(min-width:992px){.customer-preview #recoveryConfirmation article{padding-inline:1.75rem}}
+@media(min-width:1200px){.customer-preview #recoveryConfirmation article{padding-inline:2rem}}
+.customer-preview #recoveryConfirmation h3{font-size:1.5rem;font-weight:700;line-height:1.15;margin:0 0 2.25rem;color:hsl(205,25%,23%)}
+.customer-preview #recoveryConfirmation p{margin:0 0 1.5rem}
+.customer-preview #recoveryConfirmation .actions button{flex:1 1 100%}
+.customer-preview .steps{position:relative;display:flex;justify-content:space-between;align-items:center;padding:0 4px 18px;gap:0}
+.customer-preview .steps::before{content:"";position:absolute;left:0;right:0;top:22px;height:4px;background:var(--step-gray);border-radius:999px}
+.customer-preview .steps>span{position:relative;display:flex;flex-direction:column;align-items:center;gap:.35rem;z-index:1;width:25%;padding:0;border:0;white-space:normal}
+.customer-preview .steps .step-number{width:36px;height:36px;border-radius:999px;border:3px solid var(--step-gray);background:#fff;display:grid;place-items:center;color:var(--step-text);font-weight:700;padding:0}
+.customer-preview .steps .step-name{font-size:.85rem;color:var(--step-text);text-align:center;border:0;padding:0}
+.customer-preview .steps .active .step-number{border-color:var(--bc1q-blue);color:var(--bc1q-blue)}
+.customer-preview .steps .done .step-number{background:var(--bc1q-blue);border-color:var(--bc1q-blue);color:#fff}
+.customer-preview .steps .active .step-name{color:var(--bc1q-blue);font-weight:600}
+.customer-preview #retainedPhotos{margin:0 0 1rem;font-size:.9rem}
+.customer-preview #removePhotos{width:auto;margin-top:.5rem}
+.customer-preview #sharePanel .wizard-actions .btn-primary{width:auto}
+.steps .step-number,.steps .step-name{padding:0;border:0}

@@ -79,7 +79,9 @@ test('Equal QR panels, aligned labels, Letter canvas, prominent marketing and cl
     const footer=links.at(-1);
     assert.equal(footer.url,"https://bc1q21.com");
     const logo=calls.find(x=>x.image===brand);assert.ok(logo&&logo.w>200&&Math.abs(logo.w/logo.h-375/211)<.02);
-    assert.ok(calls.find(x=>x.text==="Start your own").x>logo.x+logo.w);
+    for(const label of ['Inspired to make a difference?','Start your own','Bitcoin fundraiser!']){
+      const item=calls.find(x=>x.text===label);assert.equal(item.align,'right');assert.equal(item.x,canvas.width-logo.x);
+    }
     assert.ok(!calls.find(x=>x.text==="bc1q21.com"));
     assert.ok(calls.find(x=>x.text===m.title).y<footer.y);
     assert.equal(canvas.height,Math.round(1240*11/8.5));
@@ -128,6 +130,22 @@ test('dense photo poster preserves full links, text, photo and one printable pag
     assert.equal(links.filter(l=>l.url===url).length,3);
     assert.ok(calls.filter(c=>c.t).every(c=>Number(c.font.match(/(\d+)px/)[1])>=20));
     const joined=calls.filter(c=>c.t).map(c=>c.t).join(' ');assert.ok(joined.includes('A lengthy synthetic story.'));
+    // Test one landscape, two landscapes, two portraits, mixed, square and no photos.
+    const landscape={width:1600,height:1200},portrait={width:1200,height:1600},square={width:1000,height:1000};
+    for(const images of [[],[landscape],[portrait],[landscape,landscape],[portrait,portrait],[landscape,portrait],[square,portrait]]){
+      calls.length=0;
+      const result=renderPoster(canvas,material,images,brand);
+      const drawings=calls.filter(c=>c.image&&c.image!==brand);
+      assert.equal(drawings.length,images.length);
+      assert.equal(canvas.height,Math.round(1240*11/8.5));
+      for(const [i,d] of drawings.entries()){
+        assert.ok(Math.abs(d.w/d.h-images[i].width/images[i].height)<.015);
+        assert.ok(d.x>=62&&d.x+d.w<=canvas.width-62);
+        if(i)assert.ok(drawings[i-1].x+drawings[i-1].w<d.x);
+      }
+      assert.equal(result.filter(l=>l.url===url).length,3);
+    }
+    assert.throws(()=>renderPoster(canvas,material,[landscape,portrait,square],brand));
     const pdf=rasterPDF(Uint8Array.of(255,216,255,217),canvas.width,canvas.height,links);
     assert.match(await pdf.text(),/\/Count 1 \/Kids/);assert.match(await pdf.text(),/\/MediaBox \[0 0 612 792\]/);
   }finally{globalThis.document=oldDoc;globalThis.QRCode=oldQR;}
