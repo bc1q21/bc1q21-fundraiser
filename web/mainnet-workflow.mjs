@@ -12,7 +12,7 @@ export function recoverMainnetPaper({words,date,address}){
   if(contract.address!==address.trim())throw Error('Recovery address mismatch');
   return {...contract,words:phrase};
 }
-export function verifyExactMainnetFundingReceipt({recovery,signed,snapshot,contribution}){
+export function verifyExactMainnetFundingReceipt({recovery,signed,snapshot,contribution,allowPendingFunding=false}){
   const contract=checkMainnetPrivatePackage(recovery),b=globalThis.btcSigner;
   if(!Number.isSafeInteger(contribution)||contribution<10000||
     signed?.contractSats!==contribution||signed.setupFeeSats!==1000)throw Error('Funding review mismatch');
@@ -23,10 +23,11 @@ export function verifyExactMainnetFundingReceipt({recovery,signed,snapshot,contr
     (tx.outputsLength===3&&(tx.getOutputAddress(2,b.NETWORK)!==fundingAddress(recovery)||
       tx.getOutput(2).amount!==BigInt(signed.changeSats)))||(tx.outputsLength===2&&signed.changeSats!==0))
     throw Error('Contract, fee or change output differs');
-  if(snapshot?.network!=='mainnet'||snapshot.coverage!=='exact-confirmed-outpoint'||snapshot.txid!==tx.id||
-    snapshot.vout!==0||snapshot.confirmed!==true||snapshot.unspent!==true||snapshot.value!==contribution||
+  const pending=allowPendingFunding===true&&snapshot?.coverage==='exact-mempool-outpoint'&&snapshot.confirmed===false&&snapshot.confirmations===0;
+  if(snapshot?.network!=='mainnet'||(!pending&&(snapshot.coverage!=='exact-confirmed-outpoint'||snapshot.confirmed!==true))||snapshot.txid!==tx.id||
+    snapshot.vout!==0||snapshot.unspent!==true||snapshot.value!==contribution||
     snapshot.scriptPubKey!==contract.scriptPubKey||!Number.isSafeInteger(snapshot.chainHeight)||snapshot.chainHeight<0||
-    !Number.isSafeInteger(snapshot.confirmations)||snapshot.confirmations<1||snapshot.confirmations>snapshot.chainHeight+1||
+    !Number.isSafeInteger(snapshot.confirmations)||snapshot.confirmations<(pending?0:1)||snapshot.confirmations>snapshot.chainHeight+1||
     !/^[0-9a-f]{64}$/.test(snapshot.tip?.hash||'')||!Number.isSafeInteger(snapshot.tip?.medianTimePast)||snapshot.tip.medianTimePast<500000000)
     throw Error('Exact funding output unavailable');
   return {txid:tx.id,contributionSats:contribution,setupFeeSats:1000};

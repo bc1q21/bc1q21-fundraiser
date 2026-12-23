@@ -24,7 +24,8 @@ export function ownerFundingQuote(contribution,q,now=Date.now()){
   if(fee>PILOT_LIMITS.feeMax||total>PILOT_LIMITS.fundingInputMax)fail();
   return Object.freeze({contribution,setup:1000,rate:q.rate,fee,total,issuedMs:q.issuedMs,expiresMs:q.expiresMs});
 }
-export function assertExactFundingReview(q,r){
+export function assertExactFundingReview(q,r,{allowPendingFunding=false}={}){
+  const pending=allowPendingFunding===true&&r?.pendingCoverage==='verified-known-funding-output';
   // This owner experiment permits a single exact confirmed deposit only.
   // Any partial, excess, pending, zero-value or deferred output stops.
   // A public rollout needs a qualified UX for these cases; do not silently
@@ -33,7 +34,7 @@ export function assertExactFundingReview(q,r){
     r.contributionSats!==q.contribution||r.setupFeeSats!==q.setup||r.feeRate!==q.rate||
     r.minerFeeSats!==q.fee||r.inputSats!==q.total||r.changeSats!==0||
     r.inputs?.length!==1||r.inputs[0].value!==q.total||r.pending?.length!==0||
-    r.zeroValue?.length!==0||r.reportedConfirmedCount!==1||r.reportedPendingCount!==0||
+    r.zeroValue?.length!==0||(pending?(r.reportedConfirmedCount+r.reportedPendingCount!==1||r.reportedConfirmedCount!==Number(r.inputs[0].confirmed)):(r.reportedConfirmedCount!==1||r.reportedPendingCount!==0))||
     r.unverifiedReportedConfirmedCount!==0||r.verifiedOutputCount!==1||
     r.outputs?.length!==2)fail();
   return r;

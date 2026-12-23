@@ -69,20 +69,21 @@ export function ownerIntentSummary(i){
     date:p.date,inputSats:p.inputSats,feeSats:p.feeSats,setupSats:p.kind==='funding'?1000:0,netSats:i.net,
     tip:p.tip,height:p.height,mtp:p.mtp};
 }
-export async function verifyOwnerIntent(i,read,now=Date.now()){
+export async function verifyOwnerIntent(i,read,now=Date.now(),{allowPendingFunding=false}={}){
   const p=i.packet,fund=p.kind==='funding';
   if(!int(now,1,Number.MAX_SAFE_INTEGER)||(fund?now/1000>=i.lock:now/1000<=i.lock))fail();
   const r=await read.execute(fund?'funding-window':'release-window',{address:p.source}),s=r?.body;
+  const pending=fund&&allowPendingFunding===true&&s?.pendingCoverage==='verified-known-funding-output';
   if(r?.status!==200||s?.network!=='mainnet'||Object.hasOwn(s,'rehearsal')||s.address!==p.source||
     s.fresh!==true||s.complete!==false||s.coverage!=='verified-known-outputs'||s.publicIndexAgreement!==true||s.coreVerifiedReturnedOutputs!==true||
     s.tip?.hash!==p.tip||s.tip?.medianTimePast!==p.mtp||s.chainHeight!==p.height||
-    !Array.isArray(s.utxos)||s.utxos.length!==i.outpoints.length||s.reportedConfirmedCount!==i.outpoints.length||
-    s.unverifiedReportedConfirmedCount!==0||(fund&&s.reportedPendingCount!==0))fail();
+    !Array.isArray(s.utxos)||s.utxos.length!==i.outpoints.length||(pending?(s.reportedConfirmedCount+s.reportedPendingCount!==1||s.reportedConfirmedCount!==s.utxos.filter(x=>x.confirmed===true).length):s.reportedConfirmedCount!==i.outpoints.length)||
+    s.unverifiedReportedConfirmedCount!==0||(fund&&!pending&&s.reportedPendingCount!==0))fail();
   const wanted=new Map(s.utxos.map(o=>[o.txid+':'+o.vout,o]));
   let total=0;
   for(const o of i.outpoints){
     const k=o.txid+':'+o.vout,x=wanted.get(k);
-    if(!x||x.confirmed!==true||x.unspent!==true||!int(x.value,1,PILOT_LIMITS.releaseInputMax)||
+    if(!x||(!pending&&x.confirmed!==true)||(pending&&(typeof x.confirmed!=='boolean'||x.confirmed!==(x.confirmations>0)||x.coinbase!==false))||x.unspent!==true||!int(x.value,1,PILOT_LIMITS.releaseInputMax)||
       (x.coinbase===true&&x.confirmations<100))fail();
     const parent=b.Transaction.fromRaw(b.hex.decode(x.rawHex),{allowUnknownInputs:true,allowUnknownOutputs:true});
     const output=parent.getOutput(x.vout);

@@ -9,7 +9,7 @@ const clean=(s,max,required=false)=>{
 };
 export function safeLink(s){
   const text=clean(s,200);if(!text)return '';
-  const link=/^@[A-Za-z0-9_]{1,15}$/.test(text)?'https://x.com/'+text.slice(1):text;
+  const link=/^@[A-Za-z0-9_]{1,15}$/.test(text)?'https://x.com/'+text.slice(1):/^(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,63}(?:[/?#][^\s]*)?$/.test(text)?'https://'+text:text;
   let u;try{u=new URL(link);}catch{fail('Enter a full HTTPS link.');}
   if(u.protocol!=='https:'||u.username||u.password||u.href.length>240||!u.hostname.includes('.'))fail('Only clean HTTPS links are supported.');
   return u.href;

@@ -4,7 +4,7 @@ import {OWNER_ORIGIN,OWNER_MODE,OWNER_PAYMENT_MODE,validFeeQuote} from '../src/o
 const ID=/^[0-9a-f]{64}$/,ADDRESS=/^[0-9A-Za-z]{14,90}$/;
 const fail=()=>{throw Error('Private mainnet data unavailable');};
 const int=(n,min,max)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
-export function createOwnerWebClient({origin=globalThis.location?.origin,fetcher=globalThis.fetch,signal=()=>undefined,paymentPilot=false}={}){
+export function createOwnerWebClient({origin=globalThis.location?.origin,fetcher=globalThis.fetch,signal=()=>undefined,paymentPilot=false,allowPendingFunding=false}={}){
   if(typeof paymentPilot!=='boolean'||origin!==OWNER_ORIGIN||typeof fetcher!=='function'||typeof signal!=='function')fail();
   async function call(op,body,max=18000000){
     const inner=AbortSignal.timeout(45000),outer=signal(),combined=outer?AbortSignal.any([inner,outer]):inner;
@@ -35,7 +35,7 @@ export function createOwnerWebClient({origin=globalThis.location?.origin,fetcher
   }
   return Object.freeze({
     async capabilities(){const d=await call('capabilities',{},4096);
-      if(Object.keys(d).length!==2||(paymentPilot?typeof d.paymentsEnabled!=='boolean':d.paymentsEnabled!==false))fail();return d;},
+      if((Object.keys(d).length!==2&&!(paymentPilot&&Object.keys(d).length===3&&d.automaticPayments===true))||(paymentPilot?typeof d.paymentsEnabled!=='boolean':d.paymentsEnabled!==false))fail();return d;},
     async feeQuote(){const d=await call('fee-quote',{},4096);if(!validFeeQuote(d))fail();return d;},
     async tip(){const d=await call('tip',{},4096);
       if(!ID.test(d.hash||'')||!int(d.medianTimePast,500000000,0xffffffff)||!int(d.height,0,0xffffffff))fail();return d;},
@@ -43,7 +43,8 @@ export function createOwnerWebClient({origin=globalThis.location?.origin,fetcher
     releaseWindow:address=>window('release-window',address),
     async receipt(txid){
       if(typeof txid!=='string'||!ID.test(txid))fail();const d=await call('receipt',{txid},65536);
-      if(d.txid!==txid||d.vout!==0||d.coverage!=='exact-confirmed-outpoint'||d.confirmed!==true||d.unspent!==true)fail();
+      const pending=allowPendingFunding===true&&d.coverage==='exact-mempool-outpoint'&&d.confirmed===false&&d.confirmations===0;
+      if(d.txid!==txid||d.vout!==0||(!pending&&(d.coverage!=='exact-confirmed-outpoint'||d.confirmed!==true))||d.unspent!==true)fail();
       return d;
     },
     ...(!paymentPilot?{}:{

@@ -19,7 +19,7 @@ import time
 HOST="fundraiser.bc1q21.com"
 ORIGIN="https://"+HOST
 BASE=Path("/opt/bc1q21-fundraiser-web")
-MANIFEST_SHA="d6a331852d477a87733f041fb6931448583ebf8072ffe517a98a9c6f73b4f42b"
+MANIFEST_SHA="add510517a3d7e8321a827b17758d6cdf85fc8a05882a27770486311499ccb3f"
 NODE_SHA="33a44002e9325102d5c6b62ded489d780fa5de598991538bc3c83187718ce48f"
 USER="bc1q21-fundraiser-web"
 UNIT=USER+"-reader.service"
@@ -91,7 +91,7 @@ def manifest_verify(path,uid):
     require(set(BASE.iterdir())=={BASE/"release",BASE/"runtime"} and set((BASE/"runtime").iterdir())=={BASE/"runtime/bin"} and set((BASE/"runtime/bin").iterdir())=={BASE/"runtime/bin/node"},"runtime-tree")
     checked_file(BASE/"runtime/bin/node",0,0o555,200*2**20,NODE_SHA)
     u=BASE/"release/infrastructure/production-candidate"
-    return tuple((u/name).read_bytes() for name in (UNIT+".review",UNIT+".payment.review",WRITER+".review"))
+    return tuple((u/name).read_bytes() for name in (UNIT+".review",UNIT+".automatic.review",WRITER+".automatic.review"))
 def write_new(path,content,mode):
     fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,mode)
     with os.fdopen(fd,"wb") as f:
@@ -223,12 +223,14 @@ def wait_page(predicate,*,spoof=None):
         if predicate(result):return result
         if i<9:time.sleep(1)
     raise Stop("https-page-unexpected-status-"+str(result[0]))
-def probe_tls(payments):
+def probe_tls(payments,automatic=False):
     status,h,body=wait_page(lambda x:x[0]==200 and b"content-security-policy:" in x[1])
     require(status==200 and b"content-security-policy:" in h and b"cache-control: no-store" in h and b"strict-transport-security:" in h and b"<!doctype html>" in body.lower(),"https-private-page")
     status,h,body=curl_request("/api/capabilities",post=True)
     mode="owner-mainnet-payment-v1" if payments else "owner-mainnet-v1"
-    require(status==200 and json.loads(body)=={"mode":mode,"data":{"network":"mainnet","paymentsEnabled":payments}},"https-capability")
+    expected={"network":"mainnet","paymentsEnabled":payments}
+    if automatic:expected["automaticPayments"]=True
+    require(status==200 and json.loads(body)=={"mode":mode,"data":expected},"https-capability")
     require(curl_request("/api/capabilities",post=True,origin="https://example.invalid")[0]==403,"https-origin-denial")
     require(curl_request("/vendor/btc-signer.js")[0]==(200 if payments else 404),"https-signing-asset")
     require(curl_request("/api/submit-intent",post=True)[0]==(400 if payments else 404),"https-invalid-submit-denial")
@@ -335,7 +337,7 @@ def main():
         run("/usr/bin/systemctl","daemon-reload")
         run("/usr/bin/systemctl","start",WRITER,timeout=80);check_writer(w.pw_uid,w.pw_gid)
         run("/usr/bin/systemctl","start",UNIT,timeout=80);listen_reader()
-        probe_tls(True);health()
+        probe_tls(True,automatic=True);health()
         print("PASS: live Core role checks, local payment workflow, no approval or broadcast",flush=True)
         replace_owned(VHOST,tls_local,tls_owner);current=tls_owner;reload_nginx()
         wait_page(lambda x:x[0]==403,spoof=peer)

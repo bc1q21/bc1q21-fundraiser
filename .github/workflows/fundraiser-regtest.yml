@@ -90,7 +90,9 @@ jobs:
       - name: Mainnet-shaped browser submission rehearsal (synthetic fixture only)
         run: node tests/run-mainnet-rehearsal.mjs
       - name: Private payment browser owner pilot (isolated synthetic HTTPS interception)
-        run: node tests/run-owner-web-payment-browser.mjs
+        run: |
+          node tests/run-owner-web-payment-browser.mjs
+          AUTOMATIC_OWNER_WEB=1 node tests/run-owner-web-payment-browser.mjs
       - name: Standalone offline recovery browser test
         run: |
           node tools/build-offline-recovery.mjs "$RUNNER_TEMP/fundraiser-offline-smoke.html" --smoke
@@ -151,7 +153,9 @@ jobs:
           tar -xzf bitcoin-29.0-x86_64-linux-gnu.tar.gz bitcoin-29.0/bin/bitcoind bitcoin-29.0/bin/bitcoin-cli
           echo "$RUNNER_TEMP/bitcoin-29.0/bin" >> "$GITHUB_PATH"
       - name: Exact private owner-web payment and receipt (actual isolated Bitcoin Core)
-        run: node tests/owner-web-payment-core-regtest.mjs
+        run: |
+          node tests/owner-web-payment-core-regtest.mjs
+          AUTOMATIC_OWNER_WEB=1 node tests/owner-web-payment-core-regtest.mjs
       - name: Role-separated submission and restart interlock (actual isolated Bitcoin Core)
         run: node tests/role-separated-core-regtest.mjs
       - name: Isolated Bitcoin Core lifecycle

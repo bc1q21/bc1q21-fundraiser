@@ -94,3 +94,10 @@ details.wide{margin-top:0}details>summary+label{margin-top:14px}
 .customer-preview #paperWords{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-weight:400;font-size:1rem;line-height:1.5}
 .customer-preview #previewClaimResult .wizard-actions{justify-content:flex-end}
 .customer-preview #previewClaimFinish{width:calc((100% - 2*.75rem)/2.0)}
+
+.customer-preview [aria-invalid="true"]{border-color:#b42318;outline:2px solid #b42318;outline-offset:1px}
+.customer-preview .deposit-progress{display:flex;align-items:center;gap:.5rem;margin-top:.5rem}
+.customer-preview .deposit-progress[hidden]{display:none}
+.customer-preview .deposit-spinner{display:inline-block;width:1em;height:1em;flex:none;border:2px solid #d8e3e6;border-top-color:#34596a;border-radius:50%;animation:deposit-spin 1s linear infinite}
+@keyframes deposit-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.customer-preview .deposit-spinner{animation:none}}

@@ -15,13 +15,14 @@ import {createOwnerPaymentJournal,ownerApprovalMatches} from '../server/owner-we
 import {OWNER_ORIGIN} from '../src/owner-web-policy.mjs';
 const delay=ms=>new Promise(r=>setTimeout(r,ms)),dir=await mkdtemp(join(tmpdir(),'owner-web-browser-'));
 const journalDir=join(dir,'journal');await mkdir(journalDir,{mode:0o700});
-const f=createMainnetSimulationFixture({automaticDeposit:false});
-const read=createMainnetReadOnlyCandidate({network:'mainnet',operatorApproved:true,rpc:f.rpc,fetcher:f.fetcher,enabled:f.enabled,wallClock:f.wallClock,maxLookups:10,maxOther:40});
+const automatic=process.env.AUTOMATIC_OWNER_WEB==="1";
+const f=createMainnetSimulationFixture({automaticDeposit:false,allowPendingFunding:automatic});
+const read=createMainnetReadOnlyCandidate({network:'mainnet',operatorApproved:true,rpc:f.rpc,fetcher:f.fetcher,enabled:f.enabled,wallClock:f.wallClock,maxLookups:10,maxOther:40,allowPendingFunding:automatic});
 const writer={rpc:(_i,m,...args)=>f.rpc(m,...args),submit:(i,before)=>{before();return f.rpc('sendrawtransaction',i.packet.hex,0.01,0);}};
 let approval=null;
-const payments=createOwnerPaymentService({operatorApproved:true,read,writer,approval:(i,n)=>ownerApprovalMatches(approval,i,n),journal:createOwnerPaymentJournal(journalDir),enabled:f.enabled,clock:f.wallClock});
+const payments=createOwnerPaymentService({operatorApproved:true,read,writer,approval:(i,n)=>automatic||ownerApprovalMatches(approval,i,n),journal:createOwnerPaymentJournal(journalDir,{automatic}),enabled:f.enabled,clock:f.wallClock,allowPendingFunding:automatic});
 const secret='ab'.repeat(32),auth='Basic '+Buffer.from('owner:'+secret).toString('base64');
-const gateway=createOwnerWebGateway({operatorApproved:true,tokenDigest:createHash('sha256').update(secret).digest('hex'),read,enabled:f.enabled,paymentPilot:true,payments,
+const gateway=createOwnerWebGateway({operatorApproved:true,tokenDigest:createHash('sha256').update(secret).digest('hex'),read,enabled:f.enabled,paymentPilot:true,payments,automatic,
   feeQuote:async()=>{const now=f.wallClock();return {network:'mainnet',source:'two-public-estimates',rate:2,issuedMs:now,expiresMs:now+60000};}});
 await new Promise(r=>gateway.listen(0,'127.0.0.1',r));
 const chrome=spawn(process.env.CHROME_BIN||'google-chrome',['--headless','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--disable-sync','--no-first-run',
@@ -58,26 +59,44 @@ try{
   await cmd('Page.enable');await cmd('Fetch.enable',{patterns:[{urlPattern:'*'}]});
   await cmd('Page.navigate',{url:OWNER_ORIGIN+'/web/index.html'});
   const ev=async expression=>{const r=await cmd('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error('Browser evaluation failed');return r.result.value;};
-  const wait=async expr=>{for(let n=0;n<200;n++){if(violation)throw Error('Unexpected browser request');try{if(await ev(expr))return;}catch{}await delay(100);}throw Error('Private owner UI step timed out');};
+  const wait=async expr=>{for(let n=0;n<(automatic?450:200);n++){if(violation)throw Error('Unexpected browser request');try{if(await ev(expr))return;}catch{}await delay(100);}throw Error('Private owner UI step timed out');};
   const click=async id=>ev('document.getElementById('+JSON.stringify(id)+').click()');
   const visible=id=>'document.getElementById('+JSON.stringify(id)+')?.hidden===false';
   await wait('document.getElementById("generate")?.disabled===false');
   const date=new Date(Date.now()+86400000).toISOString().slice(0,10);
   await ev('(()=>{for(const [id,v] of Object.entries('+JSON.stringify({title:'Synthetic test',beneficiary:'Synthetic beneficiary',story:'Synthetic test only.',date,target:'100000'})+'))document.getElementById(id).value=v;document.getElementById("permission").checked=true;})()');
+  if(automatic){
+    await ev('document.getElementById("beneficiaryLink").value="example.org";document.getElementById("target").value="2,000000";');
+    await click('generate');await wait('document.getElementById("target").getAttribute("aria-invalid")==="true"');
+    await ev('(()=>{const e=document.getElementById("target");e.focus();e.value="20000";e.dispatchEvent(new Event("input"));e.blur();})()');
+    if(await ev('document.getElementById("target").value')!=='20,000')throw Error('Incorrect grouped input');
+  }
   await click('generate');await wait(visible('backupPanel'));
   const words=await ev('[...document.querySelectorAll("#recoveryWords li span")].map(e=>e.textContent).join(" ")');
   const address=await ev('document.getElementById("contractAddress").textContent');
   if(words.split(' ').length!==12)throw Error('Missing synthetic words');
   await click('paperContinue');await click('recoveryYes');await wait(visible('fundPanel'));
   if(await ev('document.getElementById("recoveryWords").children.length')!==0)throw Error('Words retained in DOM');
-  const funding=await ev('document.getElementById("fundAddress").textContent');f.fakeDeposit(funding,11390);
-  await click('checkDeposit');await wait(visible('fundAuthorization'));
+  const funding=await ev('document.getElementById("fundAddress").textContent');
+  const deposit=f.fakeDeposit(funding,11390,!automatic);
   const authorize=async id=>{const r=JSON.parse(await ev('document.getElementById('+JSON.stringify(id)+').textContent'));const n=f.wallClock();approval={purpose:'bc1q21-owner-web-payment-v1',txid:r.txid,digest:r.digest,issuedMs:n,expiresMs:n+300000};};
-  await authorize('fundApprovalInfo');await click('submitFund');await wait('document.getElementById("status").textContent.startsWith("Payment submitted")');
-  f.confirm();await click('checkReceipt');await wait(visible('fundPaid'));await click('fundContinue');await wait(visible('sharePanel'));await click('posterContinue');await wait(visible('beneficiaryHandoff'));
+  if(automatic){
+    if((await f.output(deposit,0)).confirmations!==0)throw Error('Fixture deposit already confirmed');
+    await wait(visible('depositProgress'));
+    // No manual check, no authorization, no mining or confirmation.
+    await wait(visible('fundPaid'));
+    if(await ev(visible('fundAuthorization')))throw Error('Manual authorization shown');
+    if((await f.output(f.submitted[0],0)).confirmations!==0)throw Error('Fundraiser mined before ready');
+    if(!(await ev('document.getElementById("fundPaid").textContent.includes("pending")')))throw Error('Missing pending status');
+  }else{
+    await click('checkDeposit');await wait(visible('fundAuthorization'));
+    await authorize('fundApprovalInfo');await click('submitFund');await wait('document.getElementById("status").textContent.startsWith("Payment submitted")');
+    f.confirm();await click('checkReceipt');await wait(visible('fundPaid'));
+  }
+  await click('fundContinue');await wait(visible('sharePanel'));await click('posterContinue');await wait(visible('beneficiaryHandoff'));
   const claim=await ev('document.getElementById("claimLink").value');if(!claim.startsWith(OWNER_ORIGIN+'/web/index.html#claim-v1='))throw Error('Invalid public claim link');
   if(await ev('localStorage.length+sessionStorage.length')!==0)throw Error('Browser storage used');
-  await unlink(join(journalDir,'unresolved.json'));approval=null;await delay(10100);f.mature(address,date);
+  if(!automatic)await unlink(join(journalDir,'unresolved.json'));approval=null;await delay(10100);f.mature(address,date);
   // Fake wall clock is injected ONLY in this disposable synthetic browser.
   await cmd('Page.addScriptToEvaluateOnNewDocument',{source:'Date.now=()=>'+f.wallClock()+';'});
   // A fragment-only navigation does not start a fresh beneficiary document.
@@ -85,8 +104,10 @@ try{
   await cmd('Page.navigate',{url:'about:blank'});await wait('location.href==="about:blank"');
   await cmd('Page.navigate',{url:claim});await wait(visible('claimEntry')+' && document.getElementById("claimContext").textContent.includes("Release date")');
   await ev('document.getElementById("paperWords").value='+JSON.stringify(words));await click('loadPaper');await wait(visible('releasePaymentSummary'));
-  await click('loadPaper');await wait(visible('releaseAuthorization'));if(await ev('document.getElementById("paperWords").value.length')!==0)throw Error('Claim words retained in DOM');
-  await authorize('releaseApprovalInfo');await click('submitRelease');await wait(visible('previewClaimResult'));
+  await click('loadPaper');
+  if(!automatic){await wait(visible('releaseAuthorization'));await authorize('releaseApprovalInfo');await click('submitRelease');}
+  await wait(visible('previewClaimResult'));
+  if(await ev('document.getElementById("paperWords").value.length')!==0||automatic&&await ev(visible('releaseAuthorization')))throw Error('Unexpected release UI');
   if(f.submitted.length!==2||count['submit-intent']!==2||violation)throw Error('Unexpected submission/network trace');
   if(await ev('localStorage.length+sessionStorage.length')!==0)throw Error('Browser storage used');
   console.log('PASS: isolated private owner browser funding, poster, claim card, beneficiary release and public-only request schemas');

@@ -5,9 +5,9 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none';">
 <title>Fundraiser | bc1q21</title>
-<link rel="stylesheet" href="./fundraiser.css" integrity="sha384-8uQm6B493GP6AvpCdsMApTDcEzfQcy2tf4RXRyDJwZBajDhozYCt+lEChDwndPAu" crossorigin="anonymous">
+<link rel="stylesheet" href="./fundraiser.css" integrity="sha384-08a+99dMf04JVjEXhK0l0v2efTKqrBlLshaTI2TwcxFbjo0Ha3JYnzblO41XywGg" crossorigin="anonymous">
 <script src="../vendor/qrcode.min.js" integrity="sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU" crossorigin="anonymous" defer></script>
-<script type="module" src="./owner-web-payment-ui.mjs" integrity="sha384-6wosBy3hvleWOx0qpd2qwFD/WIAjH6Oqi4p5ZGrn/uOsETDI3t0hThp0JPg/0nA+" crossorigin="anonymous"></script>
+<script type="module" src="./owner-web-payment-ui.mjs" integrity="sha384-1WBAxRjpC/jUvXIkncq3h5gN1kARoBOJvfb1AEaxKP3fLaH4c2rcaWqjoUiv8hjT" crossorigin="anonymous"></script>
 </head>
 <body data-owner-payment-pilot><header class="site-header"><div class="brand"><a href="https://bc1q21.com" target="_blank" rel="noopener noreferrer" aria-label="bc1q21 website"><img id="retailLogo" src="./fundraiser-logo.png" width="375" height="211" alt="Fundraiser, powered by bc1q21.com"></a><h1>Fundraiser</h1></div></header><main>
 <div class="test-notice">PRIVATE OWNER PILOT — real Bitcoin only when explicitly authorized. Do not share this pilot poster publicly.</div>
@@ -36,7 +36,7 @@
 <div id="retailTotal" class="payment-summary"></div><p class="small muted">Network fees are estimates. Send only the exact total shown.</p>
 <div class="funding-section"><h3>Deposit and processing</h3><p>Scan the QR code or copy the funding address into your Bitcoin wallet. Keep your 12 words even if you send the wrong amount.</p>
 <div class="address-display"><canvas id="fundQR" width="330" height="330" aria-label="Funding QR"></canvas><code id="fundAddress"></code><button id="copyFunding" class="btn-outline">Copy funding address</button></div>
-<button id="checkDeposit" class="btn-outline">Check payment confirmation</button>
+<button id="checkDeposit" class="btn-outline">Check payment confirmation</button><p id="depositMessage" class="callout" role="status" hidden></p><div id="depositProgress" class="deposit-progress small muted" hidden><span class="deposit-spinner" aria-hidden="true"></span> <span id="depositCountdown" aria-live="off">Checking for payment…</span></div>
 <div id="fundAuthorization" class="callout" hidden><p>Private pilot: the exact signed payment requires separate owner authorization. Nothing has been submitted. Keep the signed intent private until authorized.</p><pre id="fundApprovalInfo"></pre><button id="copyFundIntent" class="btn-outline">Copy signed payment intent for owner approval</button><button id="submitFund" class="btn-primary">Continue after authorization</button></div>
 <button id="checkReceipt" class="btn-outline" hidden>Check confirmation</button><p id="fundPaid" class="callout success" hidden>Payment confirmed. Your fundraiser is ready.</p></div>
 <div class="wizard-actions"><button id="fundBack" class="btn-outline">Back</button><span class="spacer"></span><button id="fundContinue" class="btn-primary" disabled>Continue</button></div></div>
@@ -50,7 +50,7 @@
 <h3>Claim your gift</h3><p>Once your wallet is ready, enter the same 12 secret recovery words below, in the correct order, with a space between each word. Then click Continue.</p>
 <label>12 secret recovery words<textarea id="paperWords" rows="3" autocomplete="off" spellcheck="false" autocapitalize="none" autocorrect="off" maxlength="256"></textarea></label>
 <p id="claimLocked" class="callout" hidden></p><div id="releasePaymentSummary" class="payment-summary" hidden></div>
-<p id="coverageWarning" class="warning" hidden>Click Continue to send the verified amount shown to your wallet. Other deposits may remain or become available later.</p>
+<p id="coverageWarning" class="warning" hidden>Click Continue to send the amount shown to your wallet.</p>
 <div id="releaseAuthorization" class="callout" hidden><p>Private pilot: the exact signed release requires separate owner authorization. Nothing has been submitted. Keep the signed intent private until authorized.</p><pre id="releaseApprovalInfo"></pre><button id="copyReleaseIntent" class="btn-outline">Copy signed release intent for owner approval</button><button id="submitRelease" class="btn-primary">Continue after authorization</button></div>
 <div class="wizard-actions"><button id="claimBack" class="btn-outline">Back</button><span class="spacer"></span><button id="loadPaper" class="btn-primary">Continue</button></div></div><section id="previewClaimResult" hidden><div id="previewClaimNotice" class="callout"></div><p id="previewClaimAmount"></p><p id="previewClaimGuidance"></p><p><strong>Keep your claim link and 12 recovery words safe and private.</strong></p><p id="previewClaimLateDonations" hidden>Although your fundraiser’s scheduled release date has passed, the original donation QR code may still be circulating. Some people may contribute late. You may wish to check again in a week or two using the same claim link and recovery words to collect any additional Bitcoin available.</p><p id="previewClaimThanks" hidden>We hope this gift makes a meaningful difference in your life.</p><a id="checkClaimStatus" class="button btn-outline" hidden target="_blank" rel="noopener noreferrer">Check status</a><div class="wizard-actions"><button id="previewClaimFinish" class="btn-primary">Finish</button></div></section></div></section>
 <p id="status" role="status" aria-live="polite"></p><button id="cancel" class="quiet" hidden>Cancel and clear session</button></main><footer>Non-custodial · No campaign hosting · Bitcoin Layer 1</footer></body></html>

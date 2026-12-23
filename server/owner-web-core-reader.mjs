@@ -11,14 +11,14 @@ const ROLE='bc1q21fundraiser';
 const fail=()=>{throw Error('Owner website reader unavailable');};
 const ID=/^[0-9a-f]{64}$/,HEX=/^(?:[0-9a-f]{2})+$/,ADDRESS=/^[0-9A-Za-z]{14,90}$/;
 const int=(n,min,max)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
-export function ownerReadParams(method,p){
+export function ownerReadParams(method,p,allowPendingFunding=false){
   if(!CORE_READ_METHODS.includes(method)||!Array.isArray(p))return false;
   switch(method){
     case 'getblockchaininfo':case 'getchainstates':return p.length===0;
     case 'validateaddress':return p.length===1&&typeof p[0]==='string'&&ADDRESS.test(p[0]);
     case 'getblockhash':return p.length===1&&int(p[0],0,0xffffffff);
     case 'gettxout':return p.length===3&&typeof p[0]==='string'&&ID.test(p[0])&&int(p[1],0,0xfffffffe)&&p[2]===true;
-    case 'getrawtransaction':return p.length===3&&typeof p[0]==='string'&&ID.test(p[0])&&p[1]===0&&typeof p[2]==='string'&&ID.test(p[2]);
+    case 'getrawtransaction':return typeof p[0]==='string'&&ID.test(p[0])&&p[1]===0&&((p.length===3&&typeof p[2]==='string'&&ID.test(p[2]))||(allowPendingFunding===true&&p.length===2));
     case 'decoderawtransaction':return p.length===1&&typeof p[0]==='string'&&p[0].length<=2000000&&HEX.test(p[0]);
     default:return false;
   }
@@ -54,7 +54,7 @@ export async function ownerWebTokenDigest(){
   if(!/^[0-9a-f]{64}\n$/.test(data))fail();
   return data.trim();
 }
-export async function createOwnerWebCoreReader({operatorApproved=false,enabled,writerContext=false}={}){
+export async function createOwnerWebCoreReader({operatorApproved=false,enabled,writerContext=false,allowPendingFunding=false}={}){
   if(operatorApproved!==true||typeof enabled!=='function'||enabled()!==true)fail();
   const value=await getOwnerWebCredential('core-reader',writerContext);
   if(!new RegExp('^'+ROLE+':[0-9a-f]{64}\\n$').test(value))fail();
@@ -82,7 +82,7 @@ export async function createOwnerWebCoreReader({operatorApproved=false,enabled,w
       if(e instanceof RegtestRpcRejected)throw e;fail();
     }finally{reader?.releaseLock();active=false;}
   }
-  const rpc=async(method,...params)=>{if(!ownerReadParams(method,params))fail();return wire(method,params);};
+  const rpc=async(method,...params)=>{if(!ownerReadParams(method,params,allowPendingFunding))fail();return wire(method,params);};
   await verifyRestrictedCoreReadiness(rpc,'mainnet');
   // Fixed harmless disallowed methods only; never probe a real transaction.
   await wire('getnetworkinfo',[],true);

@@ -6,15 +6,15 @@ const b=globalThis.btcSigner;
 const hex=b.hex;
 const scriptOf=address=>hex.encode(b.OutScript.encode(b.Address(b.NETWORK).decode(address)));
 const blank=()=>({funded_txo_count:0,spent_txo_count:0,funded_txo_sum:0,spent_txo_sum:0,tx_count:0});
-export function createMainnetSimulationFixture({automaticDeposit=true}={}){
+export function createMainnetSimulationFixture({automaticDeposit=true,allowPendingFunding=false}={}){
   const parents=new Map(),spent=new Set(),matured=new Set(),calls=[],submitted=[];
   let mtp=Math.floor(Date.now()/1000)-60,height=101,tip='aa'.repeat(32),seq=1,enabled=true,uncertain=false,deny=false;
   const block='bb'.repeat(32),key=(id,i)=>id+':'+i;
   function parse(raw){const t=b.Transaction.fromRaw(hex.decode(raw));if(t.hex!==raw)throw Error('Noncanonical transaction');return t;}
-  function fakeDeposit(address,value){
+  function fakeDeposit(address,value,confirmed=true){
     const t=new b.Transaction();const nonce=new Uint8Array(32);new DataView(nonce.buffer).setUint32(0,seq++);
     t.addInput({txid:nonce,index:0,sequence:0xfffffffd});t.addOutput({script:hex.decode(scriptOf(address)),amount:BigInt(value)});
-    parents.set(t.id,{tx:t,confirmed:true});return t.id;
+    parents.set(t.id,{tx:t,confirmed});return t.id;
   }
   function find(address){
     const script=scriptOf(address),rows=[];
@@ -29,7 +29,7 @@ export function createMainnetSimulationFixture({automaticDeposit=true}={}){
     let input=0n,output=0n;const used=new Set();
     for(let i=0;i<t.inputsLength;i++){
       const x=t.getInput(i),id=hex.encode(x.txid),k=key(id,x.index),p=parents.get(id);
-      if(!p||!p.confirmed||spent.has(k)||used.has(k)||x.index>=p.tx.outputsLength)throw Error('Synthetic prevout unavailable');
+      if(!p||(!p.confirmed&&!allowPendingFunding)||spent.has(k)||used.has(k)||x.index>=p.tx.outputsLength)throw Error('Synthetic prevout unavailable');
       used.add(k);input+=p.tx.getOutput(x.index).amount;
     }
     for(let i=0;i<t.outputsLength;i++)output+=t.getOutput(i).amount;

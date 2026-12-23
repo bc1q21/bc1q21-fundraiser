@@ -19,19 +19,20 @@ function enabled(){
   revoked=true;return false;
 }
 async function main(){
-  if(process.argv.length!==3||process.argv[2]!=='--owner-approved-private-web-writer'||
+  if(process.argv.length!==3||!['--owner-approved-private-web-writer','--owner-approved-automatic-web-writer'].includes(process.argv[2])||
      process.env.CREDENTIALS_DIRECTORY!=='/run/credentials/bc1q21-fundraiser-web-writer.service'||!process.getuid?.()||!enabled())fail();
   const d=lstatSync(WEB_WRITER_DIR);
   if(!d.isDirectory()||d.uid!==process.getuid()||d.gid!==process.getgid()||(d.mode&0o7777)!==0o750)fail();
-  const journal=createOwnerPaymentJournal();if(!journal.ready())fail();
-  const rpc=await createOwnerWebCoreReader({operatorApproved:true,enabled,writerContext:true});
-  const read=createMainnetReadOnlyCandidate({network:'mainnet',operatorApproved:true,rpc,enabled,fetcher:globalThis.fetch});
-  const writer=await createOwnerCoreWriter({operatorApproved:true,enabled});
-  const service=createOwnerPaymentService({operatorApproved:true,read,writer,approval:loadOwnerApproval,journal,enabled});
-  const server=createOwnerWriterSocket(service),close=()=>{server.closeAllConnections();server.close(()=>process.exit(0));};
+  const automatic=process.argv[2]==='--owner-approved-automatic-web-writer';
+  const journal=createOwnerPaymentJournal(undefined,{automatic});if(!journal.ready())fail();
+  const rpc=await createOwnerWebCoreReader({operatorApproved:true,enabled,writerContext:true,allowPendingFunding:automatic});
+  const read=createMainnetReadOnlyCandidate({network:'mainnet',operatorApproved:true,rpc,enabled,fetcher:globalThis.fetch,allowPendingFunding:automatic});
+  const writer=await createOwnerCoreWriter({operatorApproved:true,enabled,automatic});
+  const service=createOwnerPaymentService({operatorApproved:true,read,writer,approval:automatic?()=>enabled():loadOwnerApproval,journal,enabled,allowPendingFunding:automatic});
+  const server=createOwnerWriterSocket(service,{automatic}),close=()=>{server.closeAllConnections();server.close(()=>process.exit(0));};
   for(const sig of ['SIGINT','SIGTERM','SIGHUP'])process.once(sig,close);
   server.once('error',()=>{console.error('Private owner writer stopped');process.exit(1);});
-  server.listen(WEB_WRITER_SOCKET,()=>{chmodSync(WEB_WRITER_SOCKET,0o660);console.log('Private owner writer ready — exact approval required');});
+  server.listen(WEB_WRITER_SOCKET,()=>{chmodSync(WEB_WRITER_SOCKET,0o660);console.log(automatic?'Private automatic payment writer ready':'Private owner writer ready — exact approval required');});
   setInterval(()=>{if(!enabled())close();},1000).unref();
 }
 main().catch(()=>{console.error('Private owner writer stopped');process.exitCode=1;});

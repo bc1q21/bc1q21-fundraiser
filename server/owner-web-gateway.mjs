@@ -38,9 +38,10 @@ function authDigest(header){
   if(!/^owner:[0-9a-f]{64}$/.test(value)||decoded.length!==70||!Buffer.from(value,'ascii').equals(decoded))return null;
   return hash(value.slice(6));
 }
-export function createOwnerWebGateway({operatorApproved=false,tokenDigest,read,feeQuote,enabled,paymentPilot=false,payments}={}){
+export function createOwnerWebGateway({operatorApproved=false,tokenDigest,read,feeQuote,enabled,paymentPilot=false,payments,automatic=false}={}){
   if(operatorApproved!==true||typeof tokenDigest!=='string'||!(/^[0-9a-f]{64}$/).test(tokenDigest)||
     typeof read?.execute!=='function'||typeof feeQuote!=='function'||typeof enabled!=='function')fail();
+  if(typeof automatic!=='boolean'||(automatic&&!paymentPilot))fail();
   if(typeof paymentPilot!=='boolean'||(paymentPilot&&(typeof payments?.ready!=='function'||typeof payments?.execute!=='function'))||(!paymentPilot&&payments!==undefined))fail();
   const assets=paymentPilot?paymentFiles:files,mode=paymentPilot?OWNER_PAYMENT_MODE:OWNER_MODE;
   const expected=Buffer.from(tokenDigest,'hex');
@@ -65,6 +66,9 @@ export function createOwnerWebGateway({operatorApproved=false,tokenDigest,read,f
       return reply(401,{error:'Owner authentication required'});
     }
     if(enabled()!==true)return reply(503,{error:'Unavailable'});
+    // Only canonicalize the exact ChatGPT-added entry-page query. Never
+    // normalize APIs, other asset routes or arbitrary query data.
+    if(req.method==='GET'&&automatic&&req.url==='/web/index.html?utm_source=chatgpt.com'){res.writeHead(308,{'Location':'/web/index.html'});return res.end();}
     const path=req.url?.slice(1);
     if(req.method==='GET'&&assets.has(path)){
       // The read-only staging document has no private-word input, fundable
@@ -97,7 +101,7 @@ export function createOwnerWebGateway({operatorApproved=false,tokenDigest,read,f
       if(enabled()!==true)return reply(503,{error:'Unavailable'});
       let result;
       if(write)result=await payments.execute(op,body);
-      else if(op==='capabilities')result={status:200,body:{network:'mainnet',paymentsEnabled:paymentPilot&&await payments.ready()===true}};
+      else if(op==='capabilities')result={status:200,body:{network:'mainnet',paymentsEnabled:paymentPilot&&await payments.ready()===true,...(automatic?{automaticPayments:true}:{})}};
       else if(op==='fee-quote'){
         const t=performance.now();if(t-lastQuote<10000)return reply(429,{error:'Busy; retry later'});
         lastQuote=t;result={status:200,body:await feeQuote()};

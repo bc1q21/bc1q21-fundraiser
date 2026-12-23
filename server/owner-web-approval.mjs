@@ -1,6 +1,6 @@
 // A fresh root-issued authorization is required for this exact public intent.
 // The root permit is not issued by HTTP, and cannot reuse a V2 pilot approval.
-import {lstatSync,openSync,readFileSync,fstatSync,closeSync,constants,fsyncSync,writeFileSync} from 'node:fs';
+import {lstatSync,openSync,readFileSync,fstatSync,closeSync,constants,fsyncSync,writeFileSync,unlinkSync} from 'node:fs';
 import {join,isAbsolute} from 'node:path';
 const fail=()=>{throw Error('Private payment authorization unavailable');};
 const id=/^[0-9a-f]{64}$/;
@@ -28,9 +28,10 @@ export function loadOwnerApproval(intent,now=Date.now()){
   }catch{return false;}finally{if(fd!==undefined)closeSync(fd);}
 }
 // Retain both an unresolved global marker and a permanent txid record.
-// An acknowledged send still requires independent owner reconciliation.
-// No runtime code deletes either record. No raw transaction or secrets.
-export function createOwnerPaymentJournal(directory=JOURNAL_DIR){
+// Legacy pilot sends require independent owner reconciliation. Automatic
+// mode closes only acknowledged attempts; permanent records are retained.
+// No raw transaction or secrets.
+export function createOwnerPaymentJournal(directory=JOURNAL_DIR,{automatic=false}={}){
   if(!isAbsolute(directory))fail();
   const check=()=>{const d=lstatSync(directory);if(!d.isDirectory()||d.uid!==process.getuid()||(d.mode&0o7777)!==0o700)fail();};
   const absent=name=>{try{lstatSync(join(directory,name));return false;}catch(e){if(e.code!=='ENOENT')throw e;check();return true;}};
@@ -49,6 +50,20 @@ export function createOwnerPaymentJournal(directory=JOURNAL_DIR){
       const record={kind:intent.packet.kind,txid:intent.packet.txid,digest:intent.digest};
       try{durable('unresolved.json',record);durable(record.txid+'.attempt.json',record);}catch{fault=true;fail();}
     },
-    accepted(intent){try{durable(intent.packet.txid+'.accepted.json',{txid:intent.packet.txid,digest:intent.digest});}catch{fault=true;fail();}}
+    accepted(intent){
+      try{
+        check();
+        const record=JSON.parse(readFileSync(join(directory,'unresolved.json'),'utf8'));
+        if(record.txid!==intent.packet.txid||record.digest!==intent.digest||record.kind!==intent.packet.kind)fail();
+        durable(intent.packet.txid+'.accepted.json',{txid:intent.packet.txid,digest:intent.digest});
+        // In the explicitly enabled automatic owner build only, close a
+        // positively acknowledged attempt; uncertain attempts stay blocked.
+        if(automatic){
+          unlinkSync(join(directory,'unresolved.json'));
+          const fd=openSync(directory,constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW);
+          try{fsyncSync(fd);}finally{closeSync(fd);}
+        }
+      }catch{fault=true;fail();}
+    }
   });
 }

@@ -5,7 +5,7 @@ import {verifyRestrictedCoreReadiness} from './restricted-core-rpc.mjs';
 const fail=()=>{throw Error('Private payment unavailable');};
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const result=(status,body)=>({status,body:{network:'mainnet',...body}});
-export function createOwnerPaymentService({operatorApproved=false,read,writer,approval,journal,enabled,clock=()=>Date.now()}={}){
+export function createOwnerPaymentService({operatorApproved=false,read,writer,approval,journal,enabled,clock=()=>Date.now(),allowPendingFunding=false}={}){
   if(operatorApproved!==true||typeof read?.execute!=='function'||typeof writer?.rpc!=='function'||typeof writer?.submit!=='function'||
      typeof approval!=='function'||typeof journal?.ready!=='function'||typeof journal?.available!=='function'||typeof journal?.begin!=='function'||typeof journal?.accepted!=='function'||
      typeof enabled!=='function'||typeof clock!=='function')fail();
@@ -23,7 +23,7 @@ export function createOwnerPaymentService({operatorApproved=false,read,writer,ap
       // Root approval only needed for submit, not public-transaction review.
       // Never implicitly turn a review into a submission.
       if(op==='submit-intent'&&!approval(intent,check()))return result(403,{outcome:'authorization-required'});
-      await verifyOwnerIntent(intent,read,check());check();
+      await verifyOwnerIntent(intent,read,check(),{allowPendingFunding});check();
       if(op==='review-intent')return result(200,{outcome:'reviewed',...ownerIntentSummary(intent)});
       approved();
       const rpc=async(method,...args)=>{approved();const value=await writer.rpc(intent,method,...args);approved();return value;};

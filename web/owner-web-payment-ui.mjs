@@ -5,9 +5,10 @@ import {MAINNET_SETUP_FEE_ADDRESS} from '../src/mainnet-policy.mjs';
 import {OWNER_ORIGIN,PILOT_LIMITS,ownerFundingQuote,ownerClaimLink,parseOwnerClaimLink,assertExactFundingReview,assertOwnerReleaseReview} from '../src/owner-web-policy.mjs';
 import {createOwnerWebClient} from './owner-web-client.mjs';
 import {recoverMainnetPaper,checkMainnetPrivatePackage,verifyExactMainnetFundingReceipt} from './mainnet-workflow.mjs';
-import {campaignData,publicMaterial,sanitizePhoto,renderPoster,rasterPDF,drawQR,satsNumber} from './materials.mjs';
+import {campaignData,publicMaterial,sanitizePhoto,renderPoster,rasterPDF,drawQR,satsNumber,safeLink} from './materials.mjs';
 import {renderOwnerClaimCard} from './owner-web-materials.mjs';
 const $=id=>document.getElementById(id),show=(id,on)=>{$(id).hidden=!on;},status=s=>{$('status').textContent=s;};
+const depositStatus=s=>{status(s);$('depositMessage').textContent=s;show('depositMessage',automatic);};
 const fmt=n=>n.toLocaleString('en-US')+' sats',value=id=>$(id).value;
 const HOME='https://www.bc1q21.com/';
 for(const [id,kind] of [['copyFundIntent','funding'],['copyReleaseIntent','release']])$(id).onclick=async()=>{if(!busy&&packet?.kind===kind&&!attempted)try{await navigator.clipboard.writeText(JSON.stringify(packet));status('Copied signed intent, not the recovery words. Paste only into the approved private VPS helper; anyone with the signed transaction could submit it. Never paste into chat.');}catch{status('Could not copy the signed intent. No payment was attempted.');}};
@@ -16,13 +17,32 @@ const panels=['details','backupPanel','fundPanel','sharePanel','beneficiaryHando
 const downloads=new Set();
 let epoch=0,busy=false,stage=1,controller=new AbortController(),recovery=null,contract=null,campaign=null,photos=[],draft=null;
 let quote=null,signed=null,packet=null,review=null,claimMeta=null,claimReview=null,posterLinks=[],cardLinks=[],claimLink='',confirmed=false,attempted=false,exposed=false;
-let mode='creation',shareFile=null;
-const node=()=>createOwnerWebClient({paymentPilot:true,signal:()=>controller.signal});
+let mode='creation',shareFile=null,automatic=false,leaving=false,pollTimer=null,nextPoll=0;
+const stopPolling=()=>{clearInterval(pollTimer);pollTimer=null;show('depositProgress',false);};
+function startPolling(){
+  stopPolling();show('depositProgress',true);nextPoll=Date.now();pollTimer=setInterval(()=>{
+    if(stage!==3||confirmed||leaving){stopPolling();return;}
+    const remaining=Math.max(0,Math.ceil((nextPoll-Date.now())/1000));
+    $('depositCountdown').textContent=busy?'Checking payment…':'Checking for payment in '+remaining+' seconds';
+    if(!busy&&remaining===0){nextPoll=Date.now()+30000;$('checkDeposit').click();}
+  },1000);
+}
+class FieldIssue extends Error{constructor(id,message){super(message);this.id=id;}}
+function fieldCheck(id,fn){try{return fn();}catch(e){throw new FieldIssue(id,e.message||'Check this field.');}}
+function markField(e){
+  const el=$(e.id);const details=el.closest('details');if(details)details.open=true;
+  el.setAttribute('aria-invalid','true');el.setCustomValidity(e.message);
+  status(e.message);el.scrollIntoView({block:'center'});el.focus();el.reportValidity();
+}
+for(const id of [...fields,'photo','permission','firstContribution','paperWords'])$(id).addEventListener('input',()=>{
+  $(id).removeAttribute('aria-invalid');$(id).setCustomValidity('');
+});
+const node=()=>createOwnerWebClient({paymentPilot:true,signal:()=>controller.signal,allowPendingFunding:automatic});
 function payment(id,rows){const box=$(id);box.replaceChildren();for(const [label,text] of rows){const row=document.createElement('div'),a=document.createElement('span'),b=document.createElement('strong');a.textContent=label;b.textContent=text;row.append(a,b);box.append(row);}show(id,true);}
 function step(n){stage=n;panels.forEach((id,i)=>show(id,i===n-1));show('creationIntro',n===1);for(let i=1;i<=5;i++){$('step'+i).classList.toggle('active',i===n);$('step'+i).classList.toggle('done',i<n);}window.scrollTo(0,0);}
 function clearPhotos(){for(const p of photos){p.width=0;p.height=0;}photos=[];}
 function erase(){
-  epoch++;controller.abort();controller=new AbortController();busy=false;recovery=contract=campaign=draft=quote=signed=packet=review=claimMeta=claimReview=shareFile=null;confirmed=attempted=exposed=false;claimLink='';posterLinks=[];cardLinks=[];
+  stopPolling();epoch++;controller.abort();controller=new AbortController();busy=false;recovery=contract=campaign=draft=quote=signed=packet=review=claimMeta=claimReview=shareFile=null;confirmed=attempted=exposed=false;claimLink='';posterLinks=[];cardLinks=[];
   clearPhotos();for(const u of downloads)URL.revokeObjectURL(u);downloads.clear();
   for(const id of [...fields,'paperWords','photo','claimLink'])$(id).value='';
   $('permission').checked=false;$('firstContribution').value='10,000';
@@ -31,11 +51,11 @@ function erase(){
   $('checkClaimStatus').removeAttribute('href');for(const id of ['recoveryConfirmation','finishConfirmation'])$(id).close();
   show('creation',false);show('release',false);show('cancel',false);
 }
-function home(){erase();location.replace(HOME);}
+function home(){leaving=true;stopPolling();location.replace(HOME);}
 function run(id,fn,error){$(id).onclick=async()=>{if(busy)return;busy=true;const e=epoch,guard=()=>{if(e!==epoch)throw Error('Session ended');};
-  $(mode).inert=true;try{await fn(guard);}catch{if(e===epoch)status(error);}finally{if(e===epoch){busy=false;$(mode).inert=false;}}};}
+  $(mode).inert=true;try{await fn(guard);}catch(problem){if(e===epoch){if(problem instanceof FieldIssue){$(mode).inert=false;markField(problem);}else if(automatic&&stage===3&&mode==='creation')depositStatus(error);else status(error);}}finally{if(e===epoch){busy=false;$(mode).inert=false;}}};}
 function secure(){if(!isSecureContext||location.origin!==OWNER_ORIGIN||!document.body.hasAttribute('data-owner-payment-pilot'))throw Error('Private HTTPS required');}
-async function ready(guard){const cap=await node().capabilities();guard();if(!cap.paymentsEnabled)throw Error('Private writer not ready');}
+async function ready(guard){const cap=await node().capabilities();guard();automatic=cap.automaticPayments===true;if(!cap.paymentsEnabled)throw Error('Private writer not ready');}
 function words(){const list=$('recoveryWords');list.replaceChildren(...recovery.words.split(' ').map((word,i)=>{const li=document.createElement('li'),n=document.createElement('b'),t=document.createElement('span');n.textContent=String(i+1);t.textContent=word;li.append(n,t);return li;}));}
 function packetFor(kind,tx,r){return Object.freeze({kind,hex:tx.hex,txid:tx.txid,feeSats:tx.feeSats,source:kind==='funding'?r.funding:r.contractAddress,
   date:contract.date,publicKey:contract.publicKey,destination:kind==='funding'?contract.address:r.destination,rate:r.feeRate,inputSats:tx.inputSats,
@@ -51,14 +71,30 @@ async function showApproval(kind,guard){
   show(prefix+'Authorization',true);status('Waiting for private owner authorization. No transaction has been submitted.');
 }
 $('date').min=new Date(Date.now()+86400000).toISOString().slice(0,10);
-for(const id of ['target','firstContribution'])$(id).addEventListener('input',()=>{const e=$(id);try{if(e.value)e.value=satsNumber(e.value).toLocaleString('en-US');}catch{}});
+// Edit plain digits; only insert grouping on blur so the caret never jumps.
+for(const id of ['target','firstContribution']){
+  $(id).addEventListener('focus',()=>{const e=$(id);try{if(e.value)e.value=String(satsNumber(e.value));}catch{}});
+  $(id).addEventListener('blur',()=>{const e=$(id);try{if(e.value)e.value=satsNumber(e.value).toLocaleString('en-US');}catch{}});
+}
+function validateCampaign(){
+  for(const [id,label] of [['title','fundraiser title'],['beneficiary','beneficiary or organization'],['story','fundraiser story']])
+    fieldCheck(id,()=>{if(!value(id).trim())throw Error('Please enter your '+label+'.');});
+  fieldCheck('date',()=>{if(!value('date')||!$('date').validity.valid)throw Error('Please choose a valid future release date.');});
+  if(value('target'))fieldCheck('target',()=>{const n=satsNumber(value('target'));if(n<=0||n>2100000000000000)throw Error('Enter a valid positive target in sats.');});
+  for(const id of ['beneficiaryLink','reference1','reference2'])fieldCheck(id,()=>safeLink(value(id)));
+  fieldCheck('permission',()=>{if(!$('permission').checked)throw Error('Please confirm you have permission to share this information.');});
+  fieldCheck('firstContribution',()=>{const n=satsNumber(value('firstContribution'));if(n<PILOT_LIMITS.contributionMin||n>PILOT_LIMITS.contributionMax)throw Error('Enter an initial contribution of 10,000 to 20,000 sats.');});
+  const input=Object.fromEntries(fields.map(k=>[k,value(k)]));
+  // Identify invalid text (including invisible control characters) by field.
+  for(const id of ['title','beneficiary','story'])fieldCheck(id,()=>campaignData({...input,title:'Title',beneficiary:'Beneficiary',story:'Story',[id]:input[id]}));
+  return campaignData(input);
+}
 run('generate',async guard=>{
-  secure();if(stage!==1||exposed||!$('permission').checked)throw Error('Invalid creation');
-  const sats=satsNumber(value('firstContribution'));if(sats<PILOT_LIMITS.contributionMin||sats>PILOT_LIMITS.contributionMax)throw Error('Pilot contribution');
-  await ready(guard);
-  const c=campaignData(Object.fromEntries(fields.map(k=>[k,value(k)]))),brand=$('retailLogo');await brand.decode();guard();
-  const files=[...$('photo').files];if(files.length>2)throw Error('Too many photos');
-  if(files.length){clearPhotos();for(const file of files){const p=await sanitizePhoto(file);try{guard();photos.push(p);}catch(e){p.width=0;p.height=0;throw e;}}}
+  secure();if(stage!==1||exposed)throw Error('Invalid creation');
+  const c=validateCampaign();await ready(guard);
+  const brand=$('retailLogo');await brand.decode();guard();
+  const files=[...$('photo').files];if(files.length>2)throw new FieldIssue('photo','Choose no more than two photos.');
+  if(files.length){clearPhotos();for(const file of files){let p;try{p=await sanitizePhoto(file);}catch(e){clearPhotos();throw new FieldIssue('photo',e.message||'Choose a valid JPEG or PNG photo.');}try{guard();photos.push(p);}catch(e){p.width=0;p.height=0;throw e;}}}
   const tip=await node().tip();guard();const created=createContract({date:c.date,network:'mainnet',medianTimePast:tip.medianTimePast});
   const link=ownerClaimLink(created.contract);
   // Render and check both exports before any payable QR exists.
@@ -78,39 +114,62 @@ run('recoveryYes',async guard=>{
   const address=fundingAddress(recovery);
   payment('retailTotal',[['Your contribution',fmt(quote.contribution)],['One-time bc1q21 setup fee',fmt(quote.setup)],['Estimated mining fee',fmt(quote.fee)],['Total to deposit',fmt(quote.total)]]);
   $('fundQR').width=330;$('fundQR').height=330;drawQR($('fundQR').getContext('2d'),'bitcoin:'+address+'?amount='+(quote.total/1e8).toFixed(8),0,0,330);
-  $('recoveryWords').replaceChildren();$('fundAddress').textContent=address;exposed=true;$('fundBack').disabled=true;step(3);status('Send the exact total once, then check payment confirmation.');
+  $('recoveryWords').replaceChildren();$('fundAddress').textContent=address;exposed=true;$('fundBack').disabled=true;step(3);if(automatic){$('checkDeposit').textContent='Check deposit now';depositStatus('Waiting for your Bitcoin deposit. Send the exact total once and keep this page open.');startPolling();}else status('Send the exact total once, then check payment confirmation.');
 },'Funding is not available. No payment address was shown. Return to the prior step or try again.');
 $('copyFunding').onclick=async()=>{if(exposed&&!busy)try{await navigator.clipboard.writeText($('fundAddress').textContent);status('Public funding address copied.');}catch{status('Copy the address manually.');}};
 run('checkDeposit',async guard=>{
-  if(stage!==3||!exposed||!recovery||packet||attempted)throw Error('Invalid stage');await ready(guard);
+  if(stage!==3||!exposed||!recovery)throw Error('Invalid stage');
+  if(automatic&&attempted){await finishFundReceipt(guard);return;}
+  if(packet||attempted)throw Error('Invalid stage');await ready(guard);
+  if(automatic){depositStatus('Checking for your deposit…');nextPoll=Date.now()+30000;}
   const address=fundingAddress(recovery),snapshot=await node().fundingWindow(address);guard();
-  review=reviewCorroboratedMainnetInitialFunding({recovery,snapshot,contributionSats:quote.contribution,feeRate:quote.rate,maxTotalFeeSats:quote.fee});
-  assertExactFundingReview(quote,review);
-  const fresh=await node().fundingWindow(address);guard();
-  signed=signCorroboratedMainnetInitialFunding({recovery,snapshot:fresh,approvedReview:review,configuredFeeAddress:MAINNET_SETUP_FEE_ADDRESS,acknowledgeIncompleteCoverage:true});
+  if(automatic&&snapshot.reportedOutputCount===0){depositStatus('We have not detected your Bitcoin yet. We will keep checking automatically.');return;}
+  if(automatic&&(snapshot.reportedOutputCount!==1||snapshot.utxos.length!==1||snapshot.utxos[0].value!==quote.total)){
+    depositStatus('The deposit does not match the exact amount shown. Do not send again. Keep your recovery words to recover the temporary wallet.');return;
+  }
+  review=reviewCorroboratedMainnetInitialFunding({recovery,snapshot,contributionSats:quote.contribution,feeRate:quote.rate,maxTotalFeeSats:quote.fee,allowPendingFunding:automatic});
+  assertExactFundingReview(quote,review,{allowPendingFunding:automatic});
+  const fresh=automatic?snapshot:await node().fundingWindow(address);guard();
+  signed=signCorroboratedMainnetInitialFunding({recovery,snapshot:fresh,approvedReview:review,configuredFeeAddress:MAINNET_SETUP_FEE_ADDRESS,acknowledgeIncompleteCoverage:true,allowPendingFunding:automatic});
   packet=packetFor('funding',signed,review);$('checkDeposit').disabled=true;$('fundQR').width=0;$('fundQR').height=0;$('copyFunding').disabled=true;
-  await showApproval('funding',guard);
-},'Exact payment not verified or the quote changed. Do not send again. Keep your words; check confirmation. For an incorrect amount, recover the temporary wallet using the same words in a compatible BIP84 wallet, not a second payment.');
+  if(!automatic){await showApproval('funding',guard);return;}
+  // Initial deposit is in the node's mempool or blockchain. One signed
+  // transaction: independently verified and sent exactly once by the writer.
+  attempted=true;$('checkDeposit').disabled=false;$('checkDeposit').textContent='Check status now';
+  depositStatus('Bitcoin detected. Processing your fundraiser…');
+  try{const result=await node().submitIntent(packet);guard();
+    if(result.outcome!=='accepted')throw Error('Automatic payment unavailable');
+    depositStatus('Payment accepted by the Bitcoin network. Preparing your poster…');
+  }catch{guard();depositStatus('Checking whether your fundraiser transaction was accepted. Do not send again.');}
+  await finishFundReceipt(guard);
+},'Exact payment not verified or the quote changed. Do not send again. Keep your words; check payment status. For an incorrect amount, recover the temporary wallet using the same words in a compatible BIP84 wallet, not a second payment.');
 run('submitFund',async guard=>{
   if(!packet||attempted||stage!==3)throw Error('No approved payment');attempted=true;$('submitFund').disabled=true;show('checkReceipt',true);
   const r=await node().submitIntent(packet);guard();
   if(r.outcome==='authorization-required'){attempted=false;$('submitFund').disabled=false;show('checkReceipt',false);status('Owner authorization is still required. Nothing was submitted.');return;}
   show('fundAuthorization',false);status('Payment submitted. Wait for confirmation; do not send again.');
 },'Payment submission unavailable or uncertain. Do not submit or pay again. Check the exact transaction and keep your recovery words.');
-run('checkReceipt',async guard=>{
+async function finishFundReceipt(guard){
   if(!attempted||!signed||!recovery||stage!==3)throw Error('No attempted payment');
-  const snapshot=await node().receipt(signed.txid);guard();
-  verifyExactMainnetFundingReceipt({recovery,signed,snapshot,contribution:quote.contribution});recovery=null;signed=packet=review=quote=null;confirmed=true;
+  let snapshot;
+  try{snapshot=await node().receipt(signed.txid);guard();
+    verifyExactMainnetFundingReceipt({recovery,signed,snapshot,contribution:quote.contribution,allowPendingFunding:automatic});
+  }catch(e){guard();if(!automatic)throw e;
+    nextPoll=Date.now()+30000;depositStatus('Checking the fundraiser transaction. Do not send another payment.');return;
+  }
+  recovery=null;signed=packet=review=quote=null;confirmed=true;stopPolling();show('depositMessage',false);
   show('fundAuthorization',false);show('checkReceipt',false);show('checkDeposit',false);show('fundPaid',true);$('fundContinue').disabled=false;clearPhotos();draft=null;
-  status('Payment confirmed. Continue to your fundraiser poster.');
-},'Exact confirmed payment not yet established. Check again later; do not pay again.');
+  $('fundPaid').textContent=snapshot.confirmed?'Payment confirmed. Your fundraiser is ready.':'Payment accepted. Your fundraiser is ready. Bitcoin network confirmation is pending.';
+  status('Continue to your fundraiser poster.');
+}
+run('checkReceipt',finishFundReceipt,'Exact confirmed payment not yet established. Check again later; do not pay again.');
 function blob(id,type,quality){return new Promise((resolve,reject)=>$(id).toBlob(v=>v?resolve(v):reject(Error('Export failed')),type,quality));}
 function download(data,name){const u=URL.createObjectURL(data);downloads.add(u);const a=document.createElement('a');a.href=u;a.download=name;a.click();}
 async function pdf(id,links,guard){const x=await blob(id,'image/jpeg',.98);guard();const data=new Uint8Array(await x.arrayBuffer());guard();return rasterPDF(data,$(id).width,$(id).height,links);}
 run('fundContinue',async guard=>{if(!confirmed||stage!==3)throw Error('No confirmed payment');step(4);$('claimLink').value=claimLink;
   if(navigator.share&&navigator.canShare){const data=await blob('poster','image/png');guard();const f=new File([data],'fundraiser.png',{type:'image/png'});if(navigator.canShare({files:[f]})){shareFile=f;show('sharePoster',true);}}
   status('Your fundraiser poster is ready.');
-},'Your payment was confirmed. Reopen the poster using Continue, not another payment.');
+},'Your payment was accepted. Reopen the poster using Continue, not another payment.');
 run('savePNG',async guard=>{if(!confirmed||stage!==4)return;const data=await blob('poster','image/png');guard();download(data,'fundraiser.png');status('Confirm the saved PNG opens.');},'Unable to export PNG.');
 run('savePDF',async guard=>{if(!confirmed||stage!==4)return;const data=await pdf('poster',posterLinks,guard);guard();download(data,'fundraiser.pdf');status('Confirm the saved PDF opens.');},'Unable to export PDF.');
 $('sharePoster').onclick=async()=>{if(confirmed&&stage===4&&shareFile)try{await navigator.share({files:[shareFile]});}catch{status('Share not completed; use Download instead.');}};
@@ -125,10 +184,10 @@ run('loadPaper',async guard=>{
   if(mode!=='release'||!claimMeta||packet||attempted)throw Error('Invalid claim stage');
   if(!claimReview){
     clearClaimReview();
-    try{recovery=recoverMainnetPaper({words:value('paperWords'),date:claimMeta.date,address:claimMeta.address});contract=checkMainnetPrivatePackage(recovery);}catch{status('Check the spelling, order and spacing of your 12 words and use your original claim link.');return;}
+    try{recovery=recoverMainnetPaper({words:value('paperWords'),date:claimMeta.date,address:claimMeta.address});contract=checkMainnetPrivatePackage(recovery);}catch{throw new FieldIssue('paperWords','Check the spelling, order and spacing of your 12 words and use your original claim link.');}
     const tip=await node().tip();guard();
     if(tip.medianTimePast<=contract.locktime||Date.now()/1000<=contract.locktime){
-      show('claimLocked',true);$('claimLocked').textContent='Your release date has not yet been reached on the Bitcoin network. Please return on or after the release date shown above.';recovery=contract=null;$('paperWords').value='';return;
+      show('claimLocked',true);$('claimLocked').textContent='Your gift remains locked until its release date is reached on the Bitcoin network. Please return on or after the date shown above.';recovery=contract=null;$('paperWords').value='';return;
     }
     await ready(guard);const fee=await node().feeQuote();guard();const snap=await node().releaseWindow(contract.address);guard();
     claimReview=reviewCorroboratedMainnetRelease({contract,snapshot:snap,destination:retailReleaseAddress(recovery),feeRate:fee.rate,maxTotalFeeSats:PILOT_LIMITS.feeMax});
@@ -140,7 +199,7 @@ run('loadPaper',async guard=>{
   assertOwnerReleaseReview(approved,contract.locktime);
   signed=signCorroboratedMainnetRelease({recovery,snapshot:fresh,approvedReview:approved,acknowledgeIncompleteCoverage:true});packet=packetFor('release',signed,approved);
   recovery=contract=claimReview=null;$('paperWords').value='';$('paperWords').disabled=true;$('loadPaper').disabled=true;
-  await showApproval('release',guard);
+  if(automatic)await submitReleaseNow(guard);else await showApproval('release',guard);
 },'Unable to verify the claim or its amounts changed. Nothing has been submitted. Keep your claim link and words.');
 function releaseResult(accepted){
   show('claimEntry',false);show('releaseIntro',false);show('previewClaimResult',true);show('cancel',false);
@@ -152,20 +211,21 @@ function releaseResult(accepted){
   show('previewClaimLateDonations',accepted);show('previewClaimThanks',accepted);
   $('checkClaimStatus').href='https://mempool.space/tx/'+packet.txid;show('checkClaimStatus',true);window.scrollTo(0,0);
 }
-run('submitRelease',async guard=>{
+async function submitReleaseNow(guard){
   if(!packet||attempted||mode!=='release')throw Error('No approved release');attempted=true;$('submitRelease').disabled=true;
   try{const r=await node().submitIntent(packet);guard();if(r.outcome==='authorization-required'){attempted=false;$('submitRelease').disabled=false;status('Owner authorization is still required. Nothing was submitted.');return;}releaseResult(true);status('Release accepted by the Bitcoin node.');}
   catch{guard();releaseResult(false);status('Submission uncertain. Check the exact transaction before retrying.');}
-},'Release submission uncertain. Do not submit again.');
+}
+run('submitRelease',submitReleaseNow,'Release submission uncertain. Do not submit again.');
 $('previewClaimFinish').onclick=()=>{if(!busy&&attempted)home();};
 $('claimBack').onclick=()=>{if(!busy&&!attempted&&confirm('Return to bc1q21? Keep your claim card and words.'))home();};
 $('createBack').onclick=()=>{if(!busy&&confirm('Return to bc1q21 and clear this session?'))home();};
 $('cancel').onclick=()=>{if(!busy&&confirm('Clear this session? Keep your words and claim information, especially if you sent Bitcoin.'))home();};
 addEventListener('pagehide',erase);
 addEventListener('pageshow',e=>{if(e.persisted){erase();location.replace(OWNER_ORIGIN+'/web/index.html');}});
-addEventListener('beforeunload',e=>{if(recovery||exposed&&!confirmed){e.preventDefault();e.returnValue='';}});
+addEventListener('beforeunload',e=>{if(!leaving&&(recovery||exposed&&!confirmed)){e.preventDefault();e.returnValue='';}});
 try{
   secure();
   if(location.hash){const meta=parseOwnerClaimLink(location.href);history.replaceState(null,'',location.pathname);claimMeta=meta;mode='release';show('creation',false);show('release',true);show('cancel',true);$('claimContext').textContent='Release date: '+meta.date+' · 00:00 UTC';}
-  else{node().capabilities().then(r=>{if(r.paymentsEnabled)$('generate').disabled=false;else status('Private writer is not available. No payment can be started.');}).catch(()=>status('Private gateway unavailable.'));}
+  else{node().capabilities().then(r=>{automatic=r.automaticPayments===true;if(r.paymentsEnabled)$('generate').disabled=false;else status('Private writer is not available. No payment can be started.');}).catch(()=>status('Private gateway unavailable.'));}
 }catch{show('creation',false);show('release',false);status('This private pilot link is unavailable or invalid. Open the original approved claim link.');}

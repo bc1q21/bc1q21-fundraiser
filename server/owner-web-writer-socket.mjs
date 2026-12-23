@@ -5,7 +5,7 @@ const fail=()=>{throw Error('Private writer IPC unavailable');};
 export const WEB_WRITER_DIR='/run/bc1q21-fundraiser-web-writer';
 export const WEB_WRITER_SOCKET=WEB_WRITER_DIR+'/writer.sock';
 const MAX=22000;
-export function createOwnerWriterSocket(service){
+export function createOwnerWriterSocket(service,{automatic=false}={}){
   if(typeof service?.execute!=='function'||typeof service?.ready!=='function')fail();
   let busy=false;
   const server=createServer({headersTimeout:5000,requestTimeout:5000,maxHeaderSize:4096},async(req,res)=>{
@@ -22,7 +22,7 @@ export function createOwnerWriterSocket(service){
       const body=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,n)));
       if(op==='ready'){
         if(Object.getPrototypeOf(body)!==Object.prototype||Object.keys(body).length)fail();
-        return send(200,{network:'mainnet',ready:service.ready()});
+        return send(200,{network:'mainnet',ready:service.ready(),...(automatic?{automaticPayments:true}:{})});
       }
       const r=await service.execute(op,body);send(r.status,r.body);
     }catch{send(503,{error:'Unavailable'});}finally{busy=false;}
@@ -32,7 +32,7 @@ export function createOwnerWriterSocket(service){
   server.on('checkContinue',(_r,res)=>{res.writeHead(400);res.end();});
   return server;
 }
-export function ownerWriterClient(){
+export function ownerWriterClient({automatic=false}={}){
   async function call(op,body){
     const d=lstatSync(WEB_WRITER_DIR),s=lstatSync(WEB_WRITER_SOCKET);
     if(!d.isDirectory()||(d.mode&0o7777)!==0o750||d.uid===0||!s.isSocket()||(s.mode&0o7777)!==0o660||s.uid!==d.uid||s.gid!==d.gid||s.gid!==process.getgid())fail();
@@ -47,6 +47,6 @@ export function ownerWriterClient(){
       const timer=setTimeout(()=>r.destroy(Error('IPC timeout')),45000);r.on('close',()=>clearTimeout(timer));r.on('error',reject);r.end(json);
     });
   }
-  return Object.freeze({async ready(){try{const r=await call('ready',{});return r.status===200&&r.body?.network==='mainnet'&&r.body.ready===true;}catch{return false;}},
+  return Object.freeze({async ready(){try{const r=await call('ready',{});return r.status===200&&r.body?.network==='mainnet'&&r.body.ready===true&&(r.body.automaticPayments===true)===automatic;}catch{return false;}},
     execute(op,body){if(!['review-intent','submit-intent'].includes(op))fail();return call(op,body);}});
 }
