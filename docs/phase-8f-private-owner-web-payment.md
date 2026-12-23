@@ -56,14 +56,18 @@ and Finish; this is not forensic memory/OS erasure.
   public key alone: the browser derives both from words and the
   owner checks the output against the actual receiving wallet.
 - Private pilot only: after local signing, the browser displays a
-  separate exact-intent authorization panel. Copying the PUBLIC signed
+  separate exact-intent authorization panel. Copying the signed
   intent for the local VPS approval helper is explicit, not a private
   recovery file. The helper accepts no secret or caller-chosen path,
   recalculates the exact digest, displays the public summary, requires
   explicit typed digest confirmation, and exclusively publishes a
   root-owned short-lived authorization. Compare the source, receiving
   address, date, amount, fee and digest independently. Never paste
-  real words or the intent into chat. The writer re-verifies Core
+  real words or the intent into chat. Signed bytes are not secrets or
+  recovery keys, but anyone obtaining a valid signed transaction may
+  submit it independently of this service; keep the intent private
+  until authorized. The private basic-auth credential may remain in
+  browser authentication state; no claim of browser/OS erasure. The writer re-verifies Core
   and both index views independently before submission admission and
   before dispatch. If the anchor changes, stop; do not retry a spend
   after uncertainty. The public product will need its own carefully

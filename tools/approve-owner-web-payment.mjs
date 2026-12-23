@@ -22,7 +22,7 @@ async function main(){
   safety();
   const rl=createInterface({input:process.stdin,output:process.stdout,terminal:false});
   try{
-    const line=await rl.question('Paste the one-line PUBLIC signed payment intent (never the 12 words):\n');
+    const line=await rl.question('Paste the one-line signed payment intent from the PRIVATE pilot (never the 12 words):\n');
     if(line.length>22000)stop();
     const i=parseOwnerIntent(JSON.parse(line)),summary=ownerIntentSummary(i);
     console.log(JSON.stringify(summary,null,2));

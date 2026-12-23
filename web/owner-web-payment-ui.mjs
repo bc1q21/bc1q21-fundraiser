@@ -10,7 +10,7 @@ import {renderOwnerClaimCard} from './owner-web-materials.mjs';
 const $=id=>document.getElementById(id),show=(id,on)=>{$(id).hidden=!on;},status=s=>{$('status').textContent=s;};
 const fmt=n=>n.toLocaleString('en-US')+' sats',value=id=>$(id).value;
 const HOME='https://www.bc1q21.com/';
-for(const [id,kind] of [['copyFundIntent','funding'],['copyReleaseIntent','release']])$(id).onclick=async()=>{if(!busy&&packet?.kind===kind&&!attempted)try{await navigator.clipboard.writeText(JSON.stringify(packet));status('Copied public signed intent only. Paste into the approved private VPS helper, never into chat.');}catch{status('Could not copy the public intent. No payment was attempted.');}};
+for(const [id,kind] of [['copyFundIntent','funding'],['copyReleaseIntent','release']])$(id).onclick=async()=>{if(!busy&&packet?.kind===kind&&!attempted)try{await navigator.clipboard.writeText(JSON.stringify(packet));status('Copied signed intent, not the recovery words. Paste only into the approved private VPS helper; anyone with the signed transaction could submit it. Never paste into chat.');}catch{status('Could not copy the signed intent. No payment was attempted.');}};
 const fields=['title','beneficiary','story','date','target','beneficiaryLink','reference1','reference2'];
 const panels=['details','backupPanel','fundPanel','sharePanel','beneficiaryHandoff'];
 const downloads=new Set();
