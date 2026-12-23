@@ -151,7 +151,7 @@ export function renderPoster(canvas,m,photo,brand){
   gap(20);text(DISCLOSURE,'400 22px system-ui','#425963',1.35);gap(26);
   // Cause first; preserve the exact official logo as a discreet attribution
   // footer. Its small website QR is distinct from the two donation controls.
-  const logoW=Math.round(330*Math.max(.72,density)),logoH=Math.round(logoW*211/375),requiredTop=y+space(15),logoTop=Math.max(requiredTop,H-logoH-space(32));
+  const logoW=375,logoH=211,requiredTop=y+space(15),logoTop=Math.max(requiredTop,H-logoH-space(32));
   operations.push(ctx=>{
     ctx.fillStyle='#e5e7eb';ctx.fillRect(P,logoTop-space(15),available,3);
     ctx.drawImage(brand,P,logoTop,logoW,logoH);

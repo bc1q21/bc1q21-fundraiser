@@ -78,7 +78,7 @@ async function decodePair(blob){
     const logoCanvas=document.createElement('canvas');logoCanvas.width=400;logoCanvas.height=360;
     const logoCtx=logoCanvas.getContext('2d');logoCtx.imageSmoothingEnabled=false;let footerTop=0;
     for(const density of [1,.90,.82,.74,.66,.58,.52,.46]){
-      const logoW=Math.round(330*Math.max(.72,density)),logoH=Math.round(logoW*211/375);
+      const logoW=375,logoH=211;
       const y=canvas.height-Math.round(32*density)-logoH;
       logoCtx.fillStyle='#fff';logoCtx.fillRect(0,0,400,360);
       logoCtx.drawImage(canvas,62+295*logoW/375,y,80*logoW/375,72*logoH/211,0,0,400,360);
