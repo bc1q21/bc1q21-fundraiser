@@ -35,8 +35,8 @@ try{
       if(path.startsWith('/api/')){
         try{
           const body=JSON.parse(req.postData),op=path.slice(5);
-          const fields={tip:[],...(candidateTrial?{'funding-window':['address'],receipt:['txid']}:{snapshot:['address']}),...(scopedWindowTrial?{'release-window':['address']}:{}),...(url.endsWith('/tests/mainnet-rehearsal.html')?{'simulate-payment':['address','valueSats'],'simulate-maturity':['address','date']}:{}),preflight:['hex','txid','feeSats'],broadcast:['hex','txid','feeSats','approved']}[op];
-          if(req.method!=='POST'||!fields||Object.keys(body).length!==fields.length||!fields.every(k=>Object.hasOwn(body,k)))privacyViolation=true;
+          const fields={tip:[],...(candidateTrial?{'funding-window':['address'],receipt:['txid']}:{snapshot:['address']}),...(scopedWindowTrial?{'release-window':['address']}:{}),...(url.endsWith('/tests/mainnet-rehearsal.html')?{'simulate-payment':['address','valueSats'],'simulate-maturity':['address','date'],'simulate-release-status':['txid']}:{}),preflight:['hex','txid','feeSats'],broadcast:['hex','txid','feeSats','approved']}[op];
+          if(req.method!=='POST'||!fields||Object.keys(body).length!==fields.length||!fields.every(k=>Object.hasOwn(body,k))||(op==='simulate-release-status'&&!/^[0-9a-f]{64}$/.test(body.txid)))privacyViolation=true;
           observed.push(op);
         }catch{privacyViolation=true;}
       }else if(req.method!=='GET'||new URL(req.url).search)privacyViolation=true;
@@ -54,7 +54,7 @@ try{
   if(!result.startsWith('PASS:'))throw Error(result.startsWith('FAIL:')?result:'Browser workflow timed out');
   if(privacyViolation)throw Error('Unexpected browser network payload or external request');
   if(url.endsWith('/tests/mainnet-rehearsal.html')){
-    if(observed.filter(x=>x==='simulate-maturity').length!==1||observed.filter(x=>x==='preflight').length!==2||observed.filter(x=>x==='broadcast').length!==2||observed.includes('snapshot')||!observed.includes('funding-window')||!observed.includes('release-window')||!observed.includes('receipt'))throw Error('Mainnet rehearsal network trace incomplete');
+    if(observed.filter(x=>x==='simulate-maturity').length!==1||observed.filter(x=>x==='simulate-release-status').length!==2||observed.filter(x=>x==='preflight').length!==2||observed.filter(x=>x==='broadcast').length!==2||observed.includes('snapshot')||!observed.includes('funding-window')||!observed.includes('release-window')||!observed.includes('receipt'))throw Error('Mainnet rehearsal network trace incomplete');
     console.log('PASS: synthetic mainnet browser network trace limited to same-origin public API schemas');
   }else if(url.endsWith('/tests/fundraiser-connected.html')){
     const expected=scopedWindowTrial?4:2;

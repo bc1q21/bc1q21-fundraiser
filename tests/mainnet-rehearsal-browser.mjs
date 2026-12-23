@@ -118,7 +118,7 @@ try{
   ok($('paperWords').tagName==='TEXTAREA'&&$('paperWords').autocomplete==='off'&&!$('paperWords').spellcheck,'Words must be visible with browser assistance disabled');
   set('paperWords','invalid recovery words');click('loadPaper');await ready('Could not verify');
   ok($('releaseControls').hidden&&$('paperWords').value==='invalid recovery words'&&!$('paperRelease').hidden,'Invalid words were cleared, or release was exposed');
-  set('paperWords',words);await ready('Not mature.');
+  set('paperWords',words);ok($('loadPaper').disabled,'Continue enabled before verified quote');await ready('Not mature.');
   ok($('releaseControls').hidden&&!$('claimLocked').hidden&&!$('simulateMaturity').hidden&&$('loadPaper').disabled&&!$('paperRelease').hidden,'Premature release allowed or navigated away from entry');
   // Compare to Retail's independent explicit BIP84 path from the original
   // synthetic words, rather than trusting the UI's hidden field or helper.

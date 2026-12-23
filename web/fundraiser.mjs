@@ -447,6 +447,7 @@ const schedulePreviewClaim=()=>{
   if(!mainnetRehearsal||active!=='release'||claimAttempted||$('paperRelease').hidden)return;
   $('loadPaper').disabled=false;
   if(value('paperWords').trim().split(/\s+/).length===12&&value('paperDate')&&value('paperAddress')){
+    $('loadPaper').disabled=true;status('Checking your recovery words…');
     const token=epoch;
     claimTimer=setTimeout(()=>{claimTimer=null;if(token===epoch&&!busy)run(preparePreviewClaim,prepareClaimError)();},400);
   }
