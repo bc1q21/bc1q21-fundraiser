@@ -4,7 +4,7 @@ import {lstatSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {resolve} from 'node:path';
 import {createOwnerWebCoreReader,ownerWebTokenDigest} from '../server/owner-web-core-reader.mjs';
-import {createMainnetReadOnlyCandidate} from '../server/mainnet-readonly-candidate.mjs';
+import {createMainnetReadOnlyCandidate} from '../server/owner-web-read-candidate.mjs';
 import {createOwnerWebGateway} from '../server/owner-web-gateway.mjs';
 import {ownerFeeEstimate} from '../server/owner-web-fees.mjs';
 const CONTROL='/run/bc1q21-fundraiser-web-control';

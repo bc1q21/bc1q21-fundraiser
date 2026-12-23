@@ -15,7 +15,7 @@ function sats(v){
 }
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 export function createMainnetReadOnlyCandidate({network,operatorApproved=false,rpc,fetcher,enabled,
-  windowLimit=25,allowPendingFunding=false,intervalMs=60000,maxLookups=2,maxOther=12,now=()=>performance.now(),deadlineMs=40000,wallClock=()=>Date.now()}={}){
+  windowLimit=25,intervalMs=60000,maxLookups=2,maxOther=12,now=()=>performance.now(),deadlineMs=40000,wallClock=()=>Date.now()}={}){
   if(network!=='mainnet'||operatorApproved!==true||typeof rpc!=='function'||typeof fetcher!=='function'||
     typeof enabled!=='function'||typeof now!=='function'||typeof wallClock!=='function'||!int(windowLimit,1,25)||!int(intervalMs,1000,60000)||
     !int(maxLookups,2,10)||!int(maxOther,4,40)||!int(deadlineMs,100,40000))fail();
@@ -64,7 +64,7 @@ export function createMainnetReadOnlyCandidate({network,operatorApproved=false,r
         // before/after. Enforce route-specific script type first.
         const address=await core('validateaddress',data.address);
         if(address?.isvalid!==true||address.address!==data.address||!type.test(address.scriptPubKey||''))fail();
-        const window=createCorroboratedMainnetReadOnlyWindow({network:'mainnet',operatorApprovedIndexes:true,rpc:core,windowLimit:allowPendingFunding&&op==='funding-window'?1:windowLimit,verifyPendingFunding:allowPendingFunding&&op==='funding-window',
+        const window=createCorroboratedMainnetReadOnlyWindow({network:'mainnet',operatorApprovedIndexes:true,rpc:core,windowLimit,
           deadlineMs,maxUtxos:10000,maxRawBytes:8000000,now:wallClock,fetcher:(url,opts)=>{check();return fetcher(url,opts);}});
         result=await window.discover(data.address);
         if(result.network!=='mainnet'||result.complete!==false||result.confirmedComplete!==undefined||
@@ -73,11 +73,11 @@ export function createMainnetReadOnlyCandidate({network,operatorApproved=false,r
           result.tip.hash!==anchor.hash||result.tip.medianTimePast!==anchor.medianTimePast||result.chainHeight!==anchor.height)fail();
       }else if(op==='receipt'){
         const out=await core('gettxout',data.txid,0,true);
-        if(!out||out.bestblock!==anchor.hash||!int(out.confirmations,allowPendingFunding?0:1,anchor.height+1)||
+        if(!out||out.bestblock!==anchor.hash||!int(out.confirmations,1,anchor.height+1)||
           out.coinbase!==false||!P2SH.test(out.scriptPubKey?.hex||''))fail();
         if(!same(anchor,await tip()))fail();
-        result={network:'mainnet',coverage:out.confirmations===0?'exact-mempool-outpoint':'exact-confirmed-outpoint',txid:data.txid,vout:0,
-          confirmed:out.confirmations>0,unspent:true,confirmations:out.confirmations,value:sats(out.value),
+        result={network:'mainnet',coverage:'exact-confirmed-outpoint',txid:data.txid,vout:0,
+          confirmed:true,unspent:true,confirmations:out.confirmations,value:sats(out.value),
           scriptPubKey:out.scriptPubKey.hex,tip:{hash:anchor.hash,medianTimePast:anchor.medianTimePast},chainHeight:anchor.height};
       }else fail();
       check();return {status:200,body:result};

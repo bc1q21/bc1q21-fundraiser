@@ -36,7 +36,7 @@ export function createMainnetIndexedWindow(options){
   if(options?.network!=='mainnet'||options.externalIndex!==true||!integer(options.externalWindowLimit,1,25))fail('Explicit mainnet window configuration required');
   return indexedDiscovery(options,true);
 }
-function indexedDiscovery({rpc,index,network,operatorApprovedIndex=false,externalIndex=false,maxUtxos=10000,maxMempool=100000,maxRawBytes=64000000,externalWindowLimit=null,verifyPendingFunding=false,now=()=>Date.now()},mainnetWindow){
+function indexedDiscovery({rpc,index,network,operatorApprovedIndex=false,externalIndex=false,maxUtxos=10000,maxMempool=100000,maxRawBytes=64000000,externalWindowLimit=null,now=()=>Date.now()},mainnetWindow){
   if(typeof rpc!=='function'||!index||!['mainnet','regtest'].includes(network)||operatorApprovedIndex!==true||typeof externalIndex!=='boolean'||
     !['tip','utxos','stats','raw'].every(k=>typeof index[k]==='function')||
     !integer(maxUtxos,1,100000)||!integer(maxMempool,1,250000)||!integer(maxRawBytes,1,128000000)||
@@ -72,8 +72,7 @@ function indexedDiscovery({rpc,index,network,operatorApprovedIndex=false,externa
       // point checks prove the absence of undisclosed outputs.
       const windowed=externalWindowLimit!==null;
       const reportedConfirmed=windowed?before.rows.filter(r=>r.confirmed):[];
-      if(verifyPendingFunding&&(!mainnetWindow||!windowed||!script.startsWith('0014')||externalWindowLimit!==1))fail('Invalid pending funding window');
-      const candidates=verifyPendingFunding?(before.rows.length===1?before.rows:[]):windowed?reportedConfirmed.slice().sort((a,b)=>b.value-a.value||a.txid.localeCompare(b.txid)||a.vout-b.vout).slice(0,externalWindowLimit):before.rows;
+      const candidates=windowed?reportedConfirmed.slice().sort((a,b)=>b.value-a.value||a.txid.localeCompare(b.txid)||a.vout-b.vout).slice(0,externalWindowLimit):before.rows;
       for(const candidate of candidates){
         const {txid,vout,value,confirmed,blockHeight,blockHash}=candidate;
         const confirmations=confirmed?start.height-blockHeight+1:0;
@@ -108,8 +107,8 @@ function indexedDiscovery({rpc,index,network,operatorApprovedIndex=false,externa
         ...(windowed?{coverage:'verified-known-outputs',address,windowLimit:externalWindowLimit,
           reportedOutputCount:before.rows.length,reportedConfirmedCount:reportedConfirmed.length,
           reportedPendingCount:before.rows.length-reportedConfirmed.length,
-          unverifiedReportedConfirmedCount:reportedConfirmed.length-utxos.filter(x=>x.confirmed).length,
-          pendingCoverage:verifyPendingFunding?'verified-known-funding-output':'not-verified' }:{}),utxos};
+          unverifiedReportedConfirmedCount:reportedConfirmed.length-utxos.length,
+          pendingCoverage:'not-verified'}:{}),utxos};
     }finally{running=false;}
   }};
 }

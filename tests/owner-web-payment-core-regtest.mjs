@@ -10,7 +10,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createServer} from 'node:net';
 import {createMempoolFixture} from './mempool-fixture.mjs';
-import {createMainnetReadOnlyCandidate} from '../server/mainnet-readonly-candidate.mjs';
+import {createMainnetReadOnlyCandidate} from '../server/owner-web-read-candidate.mjs';
 import {createOwnerPaymentService} from '../server/owner-web-payment.mjs';
 import {createOwnerPaymentJournal,ownerApprovalMatches} from '../server/owner-web-approval.mjs';
 import {parseOwnerIntent} from '../server/owner-web-intent.mjs';

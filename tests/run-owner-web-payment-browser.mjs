@@ -8,7 +8,7 @@ import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {request} from 'node:http';
 import {createMainnetSimulationFixture} from './mainnet-simulation-fixture.mjs';
-import {createMainnetReadOnlyCandidate} from '../server/mainnet-readonly-candidate.mjs';
+import {createMainnetReadOnlyCandidate} from '../server/owner-web-read-candidate.mjs';
 import {createOwnerWebGateway} from '../server/owner-web-gateway.mjs';
 import {createOwnerPaymentService} from '../server/owner-web-payment.mjs';
 import {createOwnerPaymentJournal,ownerApprovalMatches} from '../server/owner-web-approval.mjs';

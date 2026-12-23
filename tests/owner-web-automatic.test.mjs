@@ -4,7 +4,7 @@ import {mkdtempSync,chmodSync,rmSync,existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createMainnetSimulationFixture} from './mainnet-simulation-fixture.mjs';
-import {createMainnetReadOnlyCandidate} from '../server/mainnet-readonly-candidate.mjs';
+import {createMainnetReadOnlyCandidate} from '../server/owner-web-read-candidate.mjs';
 import {createOwnerPaymentService} from '../server/owner-web-payment.mjs';
 import {createOwnerPaymentJournal} from '../server/owner-web-approval.mjs';
 import {assertExactFundingReview,ownerFundingQuote} from '../src/owner-web-policy.mjs';
