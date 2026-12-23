@@ -76,10 +76,15 @@ async function decodePair(blob){
     const canvas=document.createElement('canvas');canvas.width=bm.width;canvas.height=bm.height;
     const ctx=canvas.getContext('2d');ctx.drawImage(bm,0,0);
     const logoCanvas=document.createElement('canvas');logoCanvas.width=400;logoCanvas.height=360;
-    const logoCtx=logoCanvas.getContext('2d');logoCtx.imageSmoothingEnabled=false;const footerTop=canvas.height-48-211;
-    logoCtx.drawImage(canvas,68+295,footerTop,80,72,0,0,400,360);
-    const pixels=logoCtx.getImageData(0,0,400,360);
-    ok(globalThis.jsQR(pixels.data,pixels.width,pixels.height,{inversionAttempts:'dontInvert'})?.data==='https://bc1q21.com','official website QR mismatch');
+    const logoCtx=logoCanvas.getContext('2d');logoCtx.imageSmoothingEnabled=false;let footerTop=0;
+    for(const density of [1,.85,.74,.66]){
+      const y=canvas.height-Math.round(48*density)-211;
+      logoCtx.fillStyle='#fff';logoCtx.fillRect(0,0,400,360);
+      logoCtx.drawImage(canvas,68+295,y,80,72,0,0,400,360);
+      const pixels=logoCtx.getImageData(0,0,400,360);
+      if(globalThis.jsQR(pixels.data,pixels.width,pixels.height,{inversionAttempts:'dontInvert'})?.data==='https://bc1q21.com'){footerTop=y;break;}
+    }
+    ok(footerTop>0,'official website QR mismatch');
     const payloads=[];
     for(let half=0;half<2;half++){
       const x0=Math.floor(half*canvas.width/2),width=Math.floor(canvas.width/2),h=footerTop-24;

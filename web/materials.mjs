@@ -13,8 +13,15 @@ export function safeLink(s){
   if(u.protocol!=='https:'||u.username||u.password||u.href.length>240||!u.hostname.includes('.'))fail('Only clean HTTPS links are supported.');
   return u.href;
 }
+// Display grouping is not part of transaction serialization. Reject ambiguous,
+ // fractional, non-decimal and unsafe integers before passing amounts onward.
+export function satsNumber(raw){
+  if(typeof raw==='number'){if(!Number.isSafeInteger(raw)||raw<0)fail('Invalid satoshi amount');return raw;}
+  if(typeof raw!=='string'||!(/^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)$/.test(raw)))fail('Enter a whole number of sats.');
+  const n=Number(raw.replaceAll(',',''));if(!Number.isSafeInteger(n)||n<0)fail('Invalid satoshi amount');return n;
+}
 export function campaignData(raw){
-  const target=raw.target===''||raw.target==null?null:Number(raw.target);
+  const target=raw.target===''||raw.target==null?null:satsNumber(raw.target);
   if(target!==null&&(!Number.isSafeInteger(target)||target<=0||target>2100000000000000))fail('Invalid target');
   if(typeof raw.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(raw.date))fail('Choose a release date');
   return Object.freeze({title:clean(raw.title,80,true),beneficiary:clean(raw.beneficiary,80,true),
@@ -96,21 +103,27 @@ function lines(ctx,text,width){
 export function renderPoster(canvas,m,photo,brand){
   if(brand?.naturalWidth!==375||brand?.naturalHeight!==211)fail('Official branding image unavailable');
   const W=1240,P=68,available=W-2*P;canvas.width=W;
-  const operations=[],links=[];let y=60;
+  // Prefer the spacious approved design. Dense/photo posters use a measured
+  // compact layout instead of shrinking the whole poster indiscriminately.
+  // Never crop the story, photograph, URLs, QR quiet zones or disclosure.
+  function measure(density){
+  const operations=[],links=[];let y=Math.round(60*density);
+  const space=n=>Math.round(n*density);
+  const fontFor=f=>f.replace(/(\d+)px/,(_m,n)=>Math.max(20,Math.round(Number(n)*density))+'px');
   const text=(value,font,color='#264b5c',spacing=1.3,maxWidth=available,x=P,link='')=>{
-    const c=canvas.getContext('2d');c.font=font;
-    const rows=lines(c,value,maxWidth),size=Number(font.match(/\d+px/)[0].slice(0,-2)),lineH=Math.ceil(size*spacing),top=y;
+    const c=canvas.getContext('2d');font=fontFor(font);c.font=font;
+    const rows=lines(c,density<1?value.replace(/\s+/gu,' ').trim():value,maxWidth),size=Number(font.match(/\d+px/)[0].slice(0,-2)),lineH=Math.ceil(size*spacing),top=y;
     operations.push(ctx=>{ctx.font=font;ctx.fillStyle=color;ctx.textBaseline='top';rows.forEach((row,i)=>ctx.fillText(row,x,top+i*lineH));});
     y+=rows.length*lineH;
     if(link)links.push({url:link,x,y:top,w:maxWidth,h:y-top});
   };
-  const gap=n=>{y+=n;};
+  const gap=n=>{y+=space(n);};
   if(m.test){text(m.rehearsal?'MAINNET-SHAPED SIMULATION — DO NOT DONATE REAL BITCOIN':'REGTEST DEMONSTRATION — DO NOT DONATE REAL BITCOIN','700 26px system-ui','#a13e13');gap(20);}
   text(m.title,'800 66px system-ui','#264b5c',1.12);gap(12);
   text('Beneficiary: '+m.beneficiary,'600 32px system-ui');gap(22);
   if(photo){
-    const scale=Math.min(available/photo.width,600/photo.height),w=Math.round(photo.width*scale),h=Math.round(photo.height*scale),top=y;
-    operations.push(ctx=>ctx.drawImage(photo,Math.round((W-w)/2),top,w,h));gap(h+32);
+    const scale=Math.min(available/photo.width,(density===1?600:density>=.85?340:220)/photo.height),w=Math.round(photo.width*scale),h=Math.round(photo.height*scale),top=y;
+    operations.push(ctx=>ctx.drawImage(photo,Math.round((W-w)/2),top,w,h));y+=h+space(32);
   }
   text(m.story,'400 29px system-ui','#293e48',1.4);gap(28);
   text('Release: '+m.date+' · 00:00 UTC','700 32px system-ui');gap(8);
@@ -119,23 +132,23 @@ export function renderPoster(canvas,m,photo,brand){
   // Match column centers and caption baseline. A short donation CTA occupies
   // the top of the left column; the denser tracking QR spans the taller
   // right column. Preserve integer modules and a four-module quiet zone.
-  const qrTop=y+20,qrSize=356,donateSize=316,column=available/2,
+  const qrTop=y+space(20),qrSize=Math.max(292,space(356)),donateSize=Math.max(252,space(316)),column=available/2,
     leftCenter=P+column/2,rightCenter=leftCenter+column,
     left=leftCenter-qrSize/2,right=rightCenter-qrSize/2,
-    donateTop=qrTop+qrSize-donateSize,captionTop=qrTop+qrSize+10;
+    donateTop=qrTop+qrSize-donateSize,captionTop=qrTop+qrSize+space(10);
   operations.push(ctx=>{
     drawQR(ctx,m.funding,leftCenter-donateSize/2,donateTop,donateSize);
     drawQR(ctx,m.tracking,right,qrTop,qrSize);
     ctx.save();ctx.fillStyle='#264b5c';ctx.textBaseline='top';ctx.textAlign='center';
-    ctx.font='800 34px system-ui';
+    ctx.font=fontFor('800 34px system-ui');
     ctx.fillText('Donate',leftCenter,qrTop);
-    ctx.font='700 28px system-ui';
+    ctx.font=fontFor('700 28px system-ui');
     ctx.fillText('Contribute Bitcoin',leftCenter,captionTop);
     ctx.fillText('Track deposits',rightCenter,captionTop);
     ctx.restore();
   });
-  links.push({url:m.funding,x:left,y:qrTop,w:qrSize,h:qrSize+46},{url:m.tracking,x:right,y:qrTop,w:qrSize,h:qrSize+46});
-  y=qrTop+qrSize+60;
+  links.push({url:m.funding,x:left,y:qrTop,w:qrSize,h:qrSize+space(46)},{url:m.tracking,x:right,y:qrTop,w:qrSize,h:qrSize+space(46)});
+  y=qrTop+qrSize+space(60);
   text('Funding address: '+m.address,'500 25px system-ui','#264b5c',1.35,available,P,m.funding);gap(10);
   text('Tracking: '+m.tracking+(m.test?' (demo only)':''),'500 23px system-ui','#264b5c',1.35,available,P,m.tracking);gap(15);
   if(m.beneficiaryLink){text('Beneficiary: '+m.beneficiaryLink,'500 23px system-ui','#264b5c',1.35,available,P,m.beneficiaryLink);gap(8);}
@@ -143,22 +156,32 @@ export function renderPoster(canvas,m,photo,brand){
   gap(20);text(DISCLOSURE,'400 22px system-ui','#425963',1.35);gap(26);
   // Cause first; preserve the exact official logo as a discreet attribution
   // footer. Its small website QR is distinct from the two donation controls.
-  const logoTop=y+24,logoW=375,logoH=211;
+  const logoTop=y+space(24),logoW=375,logoH=211;
   operations.push(ctx=>{
-    ctx.fillStyle='#e5e7eb';ctx.fillRect(P,logoTop-24,available,3);
+    ctx.fillStyle='#e5e7eb';ctx.fillRect(P,logoTop-space(24),available,3);
     ctx.drawImage(brand,P,logoTop,logoW,logoH);
     ctx.save();ctx.fillStyle='#375b6e';ctx.textAlign='right';ctx.textBaseline='middle';
-    ctx.font='600 27px system-ui';ctx.fillText('Create your own fundraiser',W-P,logoTop+72);
-    ctx.font='800 36px system-ui';ctx.fillText('bc1q21.com',W-P,logoTop+115);
+    ctx.font=fontFor('600 27px system-ui');ctx.fillText('Create your own fundraiser',W-P,logoTop+space(72));
+    ctx.font=fontFor('800 36px system-ui');ctx.fillText('bc1q21.com',W-P,logoTop+space(115));
     ctx.restore();
   });
   links.push({url:'https://bc1q21.com',x:P,y:logoTop,w:available,h:logoH});
-  y=logoTop+logoH+48;
-  if(y>3800)fail('Poster is too long. Shorten your story or links.');
-  canvas.height=Math.ceil(y);const ctx=canvas.getContext('2d');
+  y=logoTop+logoH+space(48);
+  return {height:Math.ceil(y),operations,links};
+  }
+  let layout=measure(1);
+  for(const density of [.85,.74,.66]){
+    if(layout.height<=1754)break;
+    layout=measure(density);
+  }
+  // Preserve every character even for unusually wide text and maximum-length
+  // optional links. PDF always fits one page; very dense content may print
+  // smaller, so the exact preview remains available before funding.
+  if(layout.height>3800)fail('Poster is too long. Shorten your story or links.');
+  canvas.height=layout.height;const ctx=canvas.getContext('2d');
   ctx.fillStyle='#fff';ctx.fillRect(0,0,W,canvas.height);
-  operations.forEach(draw=>draw(ctx));
-  return links;
+  layout.operations.forEach(draw=>draw(ctx));
+  return layout.links;
 }
 const enc=new TextEncoder();
 const asBytes=s=>enc.encode(s);

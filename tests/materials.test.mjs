@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {campaignData,publicMaterial,shareText,safeLink,rasterPDF,renderPoster} from '../web/materials.mjs';
+import {campaignData,publicMaterial,shareText,safeLink,rasterPDF,renderPoster,satsNumber} from '../web/materials.mjs';
 globalThis.window=globalThis;
 const {createContract,reviewInitialFunding,signReviewedInitialFunding,fundingAddress}=await import('../src/contract-engine.mjs');
 const {checkPrivatePackage,verifySavedPackage,privateCard,verifyFundingReceipt,testFeeAddress,recoverPaper}=await import('../web/workflow.mjs');
@@ -100,4 +100,34 @@ test('Donate CTA centered above contribution QR, aligned captions, larger tracki
     if(oldDoc===undefined)delete globalThis.document;else globalThis.document=oldDoc;
     if(oldQR===undefined)delete globalThis.QRCode;else globalThis.QRCode=oldQR;
   }
+});
+
+test('satoshi grouping preserves exact integer value and rejects malformed input',()=>{
+  for(const [input,expected] of [['100,000',100000],['100000',100000],['1,000,000',1000000],['0',0]])assert.equal(satsNumber(input),expected);
+  for(const bad of ['1,00','1,0000','1e5','1.0','-100','+10','1 000','', '9007199254740992'])assert.throws(()=>satsNumber(bad));
+  assert.equal(campaignData({...raw,target:'100,000'}).target,100000);
+  assert.throws(()=>campaignData({...raw,target:'0'}));
+});
+test('dense photo poster preserves full links, text, photo and one printable page',async()=>{
+  const calls=[],stack=[];
+  const ctx={font:'',textAlign:'start',measureText(t){return {width:t.length*Number(this.font.match(/(\d+)px/)?.[1]||20)*.59};},
+    fillRect(){},drawImage(image,x,y,w,h){calls.push({image,x,y,w,h});},fillText(t,x,y){calls.push({t,x,y,font:this.font});},
+    save(){stack.push({font:this.font,textAlign:this.textAlign});},restore(){Object.assign(this,stack.pop());}};
+  const canvas={getContext:()=>ctx},brand={naturalWidth:375,naturalHeight:211},photo={width:1000,height:1500};
+  const oldDoc=globalThis.document,oldQR=globalThis.QRCode;
+  globalThis.document={createElement:()=>({replaceChildren(){}})};
+  globalThis.QRCode=class{static CorrectLevel={M:0};constructor(){this._oQRCode={getModuleCount:()=>29,isDark:()=>false};}clear(){}};
+  try{
+    const url='https://example.com/'+ 'a'.repeat(180);
+    const dense=campaignData({...raw,title:'Fundraiser '.repeat(7).trim(),beneficiary:'Beneficiary '.repeat(6).trim(),story:('A lengthy synthetic story. ').repeat(25).slice(0,600),beneficiaryLink:url,reference1:url,reference2:url});
+    const material=publicMaterial(dense,contract),links=renderPoster(canvas,material,photo,brand);
+    assert.ok(canvas.height<=2100,'Dense layout too tall');
+    const pic=calls.find(c=>c.image===photo);assert.ok(pic&&pic.w>100&&pic.h>100&&Math.abs(pic.w/pic.h-2/3)<.01);
+    for(const l of links)assert.ok(l.x>=0&&l.y>=0&&l.x+l.w<=canvas.width&&l.y+l.h<=canvas.height);
+    assert.equal(links.filter(l=>l.url===url).length,3);
+    assert.ok(calls.filter(c=>c.t).every(c=>Number(c.font.match(/(\d+)px/)[1])>=20));
+    const joined=calls.filter(c=>c.t).map(c=>c.t).join(' ');assert.ok(joined.includes('A lengthy synthetic story.'));
+    const pdf=rasterPDF(Uint8Array.of(255,216,255,217),canvas.width,canvas.height,links);
+    assert.match(await pdf.text(),/\/Count 1 \/Kids/);
+  }finally{globalThis.document=oldDoc;globalThis.QRCode=oldQR;}
 });
