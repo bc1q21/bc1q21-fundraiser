@@ -131,3 +131,9 @@ prepare the immutable VPS deployment/reconciliation/rollback package.
 Only after those checks and explicit owner approval may an actual
 private TLS route and capped transaction test be enabled. Public
 navigation and public Fundraiser launch are separate approvals.
+
+Follow-up: the separate beneficiary navigation fix passed the complete
+GitHub regression workflow. The subsequent reconciliation and immutable
+stage-only package are described in
+[phase-8f-owner-web-stage-and-rollback.md](phase-8f-owner-web-stage-and-rollback.md).
+They do not authorize activation or spend.
