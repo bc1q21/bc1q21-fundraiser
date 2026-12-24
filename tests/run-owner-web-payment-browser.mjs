@@ -103,7 +103,23 @@ try{
   // Explicitly leave the organizer page, then navigate to the claim link.
   await cmd('Page.navigate',{url:'about:blank'});await wait('location.href==="about:blank"');
   await cmd('Page.navigate',{url:claim});await wait(visible('claimEntry')+' && document.getElementById("claimContext").textContent.includes("Release date")');
-  await ev('document.getElementById("paperWords").value='+JSON.stringify(words));await click('loadPaper');await wait(visible('releasePaymentSummary'));
+  if(!(await ev('document.getElementById("loadPaper").disabled')))throw Error('Empty phrase enabled Continue');
+  const enterWords=async phrase=>ev('(()=>{const e=document.getElementById("paperWords");e.value='+JSON.stringify(phrase)+';e.dispatchEvent(new Event("input",{bubbles:true}));})()');
+  await enterWords(words.split(' ').slice(0,11).join(' '));
+  if(!(await ev('document.getElementById("loadPaper").disabled')))throw Error('Eleven words enabled Continue');
+  await enterWords(words);
+  if(await ev('document.getElementById("loadPaper").disabled'))throw Error('Twelve words did not enable Continue');
+  await click('loadPaper');await wait(visible('releasePaymentSummary'));
+  if(automatic){
+    // Require another review if a genuine new donation changes the approved amount.
+    f.fakeDeposit(address,3000);
+    await click('loadPaper');
+    await wait('document.getElementById("status").textContent.includes("release information has been updated")');
+    if(f.submitted.length!==1||!(await ev('document.getElementById("releasePaymentSummary").textContent.includes("63,000 sats")'))||
+      !(await ev('document.getElementById("paperWords").value.length>0')))throw Error('Changed amount was not reviewed safely');
+    // A new block alone must not invalidate those same approved economic terms.
+    f.advanceBlock();
+  }
   await click('loadPaper');
   if(!automatic){await wait(visible('releaseAuthorization'));await authorize('releaseApprovalInfo');await click('submitRelease');}
   await wait(visible('previewClaimResult'));

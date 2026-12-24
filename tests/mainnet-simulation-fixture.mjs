@@ -84,6 +84,7 @@ export function createMainnetSimulationFixture({automaticDeposit=true,allowPendi
       if(spent.has(key(r.txid,r.vout))){s.spent_txo_count++;s.spent_txo_sum+=r.value;}}
     return new Response(JSON.stringify({address,chain_stats,mempool_stats}),{headers:{'content-type':'application/json'}});
   };
+  function advanceBlock(){height++;mtp+=60;tip=height.toString(16).padStart(64,'0');}
   function confirm(){for(const p of parents.values())p.confirmed=true;}
   function mature(address,date){mtp=Math.floor(Date.parse(date+'T00:00:00Z')/1000)+3600;height++;tip='cc'.repeat(32);confirm();fakeDeposit(address,20000);fakeDeposit(address,30000);}
   function simulateMaturity(address,date){
@@ -107,7 +108,7 @@ export function createMainnetSimulationFixture({automaticDeposit=true,allowPendi
     if(!/^0014[0-9a-f]{40}$/.test(scriptPubKey))throw Error('Not a synthetic release output');
     return {rehearsal:true,txid,confirmed:p.confirmed,value:Number(out.amount),scriptPubKey};
   }
-  return {rpc,fetcher,calls,submitted,fakeDeposit,confirm,mature,simulatePayment,simulateMaturity,simulatedReleaseStatus,wallClock:()=>mtp*1000+60000,
+  return {rpc,fetcher,calls,submitted,fakeDeposit,confirm,mature,advanceBlock,simulatePayment,simulateMaturity,simulatedReleaseStatus,wallClock:()=>mtp*1000+60000,
     enabled:()=>enabled,stop:()=>{enabled=false;},uncertain:()=>{uncertain=true;},deny:()=>{deny=true;},
     output:(id,i)=>rpc('gettxout',id,i,true)};
 }

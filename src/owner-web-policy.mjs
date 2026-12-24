@@ -52,6 +52,12 @@ export function assertOwnerReleaseReview(r,locktime,now=Date.now()){
     r.verifiedOutputCount!==b.inputs.length)fail();
   return b;
 }
+// Both reviews must have been independently derived from validated snapshots.
+// Only the consensus anchor may differ without another user confirmation.
+export function sameReleaseTerms(a,b){
+  const terms=r=>Object.fromEntries(Object.entries(r).filter(([k])=>!['scopeTipHash','scopeMedianTimePast','chainHeight'].includes(k)));
+  return !!a&&!!b&&JSON.stringify(terms(a))===JSON.stringify(terms(b));
+}
 export function parseOwnerClaimLink(raw){
   if(typeof raw!=='string'||raw.length>180)fail();
   let u;try{u=new URL(raw);}catch{fail();}

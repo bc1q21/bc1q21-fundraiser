@@ -11,7 +11,8 @@ export function createOwnerWebClient({origin=globalThis.location?.origin,fetcher
     const response=await fetcher(OWNER_ORIGIN+'/api/'+op,{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify(body),cache:'no-store',credentials:'same-origin',redirect:'error',referrerPolicy:'no-referrer',signal:combined});
     const authRequired=paymentPilot&&op==='submit-intent'&&response.status===403;
-    if((!response.ok&&!authRequired)||response.redirected||!response.body||!/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type')||''))fail();
+    const rejected=paymentPilot&&op==='submit-intent'&&body.kind==='release'&&response.status===409;
+    if((!response.ok&&!authRequired&&!rejected)||response.redirected||!response.body||!/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type')||''))fail();
     const reader=response.body.getReader(),chunks=[];let n=0;
     try{for(;;){const {value,done}=await reader.read();if(done)break;n+=value.byteLength;if(n>max){await reader.cancel();fail();}chunks.push(value);}}
     finally{reader.releaseLock();}
@@ -21,6 +22,7 @@ export function createOwnerWebClient({origin=globalThis.location?.origin,fetcher
     if(envelope?.mode!==(paymentPilot?OWNER_PAYMENT_MODE:OWNER_MODE)||Object.keys(envelope).length!==2||
       envelope.data?.network!=='mainnet'||Object.hasOwn(envelope.data,'rehearsal'))fail();
     if(authRequired&&envelope.data.outcome!=='authorization-required')fail();
+    if(rejected&&(envelope.data.outcome!=='not-submitted'||envelope.data.txid!==body.txid))fail();
     return envelope.data;
   }
   async function window(op,address){
@@ -49,7 +51,7 @@ export function createOwnerWebClient({origin=globalThis.location?.origin,fetcher
     },
     ...(!paymentPilot?{}:{
       async reviewIntent(packet){const d=await call('review-intent',packet,8192);if(d.outcome!=='reviewed'||!ID.test(d.digest||'')||d.txid!==packet.txid)fail();return d;},
-      async submitIntent(packet){const d=await call('submit-intent',packet,8192);if(d.outcome==='authorization-required')return d;if(d.outcome!=='accepted'||d.txid!==packet.txid)fail();return d;}
+      async submitIntent(packet){const d=await call('submit-intent',packet,8192);if(d.outcome==='authorization-required'||(packet.kind==='release'&&d.outcome==='not-submitted'&&d.txid===packet.txid))return d;if(d.outcome!=='accepted'||d.txid!==packet.txid)fail();return d;}
     })
   });
 }

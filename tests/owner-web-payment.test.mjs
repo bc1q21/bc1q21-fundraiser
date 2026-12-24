@@ -138,3 +138,21 @@ test('private payment assets pin local entry and retain approved original previe
     assert.equal(r.status,1);assert.equal(r.stdout,'');
   }
 });
+
+test('automatic release distinguishes definite pre-dispatch refusal from uncertain dispatch',async t=>{
+  const s=await setup('release'),secret='ab'.repeat(32),auth='Basic '+Buffer.from('owner:'+secret).toString('base64');
+  let outcome='not-submitted';
+  const gateway=createOwnerWebGateway({operatorApproved:true,tokenDigest:createHash('sha256').update(secret).digest('hex'),
+    read:s.read,feeQuote:async()=>({}),enabled:s.f.enabled,paymentPilot:true,automatic:true,
+    payments:{ready:()=>true,execute:async()=>({status:503,body:{network:'mainnet',outcome}})}});
+  await new Promise(r=>gateway.listen(0,'127.0.0.1',r));t.after(()=>{gateway.closeAllConnections();gateway.close();});
+  const client=createOwnerWebClient({origin:OWNER_ORIGIN,paymentPilot:true,fetcher:(url,opts)=>new Promise((resolve,reject)=>{
+    const headers={Host:new URL(OWNER_ORIGIN).host,Authorization:auth,Origin:OWNER_ORIGIN,'Sec-Fetch-Site':'same-origin','Content-Type':'application/json','Content-Length':Buffer.byteLength(opts.body)};
+    const req=request('http://127.0.0.1:'+gateway.address().port+new URL(url).pathname,{method:opts.method,headers},res=>{const chunks=[];res.on('data',c=>chunks.push(c));res.on('end',()=>resolve(new Response(Buffer.concat(chunks),{status:res.statusCode,headers:res.headers})));});
+    req.on('error',reject);req.end(opts.body);
+  })});
+  assert.equal((await client.submitIntent(s.p)).outcome,'not-submitted');
+  outcome='uncertain';await assert.rejects(()=>client.submitIntent(s.p));
+  outcome='blocked';await assert.rejects(()=>client.submitIntent(s.p));
+  assert.deepEqual(s.f.submitted,[]);
+});

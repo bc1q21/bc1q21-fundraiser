@@ -63,3 +63,29 @@ test('bare HTTPS domain, strict unsafe URL and amount parsing, scoped mempool RP
   assert.throws(()=>satsNumber('2,000000'));const id='11'.repeat(32);
   assert.equal(ownerReadParams('getrawtransaction',[id,0]),false);assert.equal(ownerReadParams('getrawtransaction',[id,0],true),true);
 });
+
+test('release review refresh: new block preserves approval; new donation or fee requires approval',async()=>{
+  const {sameReleaseTerms,assertOwnerReleaseReview}=await import('../src/owner-web-policy.mjs');
+  const {retailReleaseAddress,reviewCorroboratedMainnetRelease,signCorroboratedMainnetRelease}=await import('../src/contract-engine.mjs');
+  const f=createMainnetSimulationFixture({automaticDeposit:false,allowPendingFunding:true});
+  const date=new Date(Date.now()+86400000).toISOString().slice(0,10);
+  const {contract,recovery}=createContract({date,network:'mainnet',medianTimePast:Math.floor(Date.now()/1000)-60});
+  f.fakeDeposit(contract.address,10000);f.mature(contract.address,date);
+  const read=createMainnetReadOnlyCandidate({network:'mainnet',operatorApproved:true,rpc:f.rpc,fetcher:f.fetcher,enabled:f.enabled,wallClock:f.wallClock,maxLookups:10,allowPendingFunding:true});
+  const review=async(rate=2)=>{
+    const snapshot=(await read.execute('release-window',{address:contract.address})).body;
+    const r=reviewCorroboratedMainnetRelease({contract,snapshot,destination:retailReleaseAddress(recovery),feeRate:rate,maxTotalFeeSats:2000});
+    assertOwnerReleaseReview(r,contract.locktime,f.wallClock());
+    return {r,snapshot};
+  };
+  const first=await review();f.advanceBlock();const fresh=await review();
+  assert.notEqual(first.r.scopeTipHash,fresh.r.scopeTipHash);
+  assert.equal(sameReleaseTerms(first.r,fresh.r),true);
+  assert.throws(()=>signCorroboratedMainnetRelease({recovery,snapshot:fresh.snapshot,approvedReview:first.r,acknowledgeIncompleteCoverage:true}));
+  assert.equal(signCorroboratedMainnetRelease({recovery,snapshot:fresh.snapshot,approvedReview:fresh.r,acknowledgeIncompleteCoverage:true}).outputSats,fresh.r.netSats);
+  f.fakeDeposit(contract.address,3000);
+  const changed=await review();assert.equal(sameReleaseTerms(fresh.r,changed.r),false);
+  assert.equal(changed.r.confirmedSats,63000);
+  const changedFee=await review(1);assert.equal(sameReleaseTerms(changed.r,changedFee.r),false);
+  assert.deepEqual(f.submitted,[]);
+});

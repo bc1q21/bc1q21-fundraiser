@@ -107,6 +107,10 @@ export function createOwnerWebGateway({operatorApproved=false,tokenDigest,read,f
         lastQuote=t;result={status:200,body:await feeQuote()};
       }
       else result=await read.execute(op,body);
+      // Only an explicit writer response before dispatch is safe to retry.
+      // Transport loss, replay blocks and uncertain dispatch remain ambiguous.
+      if(automatic&&op==='submit-intent'&&body.kind==='release'&&enabled()===true&&result?.status===503&&result.body?.network==='mainnet'&&result.body.outcome==='not-submitted')
+        return reply(409,{mode,data:{network:'mainnet',outcome:'not-submitted',txid:body.txid}});
       if(write&&enabled()===true&&result?.status===403&&result.body?.outcome==='authorization-required'&&result.body.network==='mainnet')return reply(403,{mode,data:{network:'mainnet',outcome:'authorization-required'}});
       if(enabled()!==true||!result||result.status!==200||result.body?.network!=='mainnet'||
         Object.hasOwn(result.body,'rehearsal'))return reply(503,{error:'Unavailable'});
