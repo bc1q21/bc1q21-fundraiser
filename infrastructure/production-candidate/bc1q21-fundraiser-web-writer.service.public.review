@@ -2,6 +2,7 @@
 [Unit]
 Description=bc1q21 Fundraiser public exact-transaction writer
 After=network-online.target bitcoind.service
+Wants=network-online.target
 [Service]
 Type=exec
 User=bc1q21-fundraiser-web-write

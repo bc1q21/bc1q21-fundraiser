@@ -1,7 +1,8 @@
 # REVIEW ONLY — never install without owner-approved deployment plan.
 [Unit]
 Description=bc1q21 Fundraiser public gateway (writer IPC only)
-After=network-online.target bitcoind.service
+After=network-online.target bitcoind.service bc1q21-fundraiser-web-writer.service
+Wants=network-online.target
 [Service]
 Type=exec
 User=bc1q21-fundraiser-web
@@ -14,7 +15,7 @@ TimeoutStartSec=70s
 TimeoutStopSec=5s
 Restart=on-failure
 RestartSec=3s
-InaccessiblePaths=/etc/bc1q21-fundraiser /etc/bc1q21-fundraiser-web /opt/bc1q21-fundraiser /var/lib/bc1q21-fundraiser-private /var/lib/bc1q21-fundraiser-pilot-archive /var/lib/bc1q21-fundraiser-web-reconciled /var/lib/bc1q21-fundraiser-web-write /run/bc1q21-fundraiser-web-write-control -/var/lib/bc1q21-fundraiser-web-public-write
+InaccessiblePaths=/etc/bc1q21-fundraiser /etc/bc1q21-fundraiser-web /opt/bc1q21-fundraiser /var/lib/bc1q21-fundraiser-private /var/lib/bc1q21-fundraiser-pilot-archive /var/lib/bc1q21-fundraiser-web-reconciled /var/lib/bc1q21-fundraiser-web-write -/run/bc1q21-fundraiser-web-write-control -/var/lib/bc1q21-fundraiser-web-public-write
 UnsetEnvironment=NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
 UMask=0077
 NoNewPrivileges=yes

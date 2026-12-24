@@ -4,10 +4,10 @@
   "files": {
     "infrastructure/production-candidate/bc1q21-fundraiser-web-reader.service.automatic.review": "21bba2a416854595794a0117ab3e9c6dc7bad806f0e0ab8f1a19ec757388256a",
     "infrastructure/production-candidate/bc1q21-fundraiser-web-reader.service.payment.review": "c82c5e522414e9838a5ef7455168c353547c46f6e04f30472a125fbdf8242609",
-    "infrastructure/production-candidate/bc1q21-fundraiser-web-reader.service.public.review": "3a705b5a09d2a11a84c05cba1d6b669c0e7e265f00a7d55307521f557d80bd0a",
+    "infrastructure/production-candidate/bc1q21-fundraiser-web-reader.service.public.review": "62f9115ada23ba67f2abd422f13ac186414bd759838fd401dd512969ac461516",
     "infrastructure/production-candidate/bc1q21-fundraiser-web-reader.service.review": "4b3adf652e9a18237395274b83f0f95bb5d05309c4b1561027efa308cb368e91",
     "infrastructure/production-candidate/bc1q21-fundraiser-web-writer.service.automatic.review": "1699440487553365639ccde5e909761276b26678b39a1f619245c6a3b49efb1e",
-    "infrastructure/production-candidate/bc1q21-fundraiser-web-writer.service.public.review": "782843b3776321636e970c0bce47daea90cf2466faf69046c2f45c174e3f9506",
+    "infrastructure/production-candidate/bc1q21-fundraiser-web-writer.service.public.review": "8f7d3b7da0a13bbd392645a05264bb310897dea8afd19b5537c78ffed1d24fc5",
     "infrastructure/production-candidate/bc1q21-fundraiser-web-writer.service.review": "57b71421253df576a843a64800895a5991b17b7369453ee4e5edd781f8bea89e",
     "package.json": "ff823b6d2394cea8644345fe5820570fb500c237d38a414cf7a90bf6f9af7cc3",
     "server/mainnet-pilot-approval.mjs": "e09d404a74b3fd9f6b1e31a47e746256be8058ffa72bc3b677c0429b2d3e6f04",
