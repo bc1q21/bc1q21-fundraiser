@@ -5,6 +5,7 @@ Retail/Professional changes, credentials or public recovery material."""
 import hashlib
 import json
 import os
+import pwd
 from pathlib import Path
 import re
 import stat
@@ -45,10 +46,39 @@ def load_helpers(path,uid):
     require(hashlib.sha256(raw).hexdigest()==HELPER_HASH,"helper-digest")
     scope={"__name__":"fundraiser_verified_helpers","__file__":str(path)}
     exec(compile(raw,str(path),"exec"),scope)
+    scope["Stop"]=Stop # share the sanitized guard labels with the pinned helper
     return scope
 
+def resume_state(candidate,control,journal,backup,files,verify,quiet,absent):
+    # A previous rollback retained the candidate, revoked permits, stopped
+    # both units, and restored the exact private release and vhost. Reuse
+    # only that exact candidate; do not erase or replace the journal.
+    require(absent(backup) and not absent(candidate) and not absent(control) and not absent(journal),"resume-paths")
+    quiet();verify(candidate,files)
+    c=control.lstat();require(stat.S_ISDIR(c.st_mode) and c.st_uid==0 and c.st_gid==0 and stat.S_IMODE(c.st_mode)==0o755 and not any(control.iterdir()),"resume-control")
+    w=pwd.getpwnam("bc1q21-fundraiser-web-write");j=journal.lstat()
+    require(stat.S_ISDIR(j.st_mode) and j.st_uid==w.pw_uid and j.st_gid==w.pw_gid and stat.S_IMODE(j.st_mode)==0o700,"resume-journal-identity")
+    require(not any(journal.iterdir()),"resume-public-journal-not-empty")
+
+def wait_public_page(probe,sleep=time.sleep):
+    # systemctl reload returns after signalling the nginx master, not when
+    # replacement workers start accepting connections. Old workers may
+    # still return 403; no payment requests are retried here.
+    last=0
+    for i in range(15):
+        try:last,body=probe()
+        except Stop as e:
+            if str(e)!="command-curl":raise
+            last=0;body=b""
+        if last==200:
+            require(b"data-public-fundraiser" in body and b"PRIVATE OWNER PILOT" not in body,"public-page-content")
+            return
+        if i<14:sleep(1)
+    raise Stop("public-page-http-"+str(last) if last else "public-page-transport")
+
 def main():
-    require(os.geteuid()==0 and re.fullmatch(r"[1-9][0-9]*",os.environ.get("SUDO_UID","")) and len(sys.argv)==3 and sys.argv[1]=="--owner-approved-public-launch","owner-sudo")
+    require(os.geteuid()==0 and re.fullmatch(r"[1-9][0-9]*",os.environ.get("SUDO_UID","")) and len(sys.argv)==3 and sys.argv[1] in ("--owner-approved-public-launch","--owner-approved-resume-public-launch"),"owner-sudo")
+    resume=sys.argv[1]=="--owner-approved-resume-public-launch"
     uid=int(os.environ["SUDO_UID"]);src=Path(sys.argv[2]);require(src.is_absolute() and src.is_dir(),"source")
     os.umask(0o077)
     h=load_helpers(src/"tools/upgrade-owner-web-automatic.py",uid)
@@ -60,7 +90,7 @@ def main():
     candidate=base.with_name(base.name+"-public-candidate")
     control=Path("/etc/bc1q21-fundraiser-public-control")
     journal=Path("/var/lib/bc1q21-fundraiser-web-public-write")
-    require(all(absent(p) for p in (backup,candidate,control,journal)),"public-path-already-exists")
+    if not resume:require(all(absent(p) for p in (backup,candidate,control,journal)),"public-path-already-exists")
     old=manifest(src/"old-manifest.json",uid,OLD_HASH)
     new=manifest(src/"tools/private-owner-web-stage-manifest.json",uid,NEW_HASH)
     verify(base,old)
@@ -75,16 +105,23 @@ def main():
     require(b"bc1q21_fundraiser_api" not in cfg,"edge-rate-namespace")
     require(absent(g("JOURNAL")/"unresolved.json") and absent(g("WRITECTRL")/"approval.json"),"unresolved-private-attempt")
     health()
-    stage(src,uid,new,base,candidate)
+    if resume:
+        resume_state(candidate,control,journal,backup,new,verify,quiet,absent)
+        print("PASS: exact retained candidate; empty public transaction journal; rollback state verified",flush=True)
+    else:stage(src,uid,new,base,candidate)
     newunits={u:read(candidate/"release/infrastructure/production-candidate"/(u+".public.review"),0,0o444) for u in (reader,writer)}
     print("PASS: public candidate staged; existing deployed pilot and other products unchanged",flush=True)
-    switched=False;edge_changed=False
+    switched=False;edge_changed=False;phase="stop-pilot"
     def reload_nginx():
         run("/usr/sbin/nginx","-t");system("reload","nginx")
     def https(path,post=None,origin="https://fundraiser.bc1q21.com"):
         cmd=["/usr/bin/curl","-qfsS","--max-time","12","--resolve","fundraiser.bc1q21.com:443:127.0.0.1","--noproxy","*"]
         if post is not None:cmd+=["-H","Origin: "+origin,"-H","Sec-Fetch-Site: same-origin","-H","Content-Type: application/json","--data",post]
         return run(*cmd,"https://fundraiser.bc1q21.com"+path)
+    def public_page_probe():
+        raw=run("/usr/bin/curl","-qsS","--max-time","12","--proto","=https","--resolve","fundraiser.bc1q21.com:443:127.0.0.1","--noproxy","*","-w","\n%{http_code}","https://fundraiser.bc1q21.com/web/index.html")
+        body,code=raw.rsplit(b"\n",1);require(re.fullmatch(rb"[1-5][0-9]{2}",code) is not None,"public-page-status")
+        return int(code),body
     def direct_capability():
         import http.client
         raw=read(g("CONF")/"nginx-proxy-auth.conf",0,0o600,4096)
@@ -109,28 +146,34 @@ def main():
         except BaseException:backup.rename(base);raise
         switched=True;fsyncdir(base.parent)
         for u in (reader,writer):replace(units/u,oldunits[u],newunits[u])
-        control.mkdir(mode=0o755);control.chmod(0o755);fsyncdir(control.parent)
+        if not resume:control.mkdir(mode=0o755);control.chmod(0o755);fsyncdir(control.parent)
         for name in ("permit-read","permit-write"):put(control/name,b"",0o444)
+        phase="public-unit-start"
         run("/usr/bin/systemd-analyze","verify",str(units/reader),str(units/writer))
         system("daemon-reload");system("start",writer);system("start",reader)
         expected=direct_capability()
         print("PASS: persistent public reader and writer ready; no transaction submitted",flush=True)
         # Remove only the owner-IP gate after the new application is healthy.
+        phase="public-nginx-reload"
         replace(vhost,oldedge,newedge);edge_changed=True;reload_nginx()
-        page=https("/web/index.html")
-        require(b"data-public-fundraiser" in page and b"PRIVATE OWNER PILOT" not in page,"public-page")
+        phase="public-https-page"
+        wait_public_page(public_page_probe)
+        print("PASS: public HTTPS page ready",flush=True)
+        phase="public-https-capability"
         require(json.loads(https("/api/capabilities","{}"))==expected,"public-https-capability")
         # Direct local access still requires internal authentication. An invalid
         # request is never a payment. No live transaction probe is performed.
+        phase="public-negative-probes"
         for path,args,expect in [
             ("https://fundraiser.bc1q21.com/api/submit-intent",["-H","Origin: https://fundraiser.bc1q21.com","-H","Sec-Fetch-Site: same-origin","-H","Content-Type: application/json","--data","{}"],b"400"),
             ("https://fundraiser.bc1q21.com/api/capabilities",["-H","Origin: https://example.invalid","-H","Sec-Fetch-Site: cross-site","-H","Content-Type: application/json","--data","{}"],b"403"),
             ("http://127.0.0.1:18767/web/index.html",["-H","Host: fundraiser.bc1q21.com"],b"401")]:
             response=run("/usr/bin/curl","-qsS","--max-time","12","--resolve","fundraiser.bc1q21.com:443:127.0.0.1","--noproxy","*","-o","/dev/null","-w","%{http_code}",*args,path)
             require(response==expect,"public-negative-probe")
-        health();system("enable",writer,reader)
+        phase="other-product-health"
+        health();phase="enable-public-services";system("enable",writer,reader)
         print("PUBLIC_FUNDRAISER_LAUNCH_PASS — public HTTPS; automatic mempool workflow; no Bitcoin sent by installer",flush=True)
-    except BaseException:
+    except BaseException as e:
         # Close exposure before stopping the new writer. Preserve all journals
         # and both release trees. Never replay an uncertain attempt.
         if edge_changed:
@@ -150,7 +193,10 @@ def main():
                 system("daemon-reload")
             except Exception:print("STOP: release rollback needs review",flush=True)
         print("PUBLIC_FUNDRAISER_ROLLBACK — public services stopped; records retained; do not retry a spend",flush=True)
-        raise
+        # Helper Stop is a separately loaded class. Its labels are fixed,
+        # sanitized guard names; never dump command stderr, URLs or tokens.
+        label=str(e) if isinstance(e,(Stop,g("Stop"))) and re.fullmatch(r"[a-z0-9-]{1,100}",str(e)) else type(e).__name__
+        raise Stop(phase+":"+label) from None
 
 if __name__=="__main__":
     try:main()
