@@ -3,13 +3,24 @@
 export const OWNER_ORIGIN='https://fundraiser.bc1q21.com';
 export const OWNER_MODE='owner-mainnet-v1';
 export const OWNER_PAYMENT_MODE='owner-mainnet-payment-v1';
+export const PUBLIC_PAYMENT_MODE='public-mainnet-payment-v1';
 export const OWNER_CLAIM_PATH='/web/index.html';
 export const PILOT_LIMITS=Object.freeze({
   contributionMin:10000,contributionMax:20000,feeMax:2000,
   fundingInputMax:23000,releaseInputMax:100000,releaseInputsMax:25,
   fundingVbytes:195,quoteLifetimeMs:60000
 });
-const fail=()=>{throw Error('Private owner website policy rejected');};
+// No artificial amount or total fee ceiling in public mode. Monetary bounds
+// are Bitcoin's maximum supply; the engine and Core still enforce exact
+// fee arithmetic, fee-rate/standard transaction policy and maturity.
+const MAX_MONEY=2100000000000000;
+export const PUBLIC_LIMITS=Object.freeze({...PILOT_LIMITS,
+  contributionMax:MAX_MONEY-1000,fundingInputMax:MAX_MONEY,
+  releaseInputMax:MAX_MONEY,feeMax:MAX_MONEY,releaseInputsMax:100,
+  signedHexMax:33000,requestBytesMax:40000
+});
+export function paymentLimits(publicMode=false){return publicMode===true?PUBLIC_LIMITS:PILOT_LIMITS;}
+const fail=()=>{throw Error('Fundraiser website policy rejected');};
 const int=(n,min,max)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
 export function validFeeQuote(q,now=Date.now()){
   return q!==null&&typeof q==='object'&&Object.getPrototypeOf(q)===Object.prototype&&
@@ -18,10 +29,11 @@ export function validFeeQuote(q,now=Date.now()){
     q.expiresMs===q.issuedMs+PILOT_LIMITS.quoteLifetimeMs&&int(now,1,Number.MAX_SAFE_INTEGER)&&
     q.issuedMs<=now+5000&&now<q.expiresMs;
 }
-export function ownerFundingQuote(contribution,q,now=Date.now()){
-  if(!int(contribution,PILOT_LIMITS.contributionMin,PILOT_LIMITS.contributionMax)||!validFeeQuote(q,now))fail();
-  const fee=PILOT_LIMITS.fundingVbytes*q.rate,total=contribution+1000+fee;
-  if(fee>PILOT_LIMITS.feeMax||total>PILOT_LIMITS.fundingInputMax)fail();
+export function ownerFundingQuote(contribution,q,now=Date.now(),{publicMode=false}={}){
+  const limits=paymentLimits(publicMode);
+  if(!int(contribution,limits.contributionMin,limits.contributionMax)||!validFeeQuote(q,now))fail();
+  const fee=limits.fundingVbytes*q.rate,total=contribution+1000+fee;
+  if(fee>limits.feeMax||total>limits.fundingInputMax)fail();
   return Object.freeze({contribution,setup:1000,rate:q.rate,fee,total,issuedMs:q.issuedMs,expiresMs:q.expiresMs});
 }
 export function assertExactFundingReview(q,r,{allowPendingFunding=false}={}){
@@ -39,17 +51,24 @@ export function assertExactFundingReview(q,r,{allowPendingFunding=false}={}){
     r.outputs?.length!==2)fail();
   return r;
 }
-export function assertOwnerReleaseReview(r,locktime,now=Date.now()){
-  const b=r?.batches?.[0];
+export function assertOwnerReleaseReview(r,locktime,now=Date.now(),{publicMode=false}={}){
+  const b=r?.batches?.[0],limits=paymentLimits(publicMode);
   if(r?.network!=='mainnet'||r.coverage!=='verified-known-outputs'||r.mature!==true||
     !int(locktime,500000000,0x7fffffff)||!(now/1000>locktime)||
     !int(r.scopeMedianTimePast,500000000,0xffffffff)||r.scopeMedianTimePast<=locktime||
-    r.batches?.length!==1||!b||r.unverifiedReportedConfirmedCount!==0||
-    !Array.isArray(r.deferred)||r.deferred.length!==0||b.inputSats!==r.confirmedSats||!int(b.inputSats,1,PILOT_LIMITS.releaseInputMax)||
-    !int(b.feeSats,1,PILOT_LIMITS.feeMax)||!int(b.outputSats,1,b.inputSats)||
+    r.batches?.length!==1||!b||
+    !Array.isArray(r.deferred)||!int(b.inputSats,1,limits.releaseInputMax)||
+    !int(b.feeSats,1,limits.feeMax)||!int(b.outputSats,1,b.inputSats)||
     b.outputSats!==b.inputSats-b.feeSats||!Array.isArray(b.inputs)||
-    !int(b.inputs.length,1,PILOT_LIMITS.releaseInputsMax)||r.reportedConfirmedCount!==b.inputs.length||
-    r.verifiedOutputCount!==b.inputs.length)fail();
+    !int(b.inputs.length,1,limits.releaseInputsMax))fail();
+  if(publicMode){
+    if(!int(r.reportedConfirmedCount,1,10000)||!int(r.verifiedOutputCount,b.inputs.length,limits.releaseInputsMax)||
+       r.unverifiedReportedConfirmedCount!==r.reportedConfirmedCount-r.verifiedOutputCount||
+       !Array.isArray(r.pending)||r.verifiedOutputCount!==b.inputs.length+r.deferred.length+r.pending.length||
+       b.inputSats+r.deferred.reduce((n,x)=>n+x.value,0)!==r.confirmedSats||
+       b.feeSats!==(50+160*b.inputs.length)*r.feeRate)fail();
+  }else if(r.unverifiedReportedConfirmedCount!==0||r.deferred.length!==0||b.inputSats!==r.confirmedSats||
+    r.reportedConfirmedCount!==b.inputs.length||r.verifiedOutputCount!==b.inputs.length)fail();
   return b;
 }
 // Both reviews must have been independently derived from validated snapshots.

@@ -67,3 +67,59 @@ export function createOwnerPaymentJournal(directory=JOURNAL_DIR,{automatic=false
     }
   });
 }
+
+// Public mode: unresolved signed payments isolate only overlapping inputs,
+// not every other campaign. Permanent attempt/accepted records contain only
+// public txids, digests and spent outpoint IDs; no keys or raw transaction.
+// A failed or interrupted dispatch retains its locks for reconciliation.
+// The existing private pilot journal is never modified by this class.
+export const PUBLIC_JOURNAL_DIR='/var/lib/bc1q21-fundraiser-web-public-write';
+export function createPublicPaymentJournal(directory=PUBLIC_JOURNAL_DIR){
+  if(!isAbsolute(directory))fail();
+  const check=()=>{const d=lstatSync(directory);if(!d.isDirectory()||d.uid!==process.getuid()||(d.mode&0o7777)!==0o700)fail();};
+  const absent=name=>{try{lstatSync(join(directory,name));return false;}catch(e){if(e.code!=='ENOENT')throw e;check();return true;}};
+  const sync=()=>{const d=openSync(directory,constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW);try{fsyncSync(d);}finally{closeSync(d);}};
+  const durable=(name,value)=>{
+    const fd=openSync(join(directory,name),constants.O_CREAT|constants.O_EXCL|constants.O_WRONLY|constants.O_NOFOLLOW,0o600);
+    try{writeFileSync(fd,JSON.stringify(value)+'\n');fsyncSync(fd);}finally{closeSync(fd);}
+    sync();
+  };
+  const entries=i=>{
+    if(!id.test(i?.packet?.txid||'')||!id.test(i?.digest||'')||!Array.isArray(i.outpoints)||i.outpoints.length<1||i.outpoints.length>100)fail();
+    const keys=i.outpoints.map(o=>{
+      if(!id.test(o?.txid||'')||!Number.isSafeInteger(o.vout)||o.vout<0||o.vout>0xfffffffe)fail();
+      return 'input-'+o.txid+'-'+o.vout+'.lock.json';
+    });
+    if(new Set(keys).size!==keys.length)fail();
+    return keys;
+  };
+  const marker=i=>i.packet.txid+'.attempt.json';
+  check();let fault=false;
+  return Object.freeze({
+    ready(){try{check();return !fault;}catch{return false;}},
+    available(i){try{return this.ready()&&absent(marker(i))&&entries(i).every(absent);}catch{return false;}},
+    begin(i){
+      if(!this.available(i))fail();
+      const rec={kind:i.packet.kind,txid:i.packet.txid,digest:i.digest,outpoints:i.outpoints.map(o=>({txid:o.txid,vout:o.vout}))};
+      try{
+        // All files durably exist before the coordinator can dispatch.
+        durable(marker(i),rec);
+        for(const name of entries(i))durable(name,{txid:rec.txid,digest:rec.digest});
+      }catch{fault=true;fail();}
+    },
+    accepted(i){
+      try{
+        check();
+        const record=JSON.parse(readFileSync(join(directory,marker(i)),'utf8'));
+        if(record.txid!==i.packet.txid||record.digest!==i.digest||record.kind!==i.packet.kind||JSON.stringify(record.outpoints)!==JSON.stringify(i.outpoints))fail();
+        const names=entries(i);
+        for(const name of names){
+          const lock=JSON.parse(readFileSync(join(directory,name),'utf8'));
+          if(lock.txid!==i.packet.txid||lock.digest!==i.digest)fail();
+        }
+        durable(i.packet.txid+'.accepted.json',{txid:i.packet.txid,digest:i.digest});
+        for(const name of names)unlinkSync(join(directory,name));sync();
+      }catch{fault=true;fail();}
+    }
+  });
+}

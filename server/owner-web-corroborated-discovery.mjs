@@ -32,7 +32,7 @@ function rowView(rows,maxUtxos){
 }
 export function createCorroboratedDiscovery(options={}){return corroboratedDiscovery(options,false);}
 function corroboratedDiscovery({rpc,network,operatorApprovedIndexes=false,fetcher,
-  deadlineMs=40000,maxUtxos=2000,maxRawBytes=8000000,maxRequests=2100,externalWindowLimit=null,verifyPendingFunding=false,now=()=>Date.now()}={},mainnetWindow=false){
+  deadlineMs=40000,maxUtxos=2000,maxRawBytes=8000000,maxRequests=2100,externalWindowLimit=null,verifyPendingFunding=false,publicMode=false,now=()=>Date.now()}={},mainnetWindow=false){
   if(typeof rpc!=='function'||operatorApprovedIndexes!==true||!['mainnet','regtest'].includes(network)||
     (network==='regtest'&&typeof fetcher!=='function')||
     !int(deadlineMs,100,60000)||!int(maxUtxos,1,10000)||!int(maxRawBytes,1024,16000000)||
@@ -72,7 +72,7 @@ function corroboratedDiscovery({rpc,network,operatorApprovedIndexes=false,fetche
     try{
       const discover=mainnetWindow?createMainnetIndexedWindow:createIndexedDiscovery;
       const snap=await discover({rpc:core,index,network,operatorApprovedIndex:true,
-        externalIndex:true,maxUtxos,maxRawBytes,externalWindowLimit,verifyPendingFunding,now}).discover(address);
+        externalIndex:true,maxUtxos,maxRawBytes,externalWindowLimit,verifyPendingFunding,publicMode,now}).discover(address);
       check();
       // Preserve the existing explicit unverified-source signing denylist.
       return {...snap,complete:false,completenessSource:'external-index-unverified',
@@ -100,7 +100,7 @@ export function createCorroboratedRegtestWindow(options={}){
 export function createCorroboratedMainnetReadOnlyWindow(options={}){
   const limit=options.windowLimit??25;
   if(options.network!=='mainnet'||options.operatorApprovedIndexes!==true||
-     typeof options.fetcher!=='function'||!int(limit,1,25))fail('Explicit mainnet read-only window configuration required');
+     typeof options.fetcher!=='function'||!int(limit,1,options.publicMode===true?100:25))fail('Explicit mainnet read-only window configuration required');
   return corroboratedDiscovery({...options,externalWindowLimit:limit,maxUtxos:options.maxUtxos??10000,
     maxRequests:Math.min(options.maxRequests??12+limit,12+limit)},true);
 }

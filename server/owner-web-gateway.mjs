@@ -5,7 +5,7 @@
 import {createServer} from 'node:http';
 import {createHash,timingSafeEqual} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
-import {OWNER_ORIGIN,OWNER_MODE,OWNER_PAYMENT_MODE} from '../src/owner-web-policy.mjs';
+import {OWNER_ORIGIN,OWNER_MODE,OWNER_PAYMENT_MODE,PUBLIC_PAYMENT_MODE,PUBLIC_LIMITS} from '../src/owner-web-policy.mjs';
 import {validatePublicRequest,exactKeys} from './public-request.mjs';
 const HOST=new URL(OWNER_ORIGIN).host;
 const READ=new Set(['tip','funding-window','release-window','receipt','fee-quote','capabilities']);
@@ -38,14 +38,14 @@ function authDigest(header){
   if(!/^owner:[0-9a-f]{64}$/.test(value)||decoded.length!==70||!Buffer.from(value,'ascii').equals(decoded))return null;
   return hash(value.slice(6));
 }
-export function createOwnerWebGateway({operatorApproved=false,tokenDigest,read,feeQuote,enabled,paymentPilot=false,payments,automatic=false}={}){
+export function createOwnerWebGateway({operatorApproved=false,tokenDigest,read,feeQuote,enabled,paymentPilot=false,payments,automatic=false,publicMode=false,clock=()=>Date.now()}={}){
   if(operatorApproved!==true||typeof tokenDigest!=='string'||!(/^[0-9a-f]{64}$/).test(tokenDigest)||
     typeof read?.execute!=='function'||typeof feeQuote!=='function'||typeof enabled!=='function')fail();
-  if(typeof automatic!=='boolean'||(automatic&&!paymentPilot))fail();
+  if(typeof automatic!=='boolean'||(automatic&&!paymentPilot)||(publicMode&&(!automatic||!paymentPilot)))fail();
   if(typeof paymentPilot!=='boolean'||(paymentPilot&&(typeof payments?.ready!=='function'||typeof payments?.execute!=='function'))||(!paymentPilot&&payments!==undefined))fail();
-  const assets=paymentPilot?paymentFiles:files,mode=paymentPilot?OWNER_PAYMENT_MODE:OWNER_MODE;
+  const assets=publicMode?new Map([...paymentFiles,['web/index.html','web/public-fundraiser.html']]):paymentPilot?paymentFiles:files,mode=publicMode?PUBLIC_PAYMENT_MODE:paymentPilot?OWNER_PAYMENT_MODE:OWNER_MODE;
   const expected=Buffer.from(tokenDigest,'hex');
-  let active=false,lastQuote=-Infinity;
+  let active=false,lastQuote=-Infinity,cachedQuote=null;
   const server=createServer({headersTimeout:5000,requestTimeout:10000,maxHeaderSize:8192},async(req,res)=>{
     res.setHeader('Cache-Control','no-store, private, max-age=0');
     res.setHeader('Pragma','no-cache');res.setHeader('Referrer-Policy','no-referrer');
@@ -80,7 +80,7 @@ export function createOwnerWebGateway({operatorApproved=false,tokenDigest,read,f
       }catch{return reply(503,{error:'Unavailable'});}
     }
     const op=/^api\/([a-z-]+)$/.exec(path||'')?.[1];
-    const write=paymentPilot&&PAYMENT.has(op),max=write?22000:512;
+    const write=paymentPilot&&PAYMENT.has(op),max=write?(publicMode?PUBLIC_LIMITS.requestBytesMax:22000):512;
     if(req.method!=='POST'||(!READ.has(op)&&!write))return reply(404,{error:'Unavailable'});
     if(req.headers.origin!==OWNER_ORIGIN||req.headers['sec-fetch-site']!=='same-origin')return deny();
     if(req.headers['content-type']!=='application/json'||req.headers['transfer-encoding']!==undefined||
@@ -95,21 +95,23 @@ export function createOwnerWebGateway({operatorApproved=false,tokenDigest,read,f
       if(size!==+req.headers['content-length'])return reply(400,{error:'Invalid request'});
       let body;try{
         body=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,size)));
-        if(write){const {parseOwnerIntent}=await import('./owner-web-intent.mjs');parseOwnerIntent(body);}
+        if(write){const {parseOwnerIntent}=await import('./owner-web-intent.mjs');parseOwnerIntent(body,{publicMode});}
         else if(['fee-quote','capabilities'].includes(op))exactKeys(body,[]);else validatePublicRequest(op,body);
       }catch{return reply(400,{error:'Invalid request'});}
       if(enabled()!==true)return reply(503,{error:'Unavailable'});
       let result;
       if(write)result=await payments.execute(op,body);
-      else if(op==='capabilities')result={status:200,body:{network:'mainnet',paymentsEnabled:paymentPilot&&await payments.ready()===true,...(automatic?{automaticPayments:true}:{})}};
+      else if(op==='capabilities')result={status:200,body:{network:'mainnet',paymentsEnabled:paymentPilot&&await payments.ready()===true,...(automatic?{automaticPayments:true}:{}),...(publicMode?{publicPayments:true}:{})}};
       else if(op==='fee-quote'){
-        const t=performance.now();if(t-lastQuote<10000)return reply(429,{error:'Busy; retry later'});
-        lastQuote=t;result={status:200,body:await feeQuote()};
+        const t=performance.now();
+        if(publicMode&&cachedQuote&&clock()<cachedQuote.expiresMs-10000)result={status:200,body:cachedQuote};
+        else{if(t-lastQuote<10000)return reply(429,{error:'Busy; retry later'});
+          lastQuote=t;const q=await feeQuote();if(publicMode)cachedQuote=q;result={status:200,body:q};}
       }
       else result=await read.execute(op,body);
       // Only an explicit writer response before dispatch is safe to retry.
       // Transport loss, replay blocks and uncertain dispatch remain ambiguous.
-      if(automatic&&op==='submit-intent'&&body.kind==='release'&&enabled()===true&&result?.status===503&&result.body?.network==='mainnet'&&result.body.outcome==='not-submitted')
+      if(automatic&&op==='submit-intent'&&(body.kind==='release'||(publicMode&&body.kind==='funding'))&&enabled()===true&&result?.status===503&&result.body?.network==='mainnet'&&result.body.outcome==='not-submitted')
         return reply(409,{mode,data:{network:'mainnet',outcome:'not-submitted',txid:body.txid}});
       if(write&&enabled()===true&&result?.status===403&&result.body?.outcome==='authorization-required'&&result.body.network==='mainnet')return reply(403,{mode,data:{network:'mainnet',outcome:'authorization-required'}});
       if(enabled()!==true||!result||result.status!==200||result.body?.network!=='mainnet'||

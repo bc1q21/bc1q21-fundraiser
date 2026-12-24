@@ -34,7 +34,7 @@ function normalize(address,raw,stats,maxUtxos){
 }
 export function createIndexedDiscovery(options){return indexedDiscovery(options,false);}
 export function createMainnetIndexedWindow(options){
-  if(options?.network!=='mainnet'||options.externalIndex!==true||!integer(options.externalWindowLimit,1,25))fail('Explicit mainnet window configuration required');
+  if(options?.network!=='mainnet'||options.externalIndex!==true||!integer(options.externalWindowLimit,1,options.publicMode===true?100:25))fail('Explicit mainnet window configuration required');
   return indexedDiscovery(options,true);
 }
 function indexedDiscovery({rpc,index,network,operatorApprovedIndex=false,externalIndex=false,maxUtxos=10000,maxMempool=100000,maxRawBytes=64000000,externalWindowLimit=null,verifyPendingFunding=false,now=()=>Date.now()},mainnetWindow){

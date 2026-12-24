@@ -4,8 +4,8 @@ import {getOwnerWebCredential} from './owner-web-core-reader.mjs';
 import {verifyRestrictedCoreReadiness} from './restricted-core-rpc.mjs';
 import {loadOwnerApproval} from './owner-web-approval.mjs';
 const fail=()=>{throw Error('Private writer unavailable');};
-export async function createOwnerCoreWriter({operatorApproved=false,enabled,automatic=false}={}){
-  if(operatorApproved!==true||enabled?.()!==true)fail();
+export async function createOwnerCoreWriter({operatorApproved=false,enabled,automatic=false,publicMode=false}={}){
+  if(operatorApproved!==true||enabled?.()!==true||(publicMode&&!automatic))fail();
   const secret=await getOwnerWebCredential('core-submitter',true);
   if(!/^bc1q21fundraiser-submit:[0-9a-f]{64}\n$/.test(secret))fail();
   const auth=Buffer.from(secret.trim(),'ascii').toString('base64');
@@ -41,7 +41,10 @@ export async function createOwnerCoreWriter({operatorApproved=false,enabled,auto
     if(!allowed(i)||typeof beforeDispatch!=='function')fail();
     const anchor=await verifyRestrictedCoreReadiness((m,...p)=>rpc(i,m,...p),'mainnet');
     if(JSON.stringify(anchor)!==JSON.stringify(i.anchor)||beforeDispatch()!==true||!allowed(i))fail();
-    attempted=true;const txid=await wire('sendrawtransaction',[i.packet.hex,0.01,0]);
-    if(automatic===true&&txid===i.packet.txid)attempted=false;return txid;
+    attempted=true;
+    try{const txid=await wire('sendrawtransaction',[i.packet.hex,0.01,0]);
+      if(automatic===true&&txid===i.packet.txid)attempted=false;return txid;
+    }finally{if(publicMode)attempted=false;} // durable per-input locks remain on uncertainty
+
   }});
 }

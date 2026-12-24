@@ -11,18 +11,19 @@ import {createMainnetSimulationFixture} from './mainnet-simulation-fixture.mjs';
 import {createMainnetReadOnlyCandidate} from '../server/owner-web-read-candidate.mjs';
 import {createOwnerWebGateway} from '../server/owner-web-gateway.mjs';
 import {createOwnerPaymentService} from '../server/owner-web-payment.mjs';
-import {createOwnerPaymentJournal,ownerApprovalMatches} from '../server/owner-web-approval.mjs';
+import {createOwnerPaymentJournal,createPublicPaymentJournal,ownerApprovalMatches} from '../server/owner-web-approval.mjs';
 import {OWNER_ORIGIN} from '../src/owner-web-policy.mjs';
 const delay=ms=>new Promise(r=>setTimeout(r,ms)),dir=await mkdtemp(join(tmpdir(),'owner-web-browser-'));
 const journalDir=join(dir,'journal');await mkdir(journalDir,{mode:0o700});
-const automatic=process.env.AUTOMATIC_OWNER_WEB==="1";
+const publicMode=process.env.PUBLIC_FUNDRAISER==="1";
+const automatic=publicMode||process.env.AUTOMATIC_OWNER_WEB==="1";
 const f=createMainnetSimulationFixture({automaticDeposit:false,allowPendingFunding:automatic});
-const read=createMainnetReadOnlyCandidate({network:'mainnet',operatorApproved:true,rpc:f.rpc,fetcher:f.fetcher,enabled:f.enabled,wallClock:f.wallClock,maxLookups:10,maxOther:40,allowPendingFunding:automatic});
+const read=createMainnetReadOnlyCandidate({network:'mainnet',operatorApproved:true,rpc:f.rpc,fetcher:f.fetcher,enabled:f.enabled,wallClock:f.wallClock,maxLookups:10,maxOther:40,allowPendingFunding:automatic,publicMode});
 const writer={rpc:(_i,m,...args)=>f.rpc(m,...args),submit:(i,before)=>{before();return f.rpc('sendrawtransaction',i.packet.hex,0.01,0);}};
 let approval=null;
-const payments=createOwnerPaymentService({operatorApproved:true,read,writer,approval:(i,n)=>automatic||ownerApprovalMatches(approval,i,n),journal:createOwnerPaymentJournal(journalDir,{automatic}),enabled:f.enabled,clock:f.wallClock,allowPendingFunding:automatic});
+const payments=createOwnerPaymentService({operatorApproved:true,read,writer,approval:(i,n)=>automatic||ownerApprovalMatches(approval,i,n),journal:publicMode?createPublicPaymentJournal(journalDir):createOwnerPaymentJournal(journalDir,{automatic}),enabled:f.enabled,clock:f.wallClock,allowPendingFunding:automatic,publicMode});
 const secret='ab'.repeat(32),auth='Basic '+Buffer.from('owner:'+secret).toString('base64');
-const gateway=createOwnerWebGateway({operatorApproved:true,tokenDigest:createHash('sha256').update(secret).digest('hex'),read,enabled:f.enabled,paymentPilot:true,payments,automatic,
+const gateway=createOwnerWebGateway({operatorApproved:true,tokenDigest:createHash('sha256').update(secret).digest('hex'),read,enabled:f.enabled,paymentPilot:true,payments,automatic,publicMode,clock:f.wallClock,
   feeQuote:async()=>{const now=f.wallClock();return {network:'mainnet',source:'two-public-estimates',rate:2,issuedMs:now,expiresMs:now+60000};}});
 await new Promise(r=>gateway.listen(0,'127.0.0.1',r));
 const chrome=spawn(process.env.CHROME_BIN||'google-chrome',['--headless','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--disable-sync','--no-first-run',
@@ -63,6 +64,7 @@ try{
   const click=async id=>ev('document.getElementById('+JSON.stringify(id)+').click()');
   const visible=id=>'document.getElementById('+JSON.stringify(id)+')?.hidden===false';
   await wait('document.getElementById("generate")?.disabled===false');
+  if(publicMode&&!(await ev('document.body.hasAttribute("data-public-fundraiser")&&!document.getElementById("fundAuthorization")&&!document.getElementById("releaseAuthorization")')))throw Error('Public layout unavailable');
   const date=new Date(Date.now()+86400000).toISOString().slice(0,10);
   await ev('(()=>{for(const [id,v] of Object.entries('+JSON.stringify({title:'Synthetic test',beneficiary:'Synthetic beneficiary',story:'Synthetic test only.',date,target:'100000'})+'))document.getElementById(id).value=v;document.getElementById("permission").checked=true;})()');
   if(automatic){
@@ -126,5 +128,5 @@ try{
   if(await ev('document.getElementById("paperWords").value.length')!==0||automatic&&await ev(visible('releaseAuthorization')))throw Error('Unexpected release UI');
   if(f.submitted.length!==2||count['submit-intent']!==2||violation)throw Error('Unexpected submission/network trace');
   if(await ev('localStorage.length+sessionStorage.length')!==0)throw Error('Browser storage used');
-  console.log('PASS: isolated private owner browser funding, poster, claim card, beneficiary release and public-only request schemas');
+  console.log('PASS: isolated '+(publicMode?'public Fundraiser':'private owner')+' browser funding, poster, claim card, beneficiary release and public-only request schemas');
 }finally{ws?.close();chrome.kill('SIGTERM');await delay(300);if(chrome.exitCode===null)chrome.kill('SIGKILL');gateway.closeAllConnections();gateway.close();await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:100});}

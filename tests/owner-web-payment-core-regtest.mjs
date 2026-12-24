@@ -12,7 +12,7 @@ import {createServer} from 'node:net';
 import {createMempoolFixture} from './mempool-fixture.mjs';
 import {createMainnetReadOnlyCandidate} from '../server/owner-web-read-candidate.mjs';
 import {createOwnerPaymentService} from '../server/owner-web-payment.mjs';
-import {createOwnerPaymentJournal,ownerApprovalMatches} from '../server/owner-web-approval.mjs';
+import {createOwnerPaymentJournal,createPublicPaymentJournal,ownerApprovalMatches} from '../server/owner-web-approval.mjs';
 import {parseOwnerIntent} from '../server/owner-web-intent.mjs';
 import {ownerPaymentProof,verifyOwnerConfirmedPayment} from '../server/owner-web-reconciliation.mjs';
 globalThis.window=globalThis;
@@ -30,7 +30,8 @@ function rpc(method,...args){
   catch{throw Error('Isolated regtest RPC failed: '+method);}
 }
 function wallet(method,...args){return rpc(method,...args);}
-const automatic=process.env.AUTOMATIC_OWNER_WEB==="1";
+const publicMode=process.env.PUBLIC_FUNDRAISER==="1";
+const automatic=publicMode||process.env.AUTOMATIC_OWNER_WEB==="1";
 let started=false,mock=Math.floor(Date.now()/1000),approval=null;
 const now=()=>mock*1000;
 const shape=async(method,...p)=>{
@@ -62,24 +63,25 @@ try{
     if(a&&!a[2]){const j=await result.json();return new Response(JSON.stringify({...j,address:a[1]}),{headers:{'content-type':'application/json'}});}
     return result;
   };
-  const read=createMainnetReadOnlyCandidate({network:'mainnet',operatorApproved:true,rpc:shape,fetcher,enabled:()=>true,wallClock:now,maxLookups:10,maxOther:40,allowPendingFunding:automatic});
+  const read=createMainnetReadOnlyCandidate({network:'mainnet',operatorApproved:true,rpc:shape,fetcher,enabled:()=>true,wallClock:now,maxLookups:10,maxOther:40,allowPendingFunding:automatic,publicMode});
   const make=()=>createOwnerPaymentService({operatorApproved:true,read,writer:{rpc:(_i,m,...args)=>shape(m,...args),submit:async(i,before)=>{assert.equal(before(),true);return shape('sendrawtransaction',i.packet.hex,0.01,0);}},
-    journal:createOwnerPaymentJournal(journalDir,{automatic}),approval:(i,n)=>automatic||ownerApprovalMatches(approval,i,n),enabled:()=>true,clock:now,allowPendingFunding:automatic});
-  const funder=fundingAddress(recovery),fundid=wallet('sendtoaddress',translate(funder),'0.00011390');
+    journal:publicMode?createPublicPaymentJournal(journalDir):createOwnerPaymentJournal(journalDir,{automatic}),approval:(i,n)=>automatic||ownerApprovalMatches(approval,i,n),enabled:()=>true,clock:now,allowPendingFunding:automatic,publicMode});
+  const funder=fundingAddress(recovery),fundid=wallet('sendtoaddress',translate(funder),publicMode?'0.00204900':'0.00011390');
   for(const x of Object.values(idx))x.add(fundid);
   if(!automatic){rpc('generatetoaddress',1,miner);await syncIndex();}
   const snap=(await read.execute('funding-window',{address:funder})).body;
   if(automatic)assert.equal(snap.utxos[0].confirmations,0);
-  const opts={feeRate:2,maxTotalFeeSats:2000},fundReview=reviewCorroboratedMainnetInitialFunding({recovery,snapshot:snap,contributionSats:10000,...opts,allowPendingFunding:automatic});
+  const opts=publicMode?{feeRate:20,maxTotalFeeSats:2100000000000000}:{feeRate:2,maxTotalFeeSats:2000},fundReview=reviewCorroboratedMainnetInitialFunding({recovery,snapshot:snap,contributionSats:publicMode?200000:10000,...opts,allowPendingFunding:automatic});
   const fund=signCorroboratedMainnetInitialFunding({recovery,snapshot:snap,approvedReview:fundReview,acknowledgeIncompleteCoverage:true,allowPendingFunding:automatic});
   async function perform(p){
-    const s=make(),i=parseOwnerIntent(p);
+    const s=make(),i=parseOwnerIntent(p,{publicMode});
     assert.equal((await s.execute('review-intent',p)).status,200);
     if(!automatic)assert.equal((await s.execute('submit-intent',p)).status,403);
     if(!automatic)approval={purpose:'bc1q21-owner-web-payment-v1',txid:p.txid,digest:i.digest,issuedMs:now(),expiresMs:now()+300000};
     const result=await s.execute('submit-intent',p);assert.equal(result.status,200,JSON.stringify(result));
     assert.equal((await make().execute('submit-intent',p)).status,503);
-    await assert.rejects(verifyOwnerConfirmedPayment(ownerPaymentProof(i),shape,{clock:now}));
+    if(publicMode){assert.ok(p.feeSats>2000);assert.ok(i.net>100000);assert.ok(rpc("getrawmempool").includes(p.txid));}
+    else await assert.rejects(verifyOwnerConfirmedPayment(ownerPaymentProof(i),shape,{clock:now}));
     if(automatic&&p.kind==='funding'){
       const receipt=(await read.execute('receipt',{txid:p.txid})).body;
       assert.equal(receipt.confirmed,false);assert.equal(receipt.coverage,'exact-mempool-outpoint');assert.equal(receipt.value,i.net);
@@ -87,8 +89,8 @@ try{
     }
     for(const x of Object.values(idx))x.add(p.txid);
     rpc('generatetoaddress',1,miner);await syncIndex();
-    const confirmed=await verifyOwnerConfirmedPayment(ownerPaymentProof(i),shape,{clock:now});
-    assert.equal(confirmed.netSats,i.net);assert.equal(confirmed.confirmed,true);
+    if(publicMode){const o=rpc("gettxout",p.txid,0,true);assert.ok(o.confirmations>0);assert.equal(Math.round(o.value*1e8),i.net);assert.equal(o.scriptPubKey.hex,i.destinationScript);}
+    else{const confirmed=await verifyOwnerConfirmedPayment(ownerPaymentProof(i),shape,{clock:now});assert.equal(confirmed.netSats,i.net);assert.equal(confirmed.confirmed,true);}
     if(!automatic)unlinkSync(join(journalDir,'unresolved.json'));approval=null; // synthetic journal only
     assert.equal((await make().execute('submit-intent',p)).status,503);
   }
@@ -99,5 +101,5 @@ try{
   const review=reviewCorroboratedMainnetRelease({contract,snapshot:window,destination:retailReleaseAddress(recovery),...opts});
   const claim=signCorroboratedMainnetRelease({recovery,snapshot:window,approvedReview:review,acknowledgeIncompleteCoverage:true});
   await perform(packet('release',contract,review,claim));
-  console.log(automatic?'PASS: real isolated Core unconfirmed parent and child accepted before mining, automatic release, independent reconciliation and no replay':'PASS: exact owner-web coordinator authorized actual isolated Core funding and release, independent confirmation and no replay');
+  console.log(publicMode?'PASS: public funding and release over former monetary ceilings accepted by isolated Core':automatic?'PASS: real isolated Core unconfirmed parent and child accepted before mining, automatic release, independent reconciliation and no replay':'PASS: exact owner-web coordinator authorized actual isolated Core funding and release, independent confirmation and no replay');
 }finally{if(started)try{rpc('stop');}catch{};for(let i=0;i<30;i++){try{rpc('getblockchaininfo');}catch{break;}await new Promise(r=>setTimeout(r,100));}rmSync(root,{recursive:true,force:true,maxRetries:10,retryDelay:100});}

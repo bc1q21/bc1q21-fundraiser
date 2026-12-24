@@ -5,14 +5,14 @@ import {verifyRestrictedCoreReadiness} from './restricted-core-rpc.mjs';
 const fail=()=>{throw Error('Private payment unavailable');};
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const result=(status,body)=>({status,body:{network:'mainnet',...body}});
-export function createOwnerPaymentService({operatorApproved=false,read,writer,approval,journal,enabled,clock=()=>Date.now(),allowPendingFunding=false}={}){
+export function createOwnerPaymentService({operatorApproved=false,read,writer,approval,journal,enabled,clock=()=>Date.now(),allowPendingFunding=false,publicMode=false}={}){
   if(operatorApproved!==true||typeof read?.execute!=='function'||typeof writer?.rpc!=='function'||typeof writer?.submit!=='function'||
      typeof approval!=='function'||typeof journal?.ready!=='function'||typeof journal?.available!=='function'||typeof journal?.begin!=='function'||typeof journal?.accepted!=='function'||
      typeof enabled!=='function'||typeof clock!=='function')fail();
   let active=false,fault=false;
   return Object.freeze({ready:()=>!active&&!fault&&enabled()===true&&journal.ready()===true,async execute(op,body){
     if(!['review-intent','submit-intent'].includes(op))return result(404,{outcome:'not-submitted'});
-    let intent;try{intent=parseOwnerIntent(body);}catch{return result(400,{outcome:'not-submitted'});}
+    let intent;try{intent=parseOwnerIntent(body,{publicMode});}catch{return result(400,{outcome:'not-submitted'});}
     if(active||!enabled()||fault||!journal.available(intent))return result(503,{outcome:'blocked'});
     active=true;let attempted=false,last=clock(),end=performance.now()+40000;
     const check=()=>{
@@ -23,7 +23,7 @@ export function createOwnerPaymentService({operatorApproved=false,read,writer,ap
       // Root approval only needed for submit, not public-transaction review.
       // Never implicitly turn a review into a submission.
       if(op==='submit-intent'&&!approval(intent,check()))return result(403,{outcome:'authorization-required'});
-      await verifyOwnerIntent(intent,read,check(),{allowPendingFunding});check();
+      await verifyOwnerIntent(intent,read,check(),{allowPendingFunding,publicMode});check();
       if(op==='review-intent')return result(200,{outcome:'reviewed',...ownerIntentSummary(intent)});
       approved();
       const rpc=async(method,...args)=>{approved();const value=await writer.rpc(intent,method,...args);approved();return value;};
@@ -45,7 +45,7 @@ export function createOwnerPaymentService({operatorApproved=false,read,writer,ap
       journal.accepted(intent);
       return result(200,{outcome:'accepted',txid});
     }catch{
-      if(attempted){fault=true;return result(503,{outcome:'uncertain'});}
+      if(attempted){if(!publicMode)fault=true;return result(503,{outcome:'uncertain'});}
       return result(503,{outcome:'not-submitted'});
     }finally{active=false;}
   }});

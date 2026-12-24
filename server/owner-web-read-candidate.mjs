@@ -16,10 +16,10 @@ function sats(v){
 }
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 export function createMainnetReadOnlyCandidate({network,operatorApproved=false,rpc,fetcher,enabled,
-  windowLimit=25,allowPendingFunding=false,intervalMs=60000,maxLookups=2,maxOther=12,now=()=>performance.now(),deadlineMs=40000,wallClock=()=>Date.now()}={}){
+  publicMode=false,windowLimit=publicMode?100:25,allowPendingFunding=false,intervalMs=60000,maxLookups=publicMode?20:2,maxOther=publicMode?120:12,now=()=>performance.now(),deadlineMs=40000,wallClock=()=>Date.now()}={}){
   if(network!=='mainnet'||operatorApproved!==true||typeof rpc!=='function'||typeof fetcher!=='function'||
-    typeof enabled!=='function'||typeof now!=='function'||typeof wallClock!=='function'||!int(windowLimit,1,25)||!int(intervalMs,1000,60000)||
-    !int(maxLookups,2,10)||!int(maxOther,4,40)||!int(deadlineMs,100,40000))fail();
+    typeof enabled!=='function'||typeof now!=='function'||typeof wallClock!=='function'||!int(windowLimit,1,publicMode?100:25)||!int(intervalMs,1000,60000)||
+    !int(maxLookups,2,publicMode?20:10)||!int(maxOther,4,publicMode?120:40)||!int(deadlineMs,100,40000))fail();
   let active=false,faulted=false,last=-Infinity,lookupStarts=[],otherStarts=[];
   const allowed=()=>{if(faulted||enabled()!==true)fail();};
   const candidate=Object.freeze({async execute(op,data){
@@ -43,8 +43,10 @@ export function createMainnetReadOnlyCandidate({network,operatorApproved=false,r
       catch(e){
         // A parsed RPC rejection is a response, not a timeout. Only an
         // explicit known pruned/missing-parent result may fall back.
-        if(!(e instanceof RegtestRpcRejected))faulted=true;
-        else if(method==='getrawtransaction'&&![-1,-5].includes(e.code))faulted=true;
+        if(!publicMode){
+          if(!(e instanceof RegtestRpcRejected))faulted=true;
+          else if(method==='getrawtransaction'&&![-1,-5].includes(e.code))faulted=true;
+        }
         throw Error('Candidate RPC unavailable');
       }
       check();return result;
@@ -65,7 +67,7 @@ export function createMainnetReadOnlyCandidate({network,operatorApproved=false,r
         // before/after. Enforce route-specific script type first.
         const address=await core('validateaddress',data.address);
         if(address?.isvalid!==true||address.address!==data.address||!type.test(address.scriptPubKey||''))fail();
-        const window=createCorroboratedMainnetReadOnlyWindow({network:'mainnet',operatorApprovedIndexes:true,rpc:core,windowLimit:allowPendingFunding&&op==='funding-window'?1:windowLimit,verifyPendingFunding:allowPendingFunding&&op==='funding-window',
+        const window=createCorroboratedMainnetReadOnlyWindow({network:'mainnet',operatorApprovedIndexes:true,rpc:core,windowLimit:allowPendingFunding&&op==='funding-window'?1:windowLimit,verifyPendingFunding:allowPendingFunding&&op==='funding-window',publicMode,
           deadlineMs,maxUtxos:10000,maxRawBytes:8000000,now:wallClock,fetcher:(url,opts)=>{check();return fetcher(url,opts);}});
         result=await window.discover(data.address);
         if(result.network!=='mainnet'||result.complete!==false||result.confirmedComplete!==undefined||

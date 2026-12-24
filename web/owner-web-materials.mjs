@@ -2,11 +2,11 @@
 // Only public metadata; no recovery words, auth token or secret state.
 import {parseOwnerClaimLink} from '../src/owner-web-policy.mjs';
 import {drawQR} from './materials.mjs';
-export function renderOwnerClaimCard(canvas,link,brand){
+export function renderOwnerClaimCard(canvas,link,brand,{publicMode=false}={}){
   const claim=parseOwnerClaimLink(link);
   if(brand.naturalWidth!==375||brand.naturalHeight!==211)throw Error('Brand unavailable');
   const W=1240,H=Math.round(W*11/8.5),P=90;canvas.width=W;canvas.height=H;
-  const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);ctx.textBaseline='top';ctx.fillStyle='#a13e13';ctx.font='700 27px system-ui';ctx.fillText('PRIVATE OWNER PILOT — OWNER ACCESS REQUIRED',P,76);
+  const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);ctx.textBaseline='top';ctx.fillStyle='#a13e13';ctx.font='700 27px system-ui';if(!publicMode)ctx.fillText('PRIVATE OWNER PILOT — OWNER ACCESS REQUIRED',P,76);
   ctx.fillStyle='#264b5c';ctx.font='800 56px system-ui';ctx.fillText('Your fundraiser claim card',P,150);
   ctx.font='600 34px system-ui';ctx.fillText('Release date: '+claim.date+' · 00:00 UTC',P,246);
   ctx.font='400 30px system-ui';ctx.fillText('Scan the QR code or open the link to claim Bitcoin.',P,310);

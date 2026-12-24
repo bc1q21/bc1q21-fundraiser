@@ -73,6 +73,7 @@ jobs:
           python3 -B tests/test_owner_web_activation.py
           python3 -B tests/test_owner_web_pilot_activation.py
           python3 -B tests/test_owner_web_automatic_upgrade.py
+          python3 -B tests/test_public_fundraiser_launch.py
       - name: Read-only Core reader preparation guards (synthetic input only)
         run: python3 -B tests/test_core_reader_preparation.py
       - name: Core reader installation and rollback guards (synthetic files and mocked restart only)
@@ -94,6 +95,7 @@ jobs:
         run: |
           node tests/run-owner-web-payment-browser.mjs
           AUTOMATIC_OWNER_WEB=1 node tests/run-owner-web-payment-browser.mjs
+          PUBLIC_FUNDRAISER=1 node tests/run-owner-web-payment-browser.mjs
       - name: Standalone offline recovery browser test
         run: |
           node tools/build-offline-recovery.mjs "$RUNNER_TEMP/fundraiser-offline-smoke.html" --smoke
@@ -157,6 +159,7 @@ jobs:
         run: |
           node tests/owner-web-payment-core-regtest.mjs
           AUTOMATIC_OWNER_WEB=1 node tests/owner-web-payment-core-regtest.mjs
+          PUBLIC_FUNDRAISER=1 node tests/owner-web-payment-core-regtest.mjs
       - name: Role-separated submission and restart interlock (actual isolated Bitcoin Core)
         run: node tests/role-separated-core-regtest.mjs
       - name: Isolated Bitcoin Core lifecycle
