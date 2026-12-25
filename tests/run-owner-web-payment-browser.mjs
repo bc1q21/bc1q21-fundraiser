@@ -67,6 +67,24 @@ try{
   if(publicMode&&!(await ev('document.body.hasAttribute("data-public-fundraiser")&&!document.getElementById("fundAuthorization")&&!document.getElementById("releaseAuthorization")')))throw Error('Public layout unavailable');
   const date=new Date(Date.now()+86400000).toISOString().slice(0,10);
   await ev('(()=>{for(const [id,v] of Object.entries('+JSON.stringify({title:'Synthetic test',beneficiary:'Synthetic beneficiary',story:'Synthetic test only.',date,target:'100000'})+'))document.getElementById(id).value=v;document.getElementById("permission").checked=true;})()');
+  if(publicMode){
+    const apiBefore=JSON.stringify(count);
+    // Preview permits local editing before the sharing acknowledgement or deposit.
+    await ev('document.getElementById("permission").checked=false;document.getElementById("firstContribution").value="";');
+    await ev(`(()=>{const c=document.createElement('canvas');c.width=100;c.height=80;const g=c.getContext('2d');g.fillStyle='#19a75c';g.fillRect(0,0,100,80);const b=atob(c.toDataURL('image/png').split(',')[1]);const d=new DataTransfer();d.items.add(new File([Uint8Array.from(b,x=>x.charCodeAt(0))],'synthetic.png',{type:'image/png'}));document.getElementById('photo').files=d.files;})()`);
+    await click('previewPoster');await wait('document.getElementById("posterPreviewDialog").open');
+    const first=await ev(`(()=>{const c=document.getElementById('draftPoster'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let photo=false;for(let i=0;i<d.length;i+=4){if(d[i]===25&&d[i+1]===167&&d[i+2]===92){photo=true;break;}}return {width:c.width,height:c.height,photo,bytes:c.toDataURL(),stage:document.getElementById('details').hidden,words:document.getElementById('recoveryWords').children.length,contract:document.getElementById('contractAddress').textContent,fund:document.getElementById('fundAddress').textContent};})()`);
+    if(first.width!==1240||first.height!==Math.round(1240*11/8.5)||!first.photo||first.stage||first.words||first.contract||first.fund)throw Error('Draft poster has wrong layout or premature payment state');
+    await click('closePosterPreview');await wait('!document.getElementById("posterPreviewDialog").open&&document.getElementById("draftPoster").width===0');
+    if(!(await ev('document.getElementById("title").value==="Synthetic test"&&document.getElementById("photo").files.length===1&&!document.getElementById("permission").checked&&document.getElementById("firstContribution").value===""')))throw Error('Preview did not preserve the form');
+    await ev('document.getElementById("story").value="Edited synthetic story after preview.";');
+    await click('previewPoster');await wait('document.getElementById("posterPreviewDialog").open');
+    if((await ev('document.getElementById("draftPoster").toDataURL()'))===first.bytes)throw Error('Preview ignored changed story');
+    await click('closePosterPreview');await wait('!document.getElementById("posterPreviewDialog").open&&document.getElementById("draftPoster").width===0');
+    if(JSON.stringify(count)!==apiBefore||f.submitted.length!==0||await ev('localStorage.length+sessionStorage.length'))throw Error('Preview used API, spend or storage');
+    await ev('document.getElementById("permission").checked=true;document.getElementById("firstContribution").value="10,000";');
+    console.log('PASS: local draft poster, selected photo, edit/repreview, no keys or API requests before funding');
+  }
   if(automatic){
     await ev('document.getElementById("beneficiaryLink").value="example.org";document.getElementById("target").value="2,000000";');
     await click('generate');await wait('document.getElementById("target").getAttribute("aria-invalid")==="true"');

@@ -101,3 +101,11 @@ details.wide{margin-top:0}details>summary+label{margin-top:14px}
 .customer-preview .deposit-spinner{display:inline-block;width:1em;height:1em;flex:none;border:2px solid #d8e3e6;border-top-color:#34596a;border-radius:50%;animation:deposit-spin 1s linear infinite}
 @keyframes deposit-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.customer-preview .deposit-spinner{animation:none}}
+
+/* Draft poster: isolated modal, no changes to the funded poster or other dialogs. */
+.customer-preview #posterPreviewDialog{width:min(calc(100% - 2rem),840px);max-width:none;max-height:calc(100% - 2rem);overflow:auto;background:#fff;color:#375b6e;border:1px solid #dce5e9;border-radius:8px;padding:1rem}
+.customer-preview #posterPreviewDialog::backdrop{background:rgba(0,0,0,.45)}
+.customer-preview .poster-preview-heading{display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap}
+.customer-preview .poster-preview-heading h2{margin:0}
+.customer-preview #closePosterPreview{width:auto;margin:0}
+.customer-preview #draftPoster{width:100%;height:auto;margin:1rem auto 0}

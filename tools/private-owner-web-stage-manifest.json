@@ -52,15 +52,15 @@
     "vendor/qrcode.min.js": "c541ef06327885a8415bca8df6071e14189b4855336def4f36db54bde8484f36",
     "vendor/scure.wordlist.english.js": "78ccd6af82e4caae721a88681aeacbe5ce28302b0de353cd522e9c900a635e51",
     "web/fundraiser-logo.png": "2ee0efdd30dc108c64d0cb69265f9413a3455681684ac81a130ecc3b75990e7b",
-    "web/fundraiser.css": "2e6d85b409c40943430c299fbd6b37e9e1f79f0a9470cb805bdc85ea091849be",
+    "web/fundraiser.css": "8e324c33d9cdfdf201a5e0330cbb84a0fb586b1a59be5290a8a4738d7c7c3afa",
     "web/mainnet-workflow.mjs": "6d933f88d89e72c482a7cb66b2c8c5e8eac2c3f76586d228949ac6bbacfff1ef",
-    "web/materials.mjs": "b49128ae84cdff1efd90907d992ec3634c08277980ae745e477c25325aae67dd",
+    "web/materials.mjs": "dc15343911d4b28f2cbb033d2364b090a83e7da4593034ada8406b3826405f4c",
     "web/owner-web-client.mjs": "68f4e7c8432e4c2c0f6e99259cdffc312dd51e570b708bbcc92e74c9b5d3d29b",
     "web/owner-web-materials.mjs": "e95773bb456f3e70075164364f355252c7dde92398dae230a411f78b9fde5a4e",
-    "web/owner-web-payment-ui.mjs": "6f5b868a60d2ad7086ac89b4fc06ceec312413142d0fc732c66d3bdf142fbbd4",
-    "web/owner-web-payment.html": "17d826091ef7a87b779e5456815796e32f0aef529b9f576ca426451e74503681",
-    "web/owner-web-readiness.html": "b265b880ee88079416290fee9de4fdb03491c6fe7d2089cccefb5e5367039d1d",
+    "web/owner-web-payment-ui.mjs": "c1d1db494958c05f1e7692b14ef751b73be5e897ce4e6f32fdeb4bd0b054c427",
+    "web/owner-web-payment.html": "9eb60551d4e200e10320c16a75068b99cd80b251c6101a81eff50961b1961431",
+    "web/owner-web-readiness.html": "da81a25ccddfa00fdec026ee7da07b1663c191a6856a3deaeeddebfb705f27e5",
     "web/owner-web-status.mjs": "fd38fbd8ccbb3a33a67233c7bcbfd28b9017284f3c04c2ebba7bd879297442bc",
-    "web/public-fundraiser.html": "13a46cd473b5d22badfcb213d218fcb9e8978cfdbedcd656dc308402f0321d05"
+    "web/public-fundraiser.html": "eef22cea5052f7d352f54b21bc533c832b5cfdbebb575a4ebc7e27e8764ac8e0"
   }
 }
