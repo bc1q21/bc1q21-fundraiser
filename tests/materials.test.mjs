@@ -166,3 +166,22 @@ test('Preview claim link includes only public date and address; validates origin
   assert.ok(pdf.includes(Buffer.from(url).toString('hex')));
   assert.throws(()=>rasterPDF(jpeg,100,100,[{url:'http://127.0.0.1:18765/other',x:10,y:10,w:20,h:20}]));
 });
+
+test('Draft poster uses the same layout and a photo without generating a payment QR or links',()=>{
+  const calls=[],stack=[];
+  const ctx={font:'',textAlign:'start',measureText(t){return {width:t.length*Number(this.font.match(/(\\d+)px/)?.[1]||20)*.59};},fillRect(){},
+    drawImage(image,x,y,w,h){calls.push({image,x,y,w,h});},fillText(t,x,y){calls.push({t,x,y});},
+    save(){stack.push({font:this.font,textAlign:this.textAlign});},restore(){Object.assign(this,stack.pop());}};
+  const canvas={getContext:()=>ctx},brand={naturalWidth:375,naturalHeight:211},photo={width:1600,height:1200};
+  const before=globalThis.QRCode;globalThis.QRCode=class{constructor(){throw Error('Draft must not make a donation QR');}};
+  try{
+    assert.deepEqual(renderPoster(canvas,c,[photo],brand,{preview:true}),[]);
+    assert.equal(canvas.width,1240);assert.equal(canvas.height,Math.round(1240*11/8.5));
+    assert.ok(calls.some(v=>v.image===photo));
+    assert.ok(calls.some(v=>v.t===c.title));assert.ok(calls.some(v=>v.t===c.story));
+    assert.equal(calls.filter(v=>v.t==='Preview only').length,2);
+    assert.ok(calls.some(v=>v.t?.includes('Assigned when created')));
+    assert.ok(!calls.some(v=>v.t?.includes(contract.address)));
+    assert.equal(stack.length,0);
+  }finally{globalThis.QRCode=before;}
+});

@@ -5,9 +5,9 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none';">
 <title>Fundraiser | bc1q21</title>
-<link rel="stylesheet" href="./fundraiser.css" integrity="sha384-08a+99dMf04JVjEXhK0l0v2efTKqrBlLshaTI2TwcxFbjo0Ha3JYnzblO41XywGg" crossorigin="anonymous">
+<link rel="stylesheet" href="./fundraiser.css" integrity="sha384-4Yp8M4WQ+oC7U6ETtplNwhwPNi8Haeut1Jd5ZAaqe1MgXAOObRH7hc866SQ3GwbL" crossorigin="anonymous">
 <script src="../vendor/qrcode.min.js" integrity="sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU" crossorigin="anonymous" defer></script>
-<script type="module" src="./owner-web-payment-ui.mjs" integrity="sha384-UeXGimxlWtAykVoTyB+pAIeS4a05qA2v8vgnbWwDgsX7hFZxP4qyMFrBvJG+3cwY" crossorigin="anonymous"></script>
+<script type="module" src="./owner-web-payment-ui.mjs" integrity="sha384-LW9g/eqSR4ff+JauWyObUzv/sf78GvaHIpo8589DAe1qwGTwUvc2/GpiALEto8uB" crossorigin="anonymous"></script>
 </head>
 <body data-owner-payment-pilot data-public-fundraiser><header class="site-header"><div class="brand"><a href="https://bc1q21.com" target="_blank" rel="noopener noreferrer" aria-label="bc1q21 website"><img id="retailLogo" src="./fundraiser-logo.png" width="375" height="211" alt="Fundraiser, powered by bc1q21.com"></a><h1>Fundraiser</h1></div></header><main>
 <section id="creation"><div class="intro" id="creationIntro"><p class="eyebrow">Fundraiser · powered by bc1q21</p><h1>Start a Bitcoin fundraiser.<br>Choose a release date.</h1><p>Create a shareable poster so anyone can donate Bitcoin to your cause. Funds can be claimed after the chosen date.</p></div>
@@ -26,7 +26,10 @@
 <label>Reference 2 — Who else can vouch for your fundraiser? (Optional)<input id="reference2" type="text" maxlength="200" autocomplete="off" placeholder="https:// or @Xhandle"></label></details>
 </div>
 <label class="check"><input type="checkbox" id="permission"> I have permission to share this story and photos. Any references I supply are not verified by bc1q21.</label>
-<label id="firstContributionLabel">Initial contribution (minimum 10,000 sats)<input id="firstContribution" type="text" inputmode="numeric" maxlength="21" value="10,000" autocomplete="off"></label><div class="wizard-actions"><button id="createBack" class="btn-outline">Back</button><span class="spacer"></span><button id="generate" class="btn-primary" disabled>Continue</button></div>
+<label id="firstContributionLabel">Initial contribution (minimum 10,000 sats)<input id="firstContribution" type="text" inputmode="numeric" maxlength="21" value="10,000" autocomplete="off"></label>
+<button id="previewPoster" type="button" class="btn-outline">Preview poster</button>
+<dialog id="posterPreviewDialog" aria-labelledby="poster-preview-title"><div class="poster-preview-heading"><h2 id="poster-preview-title">Preview your fundraiser poster</h2><button id="closePosterPreview" type="button" class="btn-outline" autofocus>Back to editing</button></div><p class="small">This is your draft poster. No Bitcoin has been requested or sent. Donation and tracking QR codes will be added to the completed poster.</p><canvas id="draftPoster" aria-label="Unfunded poster preview; donation QR codes are placeholders"></canvas></dialog>
+<div class="wizard-actions"><button id="createBack" class="btn-outline">Back</button><span class="spacer"></span><button id="generate" class="btn-primary" disabled>Continue</button></div>
 </div>
 
 <div id="backupPanel" class="panel" hidden><h2>Your 12 secret recovery words</h2><p class="callout small">These 12 words are the key to your fundraiser’s Bitcoin. You’ll need them to claim the funds after the release date. They are generated in your browser and are never sent to bc1q21.</p>

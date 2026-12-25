@@ -143,7 +143,7 @@ function lines(ctx,text,width){
 }
 // Single canvas is the exact preview and PNG source; PDF embeds the same
 // raster with clickable link rectangles. Layout measures before rendering.
-export function renderPoster(canvas,m,photo,brand){
+export function renderPoster(canvas,m,photo,brand,{preview=false}={}){
   const photos=Array.isArray(photo)?photo:photo?[photo]:[];
   if(photos.length>2||photos.some(p=>!p||!Number.isFinite(p.width)||!Number.isFinite(p.height)||p.width<1||p.height<1))fail('Choose up to two valid photos.');
   if(brand?.naturalWidth!==375||brand?.naturalHeight!==211)fail('Official branding image unavailable');
@@ -212,16 +212,26 @@ export function renderPoster(canvas,m,photo,brand){
     leftCenter=P+column/2,rightCenter=leftCenter+column,
     left=leftCenter-qrSize/2,right=rightCenter-qrSize/2,captionTop=qrTop+qrSize+Math.max(1,space(2)),captionHeight=Math.ceil(Number(fontFor('800 31px system-ui').match(/\d+/g).at(-1))*1.25);
   operations.push(ctx=>{
-    drawQR(ctx,m.funding,left,qrTop,qrSize);drawQR(ctx,m.tracking,right,qrTop,qrSize);
+    if(preview){
+      // Reserve the exact QR footprint without generating a payable QR, fake
+      // address or explorer link. The real codes are added only to the final poster.
+      for(const x of [left,right]){
+        ctx.fillStyle='#e9eef0';ctx.fillRect(x,qrTop,qrSize,qrSize);
+        ctx.fillStyle='#fff';ctx.fillRect(x+3,qrTop+3,qrSize-6,qrSize-6);
+        ctx.save();ctx.fillStyle='#526974';ctx.font='600 25px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+        ctx.fillText('QR code',x+qrSize/2,qrTop+qrSize/2-17);
+        ctx.font='400 22px system-ui';ctx.fillText('Preview only',x+qrSize/2,qrTop+qrSize/2+17);ctx.restore();
+      }
+    }else{drawQR(ctx,m.funding,left,qrTop,qrSize);drawQR(ctx,m.tracking,right,qrTop,qrSize);}
     ctx.save();ctx.fillStyle='#264b5c';ctx.textBaseline='top';ctx.textAlign='center';
     ctx.font=fontFor('800 31px system-ui');
     ctx.fillText('Donate Bitcoin',leftCenter,captionTop);
     ctx.fillText('Track Donations',rightCenter,captionTop);
     ctx.restore();
   });
-  links.push({url:m.funding,x:left,y:qrTop,w:qrSize,h:captionTop-qrTop+captionHeight},{url:m.tracking,x:right,y:qrTop,w:qrSize,h:captionTop-qrTop+captionHeight});
+  if(!preview)links.push({url:m.funding,x:left,y:qrTop,w:qrSize,h:captionTop-qrTop+captionHeight},{url:m.tracking,x:right,y:qrTop,w:qrSize,h:captionTop-qrTop+captionHeight});
   y=captionTop+captionHeight+space(28);
-  text('Funding address: '+m.address,'500 25px system-ui','#264b5c',1.35,available,P,m.funding);gap(10);
+  text('Funding address: '+(preview?'Assigned when created — preview only':m.address),'500 25px system-ui','#264b5c',1.35,available,P,preview?'':m.funding);gap(10);
   if(m.beneficiaryLink){text('Beneficiary: '+m.beneficiaryLink,'500 23px system-ui','#264b5c',1.35,available,P,m.beneficiaryLink);gap(8);}
   for(let i=0;i<m.references.length;i++){text('Organizer-supplied reference '+(i+1)+': '+m.references[i],'500 23px system-ui','#264b5c',1.35,available,P,m.references[i]);gap(8);}
   gap(20);text(DISCLOSURE,'400 22px system-ui','#425963',1.35);gap(26);
@@ -253,7 +263,7 @@ export function renderPoster(canvas,m,photo,brand){
   canvas.height=H;const ctx=canvas.getContext('2d');
   ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);
   layout.operations.forEach(draw=>draw(ctx));
-  return layout.links;
+  return preview?[]:layout.links;
 }
 const enc=new TextEncoder();
 const asBytes=s=>enc.encode(s);

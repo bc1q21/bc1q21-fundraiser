@@ -50,7 +50,7 @@ function erase(){
   $('permission').checked=false;$('firstContribution').value='10,000';
   for(const id of ['recoveryWords','fundAddress','contractAddress','contractDate','fundApprovalInfo','releaseApprovalInfo','claimContext','claimLocked','releasePaymentSummary','retailTotal','previewClaimAmount','previewClaimNotice','previewClaimGuidance','status'])$(id)?.replaceChildren();
   for(const id of ['poster','claimCard','fundQR']){$(id).width=0;$(id).height=0;}
-  $('checkClaimStatus').removeAttribute('href');for(const id of ['recoveryConfirmation','finishConfirmation'])$(id).close();
+  $('checkClaimStatus').removeAttribute('href');for(const id of ['recoveryConfirmation','finishConfirmation','posterPreviewDialog'])$(id)?.close();clearPosterPreview();
   show('creation',false);show('release',false);show('cancel',false);
 }
 function home(){leaving=true;stopPolling();location.replace(HOME);}
@@ -79,19 +79,47 @@ for(const id of ['target','firstContribution']){
   const format=()=>{const e=$(id);try{if(e.value)e.value=satsNumber(e.value).toLocaleString('en-US');}catch{}};
   $(id).addEventListener('change',format);$(id).addEventListener('blur',format);
 }
-function validateCampaign(){
+function validateCampaign({preview=false}={}){
   for(const [id,label] of [['title','fundraiser title'],['beneficiary','beneficiary or organization'],['story','fundraiser story']])
     fieldCheck(id,()=>{if(!value(id).trim())throw Error('Please enter your '+label+'.');});
   fieldCheck('date',()=>{if(!value('date')||!$('date').validity.valid)throw Error('Please choose a valid future release date.');});
   if(value('target'))fieldCheck('target',()=>{const n=satsNumber(value('target'));if(n<=0||n>2100000000000000)throw Error('Enter a valid positive target in sats.');});
   for(const id of ['beneficiaryLink','reference1','reference2'])fieldCheck(id,()=>safeLink(value(id)));
-  fieldCheck('permission',()=>{if(!$('permission').checked)throw Error('Please confirm you have permission to share this information.');});
-  fieldCheck('firstContribution',()=>{const n=satsNumber(value('firstContribution'));if(n<limits.contributionMin||n>limits.contributionMax)throw Error(publicMode?'Enter a contribution of at least 10,000 sats, within the Bitcoin supply.':'Enter an initial contribution of 10,000 to 20,000 sats.');});
+  if(!preview)fieldCheck('permission',()=>{if(!$('permission').checked)throw Error('Please confirm you have permission to share this information.');});
+  if(!preview)fieldCheck('firstContribution',()=>{const n=satsNumber(value('firstContribution'));if(n<limits.contributionMin||n>limits.contributionMax)throw Error(publicMode?'Enter a contribution of at least 10,000 sats, within the Bitcoin supply.':'Enter an initial contribution of 10,000 to 20,000 sats.');});
   const input=Object.fromEntries(fields.map(k=>[k,value(k)]));
   // Identify invalid text (including invisible control characters) by field.
   for(const id of ['title','beneficiary','story'])fieldCheck(id,()=>campaignData({...input,title:'Title',beneficiary:'Beneficiary',story:'Story',[id]:input[id]}));
   return campaignData(input);
 }
+// A preview is ephemeral display only. No contract, recovery words, API
+// requests, funding, export or persistent state are created by this action.
+function clearPosterPreview(){
+  const canvas=$('draftPoster');if(canvas){canvas.width=0;canvas.height=0;}
+}
+const previewDialog=$('posterPreviewDialog');
+if(previewDialog){
+  $('closePosterPreview').onclick=()=>previewDialog.close();
+  previewDialog.addEventListener('close',()=>{clearPosterPreview();$('previewPoster').focus();});
+}
+run('previewPoster',async guard=>{
+  if(stage!==1||exposed)throw Error('Invalid preview');
+  const c=validateCampaign({preview:true}),brand=$('retailLogo');
+  const files=[...$('photo').files];if(files.length>2)throw new FieldIssue('photo','Choose no more than two photos.');
+  const temporary=[];
+  try{
+    await brand.decode();guard();
+    for(const file of files){
+      let p;try{p=await sanitizePhoto(file);}catch(e){throw new FieldIssue('photo',e.message||'Choose a valid JPEG or PNG photo.');}
+      temporary.push(p);guard();
+    }
+    try{renderPoster($('draftPoster'),c,files.length?temporary:photos,brand,{preview:true});}
+    catch(e){clearPosterPreview();throw new FieldIssue('story',e.message||'Unable to preview the poster.');}
+    // Modal is opened after temporarily removing the creation panel's inert
+    // state; run() still serializes the action until its finally block.
+    guard();$('creation').inert=false;status('');previewDialog.showModal();
+  }finally{for(const p of temporary){p.width=0;p.height=0;}}
+},'Unable to preview your poster. Please check your photos or try again.');
 run('generate',async guard=>{
   secure();if(stage!==1||exposed)throw Error('Invalid creation');
   const c=validateCampaign();await ready(guard);
