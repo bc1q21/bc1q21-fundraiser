@@ -1,0 +1,5 @@
+d3949426bcd3bf9a15444c76102176e3d5a93ee046fdf8e4ca6bb51d1ba477dd  vendor/bip32.bundle.js
+5b09d2cb5a06231e17845c79dc3a3cdff3b8dc7027185760315f69c28af20241  vendor/bip39.bundle.js
+fc0a0fe9f1b2d680bae103940e5b62511dd890bcdba502d77299cd246310af61  vendor/btc-signer.js
+78ccd6af82e4caae721a88681aeacbe5ce28302b0de353cd522e9c900a635e51  vendor/scure.wordlist.english.js
+c541ef06327885a8415bca8df6071e14189b4855336def4f36db54bde8484f36  vendor/qrcode.min.js

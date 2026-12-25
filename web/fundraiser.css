@@ -1,0 +1,111 @@
+:root{font-family:system-ui,-apple-system,"Segoe UI","Roboto","Ubuntu","Cantarell","Noto Sans",sans-serif;color:#375b6e;background:#f5f7f8;font-synthesis:none;line-height:1.5}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0}.site-header{background:#fff;padding:24px max(24px,calc((100vw - 1060px)/2)) 12px}
+.brand{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:0 0 18px;border-bottom:3px solid #e5e7eb}
+.brand a{display:block;flex:0 1 auto;min-width:0}.brand img{display:block;height:125px;width:auto;max-width:100%;object-fit:contain}
+.brand h1{margin:0;color:#375b6e;font-weight:800;font-size:clamp(26px,3.2vw,40px);letter-spacing:normal;line-height:1.15;text-align:right}
+.site-header nav{justify-content:flex-end;padding-top:10px}
+nav,.buttons{display:flex;gap:10px;flex-wrap:wrap}button,.button{font:inherit;font-weight:650;cursor:pointer;padding:12px 18px;border:1px solid #b9cbd2;background:white;color:#264b5c;border-radius:8px;text-decoration:none;display:inline-block;text-align:center}.primary{background:#ffa500;border-color:#ffa500;color:#202727}button:hover,.button:hover{filter:brightness(.96)}button:disabled{opacity:.4;cursor:not-allowed}.nav{border-color:transparent;background:none;padding:8px 13px}.nav.current{background:#eaf0f2}.quiet{background:none;border:0;color:#526974;padding-left:0;text-decoration:underline}
+main{max-width:900px;margin:auto;padding:26px 24px 50px}.test-notice{background:#fff1d6;border:1px solid #ebc777;border-radius:8px;color:#68460d;font-size:13px;padding:10px 16px}.intro{padding:28px 0 18px}.eyebrow{font-size:15px;font-weight:650;margin:0 0 8px;color:#54707d}h1{font-size:clamp(32px,5vw,51px);line-height:1.13;letter-spacing:-.035em;margin:0 0 16px}.intro>p:last-child{font-size:17px;max-width:680px;margin:0}h2{font-size:23px;letter-spacing:-.025em;margin:0 0 14px}p{margin:10px 0 16px}.steps{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px}.steps span{padding:8px 12px;border-bottom:2px solid #d4dfe3;flex:1;text-align:center;font-size:14px;white-space:nowrap}.steps .active{border-color:#f0a000;color:#254959;font-weight:700}.panel{background:#fff;border:1px solid #dce5e9;border-radius:14px;padding:28px;margin:0 0 16px;box-shadow:0 3px 10px #1f425407}.fields{display:grid;grid-template-columns:1fr 1fr;gap:0 20px}.wide{grid-column:1/-1}label{display:block;margin:0 0 16px;font-size:14px;font-weight:650}input,textarea{width:100%;border:1px solid #b8c9d0;border-radius:7px;padding:10px 12px;color:#203b49;background:#fff;font:inherit;margin-top:6px;min-width:0}textarea{resize:vertical}input:focus,textarea:focus,button:focus-visible,.button:focus-visible{outline:3px solid #e9a92e;outline-offset:2px}input[type=file]{padding:8px;font-size:13px}input[type=checkbox]{width:auto;margin:3px 0 0;flex:none}.check{display:flex;align-items:flex-start;gap:10px;font-weight:500}.check input{width:18px;height:18px}small{display:block;color:#536a75;font-weight:400;margin-top:5px}.summary{display:grid;gap:5px;background:#f2f6f7;padding:16px;border-radius:8px;margin:14px 0;overflow-wrap:anywhere}.summary code{font-size:16px;color:#173e52}.warning{background:#fff3d8;padding:14px;border-left:4px solid #ffa500;color:#6b460a}.buttons{margin:12px 0 20px}.review,pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:250px;overflow:auto;background:#f3f6f7;padding:12px;border-radius:8px;font:13px/1.5 ui-monospace,monospace}pre:empty{display:none}canvas{display:block;max-width:100%;height:auto;border:1px solid #dce5e9;margin:20px auto;background:white}#status:not(:empty){padding:14px;background:#e7eff2;border-radius:8px}footer{text-align:center;font-size:13px;color:#59717c;padding:22px}
+@media(max-width:580px){.site-header{padding:16px 12px 8px}.brand{gap:8px;padding-bottom:12px}.brand img{height:auto;width:clamp(125px,42vw,190px)}.brand h1{font-size:clamp(22px,6.4vw,30px)}nav{width:100%}nav button{flex:1;font-size:13px;white-space:nowrap}main{padding:16px 12px 30px}.panel{padding:18px}.fields{grid-template-columns:minmax(0,1fr)}.steps span{font-size:12px;padding:6px 4px;white-space:normal}.buttons{flex-direction:column}.buttons>*{width:100%}h1{font-size:34px}}
+
+details{margin:18px 0;padding:12px 0;border-top:1px solid #dce5e9}summary{font-weight:650;cursor:pointer}#initialQR{width:190px;max-width:100%;height:auto;margin:10px 0;border:0}
+.payment-summary{border:1px solid #dce5e9;border-radius:9px;padding:16px;background:#f5f9fa;margin:14px 0;display:grid;gap:8px}
+.payment-summary div{display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-variant-numeric:tabular-nums;flex-wrap:wrap}
+.payment-summary div:last-child{border-top:1px solid #dce5e9;padding-top:10px;font-weight:750;font-size:17px}
+.payment-summary code{overflow-wrap:anywhere;display:block;font-size:13px}
+.success{border-left:4px solid #387c52;background:#edf7ef;color:#245d3c;padding:12px 14px;margin:12px 0;border-radius:6px}
+details.wide{margin-top:0}details>summary+label{margin-top:14px}
+#fundApproval,#releaseApproval{margin-top:12px}
+#sharePanel .buttons{margin-bottom:10px}
+.payment-summary strong{overflow-wrap:anywhere;min-width:0}
+.recovery-words{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 18px;padding:18px 18px 18px 40px;background:#f2f6f7;border:1px solid #dce5e9;border-radius:8px;font:600 17px/1.6 system-ui;overflow-wrap:anywhere}
+#simulationQR{width:220px;max-width:100%;border:0}
+@media(max-width:580px){.recovery-words{grid-template-columns:repeat(2,minmax(0,1fr));font-size:16px;gap:6px 16px}#retailPayment button,#paperBackup button{width:100%}}
+
+/* Customer-preview controls derived from Retail Frontend/static/style.css
+   and its Pico v1.5.13 (MIT) button, type and responsive size rules.
+   Scope to the isolated customer preview; diagnostic regtest is unchanged. */
+.customer-preview{--bc1q-blue:#375b6e;--bc1q-orange:#f59c1a;--step-gray:#e5e7eb;--step-text:#64748b;--spacing:1rem;--font-size:16px;font-size:var(--font-size);background:#fff}
+@media(min-width:576px){.customer-preview{--font-size:17px}}
+@media(min-width:768px){.customer-preview{--font-size:18px}}
+@media(min-width:992px){.customer-preview{--font-size:19px}}
+@media(min-width:1200px){.customer-preview{--font-size:20px}}
+.customer-preview body{background:#fff}
+.customer-preview .panel{background:#fff;border:1px solid #e5e7eb;border-radius:0 0 8px 8px;padding:1rem;box-shadow:none}
+.customer-preview .wizard-actions{display:flex;align-items:center;gap:.75rem;justify-content:space-between;border-top:1px solid #e5e7eb;padding-top:1rem;margin-top:1rem}
+.customer-preview .wizard-actions .spacer{flex:1}
+.customer-preview .wizard-actions .btn-primary{min-width:140px}
+.customer-preview .btn-primary,.customer-preview .btn-outline{display:block;width:100%;margin:0 0 var(--spacing);font-family:inherit;font-weight:400;font-size:1rem;line-height:1.5;padding:.75rem 1rem;border:1px solid var(--bc1q-blue);border-radius:.25rem;text-align:center;transition:background-color .2s ease-in-out,border-color .2s ease-in-out,color .2s ease-in-out,box-shadow .2s ease-in-out}
+.customer-preview .btn-primary{background:var(--bc1q-blue);color:#fff}
+.customer-preview .btn-outline{background:#fff;color:var(--bc1q-blue)}
+.customer-preview .btn-primary:disabled,.customer-preview .btn-outline:disabled{opacity:.5;pointer-events:none}
+.customer-preview .actions{display:flex;gap:.5rem;flex-wrap:wrap}
+.customer-preview .small{font-size:.9rem}
+.customer-preview .muted{color:#6b7280}
+.customer-preview .callout{background:#f6fafe;border:1px solid #dbeafe;color:#0b4a82;border-radius:.5rem;padding:.75rem 1rem;margin:.75rem 0 1rem}
+.customer-preview .callout.success{background:#e8f5e8;border-left:4px solid #4caf50;color:#245d3c}
+.customer-preview .callout-critical{background:#2b1600;color:#ffedd5;border:2px solid #ff7a00;border-left:12px solid #ff7a00;border-radius:.75rem;padding:1rem 1.25rem;margin:1rem 0 1.25rem;box-shadow:0 0 0 2px rgba(255,122,0,.35) inset,0 8px 24px rgba(0,0,0,.45)}
+.customer-preview .callout-critical .callout-title{display:flex;align-items:center;gap:.5rem;font-weight:700;font-size:1.05rem;margin:0 0 .5rem}
+.customer-preview .callout-critical .callout-title::before{content:"⚠";font-size:1.25rem;line-height:1}
+.customer-preview .callout-critical p{color:#fff}
+.customer-preview .seed-list{list-style:none;padding:0;margin:.25rem 0 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.25rem .75rem;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;user-select:none}
+.customer-preview .seed-list li{white-space:nowrap;color:white}
+.customer-preview .seed-list b{display:inline-block;min-width:1.8rem;margin-right:.25rem;color:#ff7a00}
+@media(max-width:600px){.customer-preview .seed-list{grid-template-columns:repeat(2,minmax(0,1fr))}.customer-preview .seed-list li{white-space:normal;overflow-wrap:anywhere}}
+.customer-preview .funding-section{margin-top:1rem;padding:1rem;background:#fff9e6;border-radius:8px;border-left:4px solid #ff9800}
+.customer-preview .address-display{margin:1rem 0;padding:1rem;background:#f8f9fa;border-radius:8px;text-align:center}
+.customer-preview #simulationQR{margin:1rem auto}
+.customer-preview :is(#recoveryConfirmation,#finishConfirmation){width:calc(100% - 2rem);max-width:560px;padding:0;border:0;background:transparent;color:hsl(205,20%,32%);max-height:calc(100% - 2rem);overflow:auto}
+.customer-preview :is(#recoveryConfirmation,#finishConfirmation)::backdrop{background:rgba(0,0,0,.45)}
+.customer-preview :is(#recoveryConfirmation,#finishConfirmation) .card{background:#fff;border:1px solid #e5e7eb;border-top:none;border-radius:0 0 8px 8px;padding:1rem}
+.customer-preview :is(#recoveryConfirmation,#finishConfirmation) article{margin:0;padding:0 1rem;box-shadow:none;border:none}
+@media(min-width:576px){.customer-preview :is(#recoveryConfirmation,#finishConfirmation) article{padding-inline:1.25rem}}
+@media(min-width:768px){.customer-preview :is(#recoveryConfirmation,#finishConfirmation) article{padding-inline:1.5rem}}
+@media(min-width:992px){.customer-preview :is(#recoveryConfirmation,#finishConfirmation) article{padding-inline:1.75rem}}
+@media(min-width:1200px){.customer-preview :is(#recoveryConfirmation,#finishConfirmation) article{padding-inline:2rem}}
+.customer-preview :is(#recoveryConfirmation,#finishConfirmation) h3{font-size:1.5rem;font-weight:700;line-height:1.15;margin:0 0 2.25rem;color:hsl(205,25%,23%)}
+.customer-preview :is(#recoveryConfirmation,#finishConfirmation) p{margin:0 0 1.5rem}
+.customer-preview :is(#recoveryConfirmation,#finishConfirmation) .actions button{flex:1 1 100%}
+.customer-preview .steps{position:relative;display:flex;justify-content:space-between;align-items:flex-start;padding:0 4px 18px;gap:0}
+.customer-preview .steps::before{content:"";position:absolute;left:0;right:0;top:22px;height:4px;background:var(--step-gray);border-radius:999px}
+.customer-preview .steps>span{position:relative;display:flex;flex:1 1 0;min-width:0;flex-direction:column;align-items:center;gap:.35rem;z-index:1;padding:0;border:0;white-space:normal}
+.customer-preview .steps .step-number{width:36px;height:36px;border-radius:999px;border:3px solid var(--step-gray);background:#fff;display:grid;place-items:center;color:var(--step-text);font-weight:700;padding:0}
+.customer-preview .steps .step-name{font-size:.85rem;color:var(--step-text);text-align:center;border:0;padding:0}
+.customer-preview .steps .active .step-number{border-color:var(--bc1q-blue);color:var(--bc1q-blue)}
+.customer-preview .steps .done .step-number{background:var(--bc1q-blue);border-color:var(--bc1q-blue);color:#fff}
+.customer-preview .steps .active .step-name{color:var(--bc1q-blue);font-weight:600}
+.customer-preview #retainedPhotos{margin:0 0 1rem;font-size:.9rem}
+.customer-preview #removePhotos{width:auto;margin-top:.5rem}
+.steps .step-number,.steps .step-name{padding:0;border:0}
+/* Handoff uses the same navigation controls as the Retail-derived wizard. */
+.customer-preview #sharePanel .wizard-actions .btn-primary{width:100%}
+.customer-preview #beneficiaryHandoff{margin-top:0}
+.customer-preview #claimCard{width:min(100%,460px);margin:1rem auto}
+.customer-preview #claimLink{font-size:.85rem;color:#264b5c}
+.customer-preview #claimContext{overflow-wrap:anywhere}
+.customer-preview .steps{margin-top:1rem}
+
+.customer-preview #finishConfirmation ul{padding-left:1.35rem;margin:0 0 1.5rem}.customer-preview #finishConfirmation li{margin-bottom:.6rem}
+@media(max-width:420px){.customer-preview .steps .step-name{font-size:.72rem;overflow-wrap:anywhere}}
+
+.customer-preview #walletSetup h3{font-size:1.12rem;line-height:1.3;margin:1rem 0 .5rem}.customer-preview #walletSetup p{margin:.5rem 0 .85rem}.customer-preview #walletSetup a{color:var(--bc1q-blue);text-decoration:underline}
+
+.customer-preview #paperWords{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-weight:400;font-size:1rem;line-height:1.5}
+.customer-preview #previewClaimResult .wizard-actions{justify-content:flex-end}
+.customer-preview #previewClaimFinish{width:calc((100% - 2*.75rem)/2.0)}
+
+.customer-preview [aria-invalid="true"]{border-color:#b42318;outline:2px solid #b42318;outline-offset:1px}
+.customer-preview .deposit-progress{display:flex;align-items:center;gap:.5rem;margin-top:.5rem}
+.customer-preview .deposit-progress[hidden]{display:none}
+.customer-preview .deposit-spinner{display:inline-block;width:1em;height:1em;flex:none;border:2px solid #d8e3e6;border-top-color:#34596a;border-radius:50%;animation:deposit-spin 1s linear infinite}
+@keyframes deposit-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.customer-preview .deposit-spinner{animation:none}}
+
+/* Draft poster: isolated modal, no changes to the funded poster or other dialogs. */
+.customer-preview #posterPreviewDialog{width:min(calc(100% - 2rem),840px);max-width:none;max-height:calc(100% - 2rem);overflow:auto;background:#fff;color:#375b6e;border:1px solid #dce5e9;border-radius:8px;padding:1rem}
+.customer-preview #posterPreviewDialog::backdrop{background:rgba(0,0,0,.45)}
+.customer-preview .poster-preview-heading{display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap}
+.customer-preview .poster-preview-heading h2{margin:0}
+.customer-preview #closePosterPreview{width:auto;margin:0}
+.customer-preview #draftPoster{width:100%;height:auto;margin:1rem auto 0}
