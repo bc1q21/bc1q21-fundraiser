@@ -14,7 +14,7 @@ import tempfile
 BASE=Path("/opt/bc1q21-fundraiser-web")
 OLD_NODE=Path("/opt/bc1q21-fundraiser/runtime/bin/node")
 NODE_SHA="33a44002e9325102d5c6b62ded489d780fa5de598991538bc3c83187718ce48f"
-MANIFEST_SHA="15061320a115bace5a375a3bf55962c8cf6a906b87c9185c55abcd1d592d44ef"
+MANIFEST_SHA="840fc7f7b427372442b94f519d25fa9413dd7332cb9b4fab9425af2dca2b750d"
 ENV={"PATH":"/usr/sbin:/usr/bin:/sbin:/bin","LANG":"C","LC_ALL":"C"}
 ID=re.compile(r"[0-9a-f]{64}")
 class Stop(Exception):pass

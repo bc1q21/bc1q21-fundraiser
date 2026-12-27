@@ -13,8 +13,8 @@ import sys
 import time
 
 OLD_HASH="467172f402d79d3e413f16ec15aceb64fa2f621573f7fd7b914c9395c615b4e3"
-NEW_HASH="15061320a115bace5a375a3bf55962c8cf6a906b87c9185c55abcd1d592d44ef"
-HELPER_HASH="c0cd83a7009a06e94f389da3a995bc0670cc0bec3d8ce6bfb0509d1d6d974db5"
+NEW_HASH="840fc7f7b427372442b94f519d25fa9413dd7332cb9b4fab9425af2dca2b750d"
+HELPER_HASH="95af540d5c809dd4dad01ba182f304e4e828de5d1d75c3bd765a7a62bc4ed3b1"
 class Stop(Exception):pass
 def require(ok,label):
     if not ok:raise Stop(label)

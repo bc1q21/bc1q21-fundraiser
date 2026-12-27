@@ -13,7 +13,7 @@ import sys
 import tempfile
 
 OLD="640fa750de0646d3e25a32a8133d946c245fe2595136d007349a08d607df108e"
-NEW="15061320a115bace5a375a3bf55962c8cf6a906b87c9185c55abcd1d592d44ef"
+NEW="840fc7f7b427372442b94f519d25fa9413dd7332cb9b4fab9425af2dca2b750d"
 BASE=Path("/opt/bc1q21-fundraiser-web/release")
 CHANGED={"web/fundraiser.css","web/owner-web-payment-ui.mjs",
          "web/owner-web-payment.html","web/owner-web-readiness.html","web/public-fundraiser.html"}

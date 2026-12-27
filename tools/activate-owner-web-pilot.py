@@ -19,7 +19,7 @@ import time
 HOST="fundraiser.bc1q21.com"
 ORIGIN="https://"+HOST
 BASE=Path("/opt/bc1q21-fundraiser-web")
-MANIFEST_SHA="15061320a115bace5a375a3bf55962c8cf6a906b87c9185c55abcd1d592d44ef"
+MANIFEST_SHA="840fc7f7b427372442b94f519d25fa9413dd7332cb9b4fab9425af2dca2b750d"
 NODE_SHA="33a44002e9325102d5c6b62ded489d780fa5de598991538bc3c83187718ce48f"
 USER="bc1q21-fundraiser-web"
 UNIT=USER+"-reader.service"
