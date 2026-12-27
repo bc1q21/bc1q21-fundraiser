@@ -22,7 +22,7 @@ Donors should independently verify the fundraiser, intended beneficiary, donatio
 
 ## Time-Lock Limitations and Risk Disclosure
 
-Bitcoin time-locks are enforced by the Bitcoin blockchain. A release date enables a claim when the network permits it; it does not automatically transfer funds. Bitcoin sent to a funded time-lock cannot be released early or have its release date changed through bc1q21. Donations may continue to arrive after the release date, and later eligible donations may require another claim. Bitcoin mining fees, confirmation delays, wallet compatibility, software changes, device failures, lost recovery words, market volatility, and regulatory developments may affect access to funds or their value. Users assume the risks of their own decisions and transactions.
+Bitcoin time-locks are enforced by the Bitcoin blockchain. bc1q21 Fundraiser currently supports release dates up to and including December 31, 2105 (00:00 UTC). Fundraisers with later release dates cannot be created using this application. A release date enables a claim when the network permits it; it does not automatically transfer funds. Bitcoin sent to a funded time-lock cannot be released early or have its release date changed through bc1q21. Donations may continue to arrive after the release date, and later eligible donations may require another claim. Bitcoin mining fees, confirmation delays, wallet compatibility, software changes, device failures, lost recovery words, market volatility, and regulatory developments may affect access to funds or their value. Users assume the risks of their own decisions and transactions.
 
 ## Limitation of Liability
 

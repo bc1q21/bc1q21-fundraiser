@@ -90,7 +90,7 @@ export function createMainnetSimulationFixture({automaticDeposit=true,allowPendi
   function simulateMaturity(address,date){
     const time=Date.parse(date+'T00:00:00Z');
     if(automaticDeposit||!enabled||matured.has(address)||!scriptOf(address).startsWith('a914')||
-       !available(address).some(r=>r.status.confirmed)||!Number.isFinite(time)||new Date(time).toISOString().slice(0,10)!==date||time/1000<=mtp||date>'2038-01-18')throw Error('Invalid simulated maturity');
+       !available(address).some(r=>r.status.confirmed)||!Number.isFinite(time)||new Date(time).toISOString().slice(0,10)!==date||time/1000<=mtp||date>'2105-12-31')throw Error('Invalid simulated maturity');
     matured.add(address);mature(address,date);
     return {rehearsal:true,accepted:true};
   }

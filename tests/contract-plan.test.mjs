@@ -21,8 +21,8 @@ function args(listed, extras = {}) {
 }
 test('UTC date, supported boundary, invalid calendar and height timestamps', () => {
   assert.equal(locktime, 1893456000);
-  assert.equal(dateToLocktime(MAX_DATE), 2147385600);
-  for (const date of ['2030-02-30','2030-1-01','2038-01-19','1970-01-01','not a date'])
+  assert.equal(dateToLocktime(MAX_DATE), 4291660800);
+  for (const date of ['2030-02-30','2030-1-01','2106-01-01','2106-02-08','1970-01-01','not a date'])
     assert.throws(()=>dateToLocktime(date));
   assert.throws(()=>redeemScriptFor(499999999, publicKey));
   assert.throws(()=>redeemScriptFor(locktime,'04'+'00'.repeat(64)));

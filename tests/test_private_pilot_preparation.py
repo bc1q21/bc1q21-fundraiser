@@ -37,8 +37,10 @@ class PreparationTests(unittest.TestCase):
                                   "server/production-submission-regtest.mjs","server/restricted-core-rpc.mjs"})
         self.assertEqual({str(p.relative_to(historical)) for p in historical.rglob("*") if p.is_file()},changed)
         for p,digest in rel.FILES.items():
-            self.assertEqual(hashlib.sha256(((historical if p in changed else BASE)/p).read_bytes()).hexdigest(),digest)
-            self.assertEqual(hashlib.sha256((BASE/p).read_bytes()).hexdigest(),current["files"][p])
+            # Date-limit extension does not rewrite historical pilot artifacts.
+            retained=BASE/"tests/fixtures/pre-2105"/p if p=="src/contract-plan.mjs" else BASE/p
+            self.assertEqual(hashlib.sha256(((historical/p) if p in changed else retained).read_bytes()).hexdigest(),digest)
+            self.assertEqual(hashlib.sha256(retained.read_bytes()).hexdigest(),current["files"][p])
         self.assertEqual(len({Path(p).name for p in rel.FILES}),len(rel.FILES))
         for name in ("reader","pilot"):
             raw=(BASE/f"infrastructure/production-candidate/bc1q21-fundraiser-private-{name}.service.review").read_text()

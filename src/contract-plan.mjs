@@ -3,11 +3,11 @@
 export const DERIVATION_PATH = "m/84'/0'/0'/1/0";
 export const SETUP_FEE_SATS = 1000;
 export const PROPOSED_MIN_CONTRIBUTION_SATS = 10000;
-export const MAX_DATE = '2038-01-18';
+export const MAX_DATE = '2105-12-31';
 export const INPUT_SEQUENCE = 0xfffffffd;
 export const MAX_BATCH_INPUTS = 500;
 const MAX_MONEY = 2100000000000000;
-const MAX_TIMESTAMP = Date.parse(MAX_DATE + 'T00:00:00Z') / 1000;
+export const MAX_TIMESTAMP = Date.parse(MAX_DATE + 'T00:00:00Z') / 1000;
 const HEX_TXID = /^[0-9a-f]{64}$/;
 const P2SH_SCRIPT = /^a914[0-9a-f]{40}87$/;
 const P2WPKH_SCRIPT = /^0014[0-9a-f]{40}$/;

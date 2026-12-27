@@ -1,4 +1,5 @@
 // All public material is created locally; no network or persistence APIs.
+import {dateToLocktime} from '../src/contract-plan.mjs';
 const fail=message=>{throw Error(message);};
 export const DISCLOSURE='The organizer receives the recovery words and is responsible for securely delivering them to the beneficiary. Copies may exist; bc1q21 does not verify entitlement or endorsements. Donors should independently verify the cause and custody arrangements. Maturity enables a claim, not an automatic payment. Later deposits remain possible; Bitcoin mining fees apply, with no additional bc1q21 release fee.';
 const clean=(s,max,required=false)=>{
@@ -76,8 +77,7 @@ export function parsePreviewClaimLink(raw,expectedOrigin){
   if(u.protocol!=='http:'||u.hostname!=='127.0.0.1'||!u.port||u.username||u.password||u.search||u.pathname!=='/web/index.html'||(expectedOrigin&&u.origin!==expectedOrigin))fail('Invalid preview claim link');
   const match=/^#claim-v1=(\d{4}-\d{2}-\d{2})\.([3][1-9A-HJ-NP-Za-km-z]{25,34})$/.exec(u.hash);
   if(!match)fail('Invalid claim link');
-  const date=match[1],ms=Date.parse(date+'T00:00:00Z');
-  if(!Number.isFinite(ms)||new Date(ms).toISOString().slice(0,10)!==date||ms/1000<500000000||date>'2038-01-18')fail('Invalid release date');
+  const date=match[1];dateToLocktime(date);
   return Object.freeze({date,address:match[2],url:u.href});
 }
 export function previewClaimLink(origin,contract){

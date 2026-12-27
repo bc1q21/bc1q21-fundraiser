@@ -29,9 +29,9 @@
     "server/restricted-core-rpc.mjs": "7a29430df104674cdc6516c3a403d1de4b794f4e2b60aaaf36815415ea2e609f",
     "server/systemd-reader-credential.mjs": "1f0e5e5e2c6c1c43ac6822b6d8c2864764eaf9ebbd0e656c2aadbacb85474fb9",
     "src/contract-engine.mjs": "950a604f235c67482e0623992514ca50ba1766c360b962ece034ccd10eed813e",
-    "src/contract-plan.mjs": "b694d239e3c13db75e9069b60cf27dcbfdab968ac7ef7b490bf1a6e480dfaeab",
+    "src/contract-plan.mjs": "61a7ad4150bca8ad2e1af54192daaa3c0b1ecec50e3bef3a96bc4d7f6345352e",
     "src/mainnet-policy.mjs": "489b210630dc5535dd71116fe50227439b041f59fbf85435fe8575dd8978d665",
-    "src/owner-web-policy.mjs": "eb1506ab971ac2781cb9eb167bb8e002441bab71083cc24b28fb201069655647",
+    "src/owner-web-policy.mjs": "2f75fbf2b5e0a879836210a34cb9b0afc3f86cb0252d3ced79827335f2cc19aa",
     "tools/approve-owner-web-payment.mjs": "3589728b5b758d9eade8b7ca9ffb0913e0fb812a0dbe54fd52e9090e9d0775d5",
     "tools/reconcile-owner-web-payment.mjs": "adca9a046f639f9a2fa98693f5932eda05ce9645aacf40913f4eabd6c3d4c506",
     "tools/run-owner-web-reader.mjs": "3fd2964e695fcf9bdc8a971c60c0a63dd350558308e711aeda568e0680ec2c41",
@@ -54,13 +54,13 @@
     "web/fundraiser-logo.png": "2ee0efdd30dc108c64d0cb69265f9413a3455681684ac81a130ecc3b75990e7b",
     "web/fundraiser.css": "09e93b7852eca81f058ceda7aa1a491e0cb89e1fc2ca73f81e71b6671ece9cf0",
     "web/mainnet-workflow.mjs": "6d933f88d89e72c482a7cb66b2c8c5e8eac2c3f76586d228949ac6bbacfff1ef",
-    "web/materials.mjs": "dc15343911d4b28f2cbb033d2364b090a83e7da4593034ada8406b3826405f4c",
+    "web/materials.mjs": "e480c43a87e9b3a007ce1f5416f2b19ec2ab11ed51ed7ef7bef242a49b0d0eb6",
     "web/owner-web-client.mjs": "68f4e7c8432e4c2c0f6e99259cdffc312dd51e570b708bbcc92e74c9b5d3d29b",
     "web/owner-web-materials.mjs": "e95773bb456f3e70075164364f355252c7dde92398dae230a411f78b9fde5a4e",
     "web/owner-web-payment-ui.mjs": "2816ff4da3ca4746c5ae69b43da8cc205fc2a008137a75eb95a026733558f3c6",
-    "web/owner-web-payment.html": "f00aae356393337413cb61c207be49ae56ba0547769ff8fd412cb88623268cb4",
+    "web/owner-web-payment.html": "a62adf2a31c2aaa4c3f781da9c2b0269f35bd5235e84d30123da967d4a476484",
     "web/owner-web-readiness.html": "7ec981fc3c55dc8242c705158d87ed69c5334ac794581bc9434c0439545fcbb6",
     "web/owner-web-status.mjs": "fd38fbd8ccbb3a33a67233c7bcbfd28b9017284f3c04c2ebba7bd879297442bc",
-    "web/public-fundraiser.html": "a04dc13abb32a1995214856cb81eac2e7e59a094a01bec1dfe2221fe9a9e3d35"
+    "web/public-fundraiser.html": "b2878b2eabf9b52b813bea6056db2be5ee4f9848aa905621b5a02318b5bb9b46"
   }
 }
