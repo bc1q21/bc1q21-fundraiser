@@ -20,6 +20,9 @@ let epoch=0,busy=false,stage=1,controller=new AbortController(),recovery=null,co
 let quote=null,signed=null,packet=null,review=null,claimMeta=null,claimReview=null,posterLinks=[],cardLinks=[],claimLink='',confirmed=false,attempted=false,exposed=false;
 let claimFeeQuote=null,claimHasRemainder=false;
 let mode='creation',shareFile=null,automatic=false,leaving=false,pollTimer=null,nextPoll=0;
+let disclaimerAccepted=false;
+function creationAllowed(){return !publicMode||disclaimerAccepted;}
+function resetDisclaimer(){disclaimerAccepted=false;const box=$('fundraiserDisclaimerAccepted');if(box){box.checked=false;box.disabled=true;$('fundraiserDisclaimerContinue').disabled=true;show('fundraiserDisclaimer',false);$('creation').inert=true;}}
 const stopPolling=()=>{clearInterval(pollTimer);pollTimer=null;show('depositProgress',false);};
 function startPolling(){
   stopPolling();show('depositProgress',true);nextPoll=Date.now();pollTimer=setInterval(()=>{
@@ -44,7 +47,7 @@ function payment(id,rows){const box=$(id);box.replaceChildren();for(const [label
 function step(n){stage=n;panels.forEach((id,i)=>show(id,i===n-1));show('creationIntro',n===1);for(let i=1;i<=5;i++){$('step'+i).classList.toggle('active',i===n);$('step'+i).classList.toggle('done',i<n);}window.scrollTo(0,0);}
 function clearPhotos(){for(const p of photos){p.width=0;p.height=0;}photos=[];}
 function erase(){
-  stopPolling();epoch++;controller.abort();controller=new AbortController();busy=false;recovery=contract=campaign=draft=quote=signed=packet=review=claimMeta=claimReview=shareFile=null;confirmed=attempted=exposed=false;claimFeeQuote=null;claimHasRemainder=false;claimLink='';posterLinks=[];cardLinks=[];
+  resetDisclaimer();stopPolling();epoch++;controller.abort();controller=new AbortController();busy=false;recovery=contract=campaign=draft=quote=signed=packet=review=claimMeta=claimReview=shareFile=null;confirmed=attempted=exposed=false;claimFeeQuote=null;claimHasRemainder=false;claimLink='';posterLinks=[];cardLinks=[];
   clearPhotos();for(const u of downloads)URL.revokeObjectURL(u);downloads.clear();
   for(const id of [...fields,'paperWords','photo','claimLink'])$(id).value='';
   $('permission').checked=false;$('firstContribution').value='10,000';
@@ -54,7 +57,7 @@ function erase(){
   show('creation',false);show('release',false);show('cancel',false);
 }
 function home(){leaving=true;stopPolling();location.replace(HOME);}
-function run(id,fn,error){if(!$(id))return;$(id).onclick=async()=>{if(busy)return;busy=true;const e=epoch,guard=()=>{if(e!==epoch)throw Error('Session ended');};
+function run(id,fn,error){if(!$(id))return;$(id).onclick=async()=>{if(busy||(mode==='creation'&&!creationAllowed()))return;busy=true;const e=epoch,guard=()=>{if(e!==epoch)throw Error('Session ended');};
   $(mode).inert=true;try{await fn(guard);}catch(problem){if(e===epoch){if(problem instanceof FieldIssue){$(mode).inert=false;markField(problem);}else if(automatic&&stage===3&&mode==='creation')depositStatus(error);else status(error);}}finally{if(e===epoch){busy=false;$(mode).inert=false;}}};}
 function secure(){if(!isSecureContext||location.origin!==OWNER_ORIGIN||!document.body.hasAttribute('data-owner-payment-pilot'))throw Error('Private HTTPS required');}
 async function ready(guard){const cap=await node().capabilities();guard();automatic=cap.automaticPayments===true;if(!cap.paymentsEnabled||(publicMode&&!automatic))throw Error('Private writer not ready');}
@@ -103,7 +106,7 @@ if(previewDialog){
   previewDialog.addEventListener('close',()=>{clearPosterPreview();$('previewPoster').focus();});
 }
 run('previewPoster',async guard=>{
-  if(stage!==1||exposed)throw Error('Invalid preview');
+  if(!creationAllowed()||stage!==1||exposed)throw Error('Invalid preview');
   const c=validateCampaign({preview:true}),brand=$('retailLogo');
   const files=[...$('photo').files];if(files.length>2)throw new FieldIssue('photo','Choose no more than two photos.');
   const temporary=[];
@@ -121,7 +124,7 @@ run('previewPoster',async guard=>{
   }finally{for(const p of temporary){p.width=0;p.height=0;}}
 },'Unable to preview your poster. Please check your photos or try again.');
 run('generate',async guard=>{
-  secure();if(stage!==1||exposed)throw Error('Invalid creation');
+  secure();if(!creationAllowed()||stage!==1||exposed)throw Error('Invalid creation');
   const c=validateCampaign();await ready(guard);
   const brand=$('retailLogo');await brand.decode();guard();
   const files=[...$('photo').files];if(files.length>2)throw new FieldIssue('photo','Choose no more than two photos.');
@@ -302,8 +305,28 @@ $('cancel').onclick=()=>{if(!busy&&confirm('Clear this session? Keep your words 
 addEventListener('pagehide',erase);
 addEventListener('pageshow',e=>{if(e.persisted){erase();location.replace(OWNER_ORIGIN+'/web/index.html');}});
 addEventListener('beforeunload',e=>{if(!leaving&&(recovery||exposed&&!confirmed)){e.preventDefault();e.returnValue='';}});
+function startCreation(){
+  const e=epoch;
+  node().capabilities().then(r=>{if(e!==epoch||!creationAllowed())return;automatic=r.automaticPayments===true;if(r.paymentsEnabled&&(!publicMode||automatic))$('generate').disabled=false;else status('Fundraiser is temporarily unavailable. Please try again shortly. No payment has been started.');}).catch(()=>{if(e===epoch)status('Fundraiser is temporarily unavailable. Please try again shortly.');});
+}
 try{
   secure();
   if(location.hash){const meta=parseOwnerClaimLink(location.href);history.replaceState(null,'',location.pathname);claimMeta=meta;mode='release';show('creation',false);show('release',true);show('cancel',true);$('claimContext').textContent='Release date: '+meta.date+' · 00:00 UTC';}
-  else{node().capabilities().then(r=>{automatic=r.automaticPayments===true;if(r.paymentsEnabled&&(!publicMode||automatic))$('generate').disabled=false;else status('Fundraiser is temporarily unavailable. Please try again shortly. No payment has been started.');}).catch(()=>status('Fundraiser is temporarily unavailable. Please try again shortly.'));}
-}catch{show('creation',false);show('release',false);status('This fundraiser link is unavailable or invalid. Open your original claim link.');}
+  else if(publicMode){
+    const box=$('fundraiserDisclaimerAccepted'),next=$('fundraiserDisclaimerContinue');
+    if(!box||!next||!$('fundraiserDisclaimer'))throw Error('Disclaimer unavailable');
+    resetDisclaimer();show('fundraiserDisclaimer',true);box.disabled=false;
+    box.addEventListener('change',()=>{next.disabled=!box.checked;});
+    $('fundraiserDisclaimerDownload').onclick=e=>{
+      e.preventDefault();
+      try{const raw=atob(e.currentTarget.href.split(',')[1]);if(!raw.startsWith('%PDF-'))throw Error('Invalid PDF');download(new Blob([Uint8Array.from(raw,c=>c.charCodeAt(0))],{type:'application/pdf'}),'bc1q21_Fundraiser_Liability_Disclaimer.pdf');}
+      catch{status('Unable to download the PDF. You can read the full disclaimer above.');}
+    };
+    $('fundraiserDisclaimerBack').onclick=()=>home();
+    next.onclick=()=>{
+      if(disclaimerAccepted||!box.checked||next.disabled)return;
+      disclaimerAccepted=true;box.disabled=true;next.disabled=true;show('fundraiserDisclaimer',false);
+      $('creation').inert=false;show('creation',true);window.scrollTo(0,0);startCreation();
+    };
+  }else startCreation();
+}catch{resetDisclaimer();show('creation',false);show('release',false);status('This fundraiser link is unavailable or invalid. Open your original claim link.');}
