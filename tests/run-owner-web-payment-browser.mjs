@@ -63,6 +63,37 @@ try{
   const wait=async expr=>{for(let n=0;n<(automatic?450:200);n++){if(violation)throw Error('Unexpected browser request');try{if(await ev(expr))return;}catch{}await delay(100);}throw Error('Private owner UI step timed out');};
   const click=async id=>ev('document.getElementById('+JSON.stringify(id)+').click()');
   const visible=id=>'document.getElementById('+JSON.stringify(id)+')?.hidden===false';
+  if(publicMode){
+    const gateReady='!document.getElementById("fundraiserDisclaimer")?.hidden&&!document.getElementById("fundraiserDisclaimerAccepted")?.disabled';
+    await wait(gateReady);
+    const locked='document.getElementById("creation").hidden&&document.getElementById("creation").inert&&document.getElementById("generate").disabled&&!document.getElementById("fundraiserDisclaimerAccepted").checked&&document.getElementById("fundraiserDisclaimerContinue").disabled';
+    if(!(await ev(locked))||Object.keys(count).length!==0)throw Error('Disclaimer did not lock creation before acceptance');
+    await click('fundraiserDisclaimerContinue');await click('previewPoster');await click('generate');
+    if(!(await ev(locked))||Object.keys(count).length!==0||f.submitted.length!==0)throw Error('Unaccepted disclaimer permitted creation or API');
+    const legal=await ev(`(()=>{const d=document.querySelector('.fundraiser-disclaimer-document'),a=document.getElementById('fundraiserDisclaimerDownload');return {text:d.textContent,scroll:d.scrollHeight>d.clientHeight,pdf:atob(a.href.split(',')[1]).startsWith('%PDF-'),download:a.download};})()`);
+    if(!legal.text.includes('Fundraiser Organizer Responsibilities')||!legal.text.includes('Donations and Beneficiaries')||!legal.scroll||!legal.pdf||!legal.download.endsWith('.pdf'))throw Error('Complete legal document/PDF missing');
+    await cmd('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:dir});
+    await click('fundraiserDisclaimerDownload');
+    const expectedLegal=await readFile(new URL('../docs/bc1q21_Fundraiser_Liability_Disclaimer.pdf',import.meta.url));
+    let downloadedLegal=null;
+    for(let i=0;i<50;i++){try{downloadedLegal=await readFile(join(dir,'bc1q21_Fundraiser_Liability_Disclaimer.pdf'));if(downloadedLegal.equals(expectedLegal))break;}catch{}await delay(100);}
+    if(!downloadedLegal?.equals(expectedLegal))throw Error('Saved disclaimer PDF did not match the accepted document');
+    await cmd('Emulation.setDeviceMetricsOverride',{width:375,height:667,deviceScaleFactor:1,mobile:true});
+    if(!(await ev('document.documentElement.scrollWidth<=375&&document.querySelector(".fundraiser-disclaimer-document").clientWidth>0')))throw Error('Mobile disclaimer overflow');
+    await cmd('Emulation.clearDeviceMetricsOverride');
+    await click('fundraiserDisclaimerAccepted');
+    if(await ev('document.getElementById("fundraiserDisclaimerContinue").disabled'))throw Error('Checked disclaimer did not enable Continue');
+    await click('fundraiserDisclaimerAccepted');
+    if(!(await ev(locked)))throw Error('Unchecked disclaimer did not disable Continue');
+    await click('fundraiserDisclaimerAccepted');await click('fundraiserDisclaimerContinue');
+    await wait('document.getElementById("fundraiserDisclaimer").hidden&&!document.getElementById("creation").hidden&&!document.getElementById("creation").inert');
+    if(await ev('localStorage.length+sessionStorage.length'))throw Error('Disclaimer stored acceptance');
+    // New creation page requires a fresh explicit acceptance.
+    await cmd('Page.reload');await wait(gateReady);
+    if(!(await ev(locked)))throw Error('Disclaimer acceptance survived a new creation session');
+    await click('fundraiserDisclaimerAccepted');await click('fundraiserDisclaimerContinue');
+    console.log('PASS: creator disclaimer gate, full local PDF, mobile layout, checkbox and fresh-session acceptance');
+  }
   await wait('document.getElementById("generate")?.disabled===false');
   if(publicMode&&!(await ev('document.body.hasAttribute("data-public-fundraiser")&&!document.getElementById("fundAuthorization")&&!document.getElementById("releaseAuthorization")')))throw Error('Public layout unavailable');
   const date=new Date(Date.now()+86400000).toISOString().slice(0,10);
@@ -123,6 +154,7 @@ try{
   // Explicitly leave the organizer page, then navigate to the claim link.
   await cmd('Page.navigate',{url:'about:blank'});await wait('location.href==="about:blank"');
   await cmd('Page.navigate',{url:claim});await wait(visible('claimEntry')+' && document.getElementById("claimContext").textContent.includes("Release date")');
+  if(publicMode&&!(await ev('document.getElementById("fundraiserDisclaimer").hidden&&document.getElementById("creation").hidden')))throw Error('Direct beneficiary claim was obstructed by creator gate');
   if(!(await ev('document.getElementById("loadPaper").disabled')))throw Error('Empty phrase enabled Continue');
   const enterWords=async phrase=>ev('(()=>{const e=document.getElementById("paperWords");e.value='+JSON.stringify(phrase)+';e.dispatchEvent(new Event("input",{bubbles:true}));})()');
   await enterWords(words.split(' ').slice(0,11).join(' '));
