@@ -41,7 +41,7 @@ test('owner website preview is loopback fixture only; simulate and confirm fundi
     assert.equal((await post('simulate-maturity',{address:contract.address,date},'https://example.invalid')).status,403);
     assert.equal((await post('simulate-maturity',{address:contract.address,date,words:'not allowed'})).status,400);
     assert.notEqual((await post('simulate-maturity',{address:fundingAddress(recovery),date})).status,200);
-    assert.notEqual((await post('simulate-maturity',{address:contract.address,date:'2039-01-01'})).status,200);
+    assert.notEqual((await post('simulate-maturity',{address:contract.address,date:'2106-01-01'})).status,200);
     assert.equal((await post('simulate-maturity',{address:contract.address,date})).status,200);
     assert.notEqual((await post('simulate-maturity',{address:contract.address,date})).status,200);
     const mature=await (await post('release-window',{address:contract.address})).json();

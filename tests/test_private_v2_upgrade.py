@@ -22,7 +22,9 @@ class ManifestTests(unittest.TestCase):
         old,new=up.manifests(rel)
         self.assertEqual(set(old),set(new))
         self.assertEqual({p for p in old if old[p]!=new[p]},up.CHANGED)
-        for p,sha in new.items():self.assertEqual(digest((BASE/p).read_bytes()),sha)
+        for p,sha in new.items():
+            retained=BASE/"tests/fixtures/pre-2105"/p if p=="src/contract-plan.mjs" else BASE/p
+            self.assertEqual(digest(retained.read_bytes()),sha)
     def test_actual_atomic_exchange_even_without_root(self):
         with tempfile.TemporaryDirectory() as td:
             a,b=Path(td)/"a",Path(td)/"b"

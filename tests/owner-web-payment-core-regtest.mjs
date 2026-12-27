@@ -16,7 +16,7 @@ import {createOwnerPaymentJournal,createPublicPaymentJournal,ownerApprovalMatche
 import {parseOwnerIntent} from '../server/owner-web-intent.mjs';
 import {ownerPaymentProof,verifyOwnerConfirmedPayment} from '../server/owner-web-reconciliation.mjs';
 globalThis.window=globalThis;
-const {createContract,fundingAddress,retailReleaseAddress,reviewCorroboratedMainnetInitialFunding,signCorroboratedMainnetInitialFunding,reviewCorroboratedMainnetRelease,signCorroboratedMainnetRelease}=await import('../src/contract-engine.mjs');
+const {createContract,fundingAddress,retailReleaseAddress,recoverContract,reviewCorroboratedMainnetInitialFunding,signCorroboratedMainnetInitialFunding,reviewCorroboratedMainnetRelease,signCorroboratedMainnetRelease}=await import('../src/contract-engine.mjs');
 const btc=globalThis.btcSigner, reg={...btc.TEST_NETWORK,bech32:'bcrt'};
 const translate=a=>btc.Address(reg).encode(btc.Address(btc.NETWORK).decode(a));
 const root=mkdtempSync(join(tmpdir(),'owner-payment-core-regtest-')),journalDir=join(root,'journal'),datadir=join(root,'node');
@@ -49,7 +49,7 @@ try{
   started=true;assert.equal(rpc('getblockchaininfo').chain,'regtest');
   rpc('createwallet','synthetic-funder');const miner=wallet('getnewaddress','','bech32');
   rpc('setmocktime',mock);rpc('generatetoaddress',101,miner);await syncIndex();
-  const date=new Date(now()+86400000).toISOString().slice(0,10),tip=rpc('getblockchaininfo');
+  const date=process.env.FUNDRAISER_TEST_DATE||new Date(now()+86400000).toISOString().slice(0,10),tip=rpc('getblockchaininfo');
   const {contract,recovery}=createContract({date,network:'mainnet',medianTimePast:tip.mediantime,nowMs:now()});
   const idx={
     'mempool.space':createMempoolFixture(rpc,'https://mempool.space'),
@@ -95,11 +95,26 @@ try{
     assert.equal((await make().execute('submit-intent',p)).status,503);
   }
   await perform(packet('funding',contract,fundReview,fund));
+  if(process.env.FUNDRAISER_TEST_DATE){
+    const before=(await read.execute('release-window',{address:contract.address})).body;
+    const destination=retailReleaseAddress(recovery);
+    const early=reviewCorroboratedMainnetRelease({contract,snapshot:before,destination,...opts});
+    assert.equal(early.mature,false);
+    // Test-only mature snapshot: never broadcast; independently prove Core rejects the early spend.
+    const fake={...before,tip:{...before.tip,medianTimePast:contract.locktime+1}};
+    const approvedReview=reviewCorroboratedMainnetRelease({contract,snapshot:fake,destination,...opts});
+    const premature=signCorroboratedMainnetRelease({recovery,snapshot:fake,approvedReview,acknowledgeIncompleteCoverage:true});
+    const [rejected]=rpc('testmempoolaccept',[premature.hex]);
+    assert.equal(rejected.allowed,false);assert.match(rejected['reject-reason'],/non-final|locktime/i);
+    assert.deepEqual(recoverContract(JSON.parse(JSON.stringify(recovery))),contract);
+    console.log('PASS: Core rejected early release and recovery reconstructed '+date);
+  }
   mock=Math.floor(Date.parse(date+'T00:00:00Z')/1000)+3600;
   rpc('setmocktime',mock);rpc('generatetoaddress',12,miner);await syncIndex();
   const window=(await read.execute('release-window',{address:contract.address})).body;
   const review=reviewCorroboratedMainnetRelease({contract,snapshot:window,destination:retailReleaseAddress(recovery),...opts});
   const claim=signCorroboratedMainnetRelease({recovery,snapshot:window,approvedReview:review,acknowledgeIncompleteCoverage:true});
   await perform(packet('release',contract,review,claim));
+  if(process.env.FUNDRAISER_TEST_DATE)console.log('PASS: exact public fundraiser created, matured, released and mined for '+date);
   console.log(publicMode?'PASS: public funding and release over former monetary ceilings accepted by isolated Core':automatic?'PASS: real isolated Core unconfirmed parent and child accepted before mining, automatic release, independent reconciliation and no replay':'PASS: exact owner-web coordinator authorized actual isolated Core funding and release, independent confirmation and no replay');
 }finally{if(started)try{rpc('stop');}catch{};for(let i=0;i<30;i++){try{rpc('getblockchaininfo');}catch{break;}await new Promise(r=>setTimeout(r,100));}rmSync(root,{recursive:true,force:true,maxRetries:10,retryDelay:100});}

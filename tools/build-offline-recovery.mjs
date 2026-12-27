@@ -34,7 +34,7 @@ const exercise=`(()=>{
   const el=document.getElementById('status');
   try{
     const e=recoveryEngine,b=globalThis.btcSigner;
-    const {contract,recovery}=e.createContract({date:'2030-01-01',network:'regtest',medianTimePast:1800000000,nowMs:1800000000000});
+    const {contract,recovery}=e.createContract({date:'2044-12-27',network:'regtest',medianTimePast:1800000000,nowMs:1800000000000});
     const restored=e.recoverContract(JSON.parse(JSON.stringify(recovery)));
     if(restored.address!==contract.address)throw Error('Restore mismatch');
     const destination=b.p2wpkh(b.hex.decode(contract.publicKey),{...b.TEST_NETWORK,bech32:'bcrt'}).address;
@@ -55,7 +55,7 @@ const uiExercise=`(async()=>{
   };
   try{
     const e=recoveryEngine,b=globalThis.btcSigner;
-    const {contract,recovery}=e.createContract({date:'2030-01-01',network:'regtest',medianTimePast:1800000000,nowMs:1800000000000});
+    const {contract,recovery}=e.createContract({date:'2105-12-31',network:'regtest',medianTimePast:1800000000,nowMs:1800000000000});
     const destination=b.p2wpkh(b.hex.decode(contract.publicKey),{...b.TEST_NETWORK,bech32:'bcrt'}).address;
     const tx=new b.Transaction();tx.addInput({txid:new Uint8Array(32).fill(8),index:0});tx.addOutput({script:b.hex.decode(contract.scriptPubKey),amount:20000n});
     const snapshot={network:'regtest',address:contract.address,chainHeight:100,fresh:true,complete:false,confirmedComplete:true,coverage:'confirmed-only',completenessSource:'operator-core-confirmed-scan',pendingCoverage:'not-checked',tip:{hash:'11'.repeat(32),medianTimePast:contract.locktime+1},utxos:[{txid:tx.id,vout:0,value:20000,confirmed:true,confirmations:1,coinbase:false,unspent:true,rawHex:tx.hex}]};
@@ -105,7 +105,7 @@ const body=smoke?'<h1>TEST ONLY — standalone recovery</h1><pre id="status">PEN
 <button id="load" type="button">Verify private recovery package</button>
 <details><summary>Recover using the original 12 words instead</summary><p>Enter the exact UTC date, network and original public contract address from your paper backup or public poster. Never enter words in a web-hosted preview.</p>
 <label>12 recovery words (private) <input id="paperWords" type="password" maxlength="256" autocomplete="off" spellcheck="false"></label>
-<label>Original release date (UTC) <input id="paperDate" type="date" max="2038-01-18" autocomplete="off"></label>
+<label>Original release date (UTC) <input id="paperDate" type="date" max="2105-12-31" autocomplete="off"></label>
 <label>Network <select id="paperNetwork"><option value="">Choose the original network</option><option value="mainnet">Bitcoin mainnet</option><option value="regtest">Regtest only</option></select></label>
 <label>Original public contract address <input id="paperAddress" type="text" maxlength="90" autocomplete="off" spellcheck="false"></label>
 <button id="loadPaper" type="button">Verify words and contract</button></details>

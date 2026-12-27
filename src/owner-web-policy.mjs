@@ -1,5 +1,6 @@
 // Phase 8F-B candidate only. These are conservative proposed pilot bounds,
 // not an authorization to fund or publish. No existing operator state changes.
+import {dateToLocktime,MAX_TIMESTAMP} from './contract-plan.mjs';
 export const OWNER_ORIGIN='https://fundraiser.bc1q21.com';
 export const OWNER_MODE='owner-mainnet-v1';
 export const OWNER_PAYMENT_MODE='owner-mainnet-payment-v1';
@@ -54,7 +55,7 @@ export function assertExactFundingReview(q,r,{allowPendingFunding=false}={}){
 export function assertOwnerReleaseReview(r,locktime,now=Date.now(),{publicMode=false}={}){
   const b=r?.batches?.[0],limits=paymentLimits(publicMode);
   if(r?.network!=='mainnet'||r.coverage!=='verified-known-outputs'||r.mature!==true||
-    !int(locktime,500000000,0x7fffffff)||!(now/1000>locktime)||
+    !int(locktime,500000000,MAX_TIMESTAMP)||!(now/1000>locktime)||
     !int(r.scopeMedianTimePast,500000000,0xffffffff)||r.scopeMedianTimePast<=locktime||
     r.batches?.length!==1||!b||
     !Array.isArray(r.deferred)||!int(b.inputSats,1,limits.releaseInputMax)||
@@ -83,9 +84,7 @@ export function parseOwnerClaimLink(raw){
   if(u.origin!==OWNER_ORIGIN||u.username||u.password||u.search||u.pathname!==OWNER_CLAIM_PATH)fail();
   const m=/^#claim-v1=(\d{4}-\d{2}-\d{2})\.([3][1-9A-HJ-NP-Za-km-z]{25,34})$/.exec(u.hash);
   if(!m)fail();
-  const ms=Date.parse(m[1]+'T00:00:00Z');
-  if(!Number.isFinite(ms)||new Date(ms).toISOString().slice(0,10)!==m[1]||
-    ms/1000<500000000||m[1]>'2038-01-18')fail();
+  dateToLocktime(m[1]);
   return Object.freeze({date:m[1],address:m[2],url:u.href});
 }
 export function ownerClaimLink(contract){

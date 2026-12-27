@@ -44,7 +44,7 @@ const body=`
 <p><strong>DEVELOPMENT FIXTURE ONLY. Do not use real Bitcoin or real recovery words.</strong> Mainnet-shaped encoding, fabricated outputs only. This file has no network connection, submission approval or broadcast capability.</p>
 <p>Stage: <strong id="stage">unavailable</strong></p>
 <button id="tip" disabled>Request fixture chain tip</button>
-<label>Simulated release date (UTC) <input id="date" type="date" max="2038-01-18" disabled></label>
+<label>Simulated release date (UTC) <input id="date" type="date" max="2105-12-31" disabled></label>
 <button id="create" disabled>Create disposable recovery</button>
 <p><a id="backup" hidden>Save disposable private recovery file</a></p>
 <label>Disposable private recovery file <input id="private" type="file" accept=".json,application/json" disabled></label>

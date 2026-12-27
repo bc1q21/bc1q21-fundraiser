@@ -74,6 +74,7 @@ jobs:
           python3 -B tests/test_owner_web_pilot_activation.py
           python3 -B tests/test_owner_web_automatic_upgrade.py
           python3 -B tests/test_public_fundraiser_launch.py
+          python3 -B tests/test_public_fundraiser_date_update.py
       - name: Read-only Core reader preparation guards (synthetic input only)
         run: python3 -B tests/test_core_reader_preparation.py
       - name: Core reader installation and rollback guards (synthetic files and mocked restart only)
@@ -160,6 +161,9 @@ jobs:
           node tests/owner-web-payment-core-regtest.mjs
           AUTOMATIC_OWNER_WEB=1 node tests/owner-web-payment-core-regtest.mjs
           PUBLIC_FUNDRAISER=1 node tests/owner-web-payment-core-regtest.mjs
+          for date in 2038-01-18 2038-01-20 2044-12-27 2105-12-31; do
+            PUBLIC_FUNDRAISER=1 FUNDRAISER_TEST_DATE="$date" node tests/owner-web-payment-core-regtest.mjs
+          done
       - name: Role-separated submission and restart interlock (actual isolated Bitcoin Core)
         run: node tests/role-separated-core-regtest.mjs
       - name: Isolated Bitcoin Core lifecycle
