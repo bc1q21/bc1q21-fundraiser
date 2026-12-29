@@ -103,11 +103,21 @@ try{
     // Preview permits local editing before the sharing acknowledgement or deposit.
     await ev('document.getElementById("permission").checked=false;document.getElementById("firstContribution").value="";');
     await ev(`(()=>{const c=document.createElement('canvas');c.width=100;c.height=80;const g=c.getContext('2d');g.fillStyle='#19a75c';g.fillRect(0,0,100,80);const b=atob(c.toDataURL('image/png').split(',')[1]);const d=new DataTransfer();d.items.add(new File([Uint8Array.from(b,x=>x.charCodeAt(0))],'synthetic.png',{type:'image/png'}));document.getElementById('photo').files=d.files;})()`);
+    await ev(`(()=>{const orig=CanvasRenderingContext2D.prototype.fillText;window.storyProbe=[];window.restoreStoryProbe=()=>{CanvasRenderingContext2D.prototype.fillText=orig;delete window.storyProbe;delete window.restoreStoryProbe;};CanvasRenderingContext2D.prototype.fillText=function(t,x,y,...args){if(this.canvas.id==='draftPoster'&&this.fillStyle==='#293e48')window.storyProbe.push({t,size:Number(this.font.split('px')[0].split(' ').at(-1))});return orig.call(this,t,x,y,...args);};})()`);
     await click('previewPoster');await wait('document.getElementById("posterPreviewDialog").open');
+    const shortStory=await ev('window.storyProbe');
+    if(!shortStory.length||shortStory.some(r=>!Number.isFinite(r.size)))throw Error('Story font not measured');
     const first=await ev(`(()=>{const c=document.getElementById('draftPoster'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let photo=false;for(let i=0;i<d.length;i+=4){if(d[i]===25&&d[i+1]===167&&d[i+2]===92){photo=true;break;}}return {width:c.width,height:c.height,photo,bytes:c.toDataURL(),stage:document.getElementById('details').hidden,words:document.getElementById('recoveryWords').children.length,contract:document.getElementById('contractAddress').textContent,fund:document.getElementById('fundAddress').textContent};})()`);
     if(first.width!==1240||first.height!==Math.round(1240*11/8.5)||!first.photo||first.stage||first.words||first.contract||first.fund)throw Error('Draft poster has wrong layout or premature payment state');
     await click('closePosterPreview');await wait('!document.getElementById("posterPreviewDialog").open&&document.getElementById("draftPoster").width===0');
     if(!(await ev('document.getElementById("title").value==="Synthetic test"&&document.getElementById("photo").files.length===1&&!document.getElementById("permission").checked&&document.getElementById("firstContribution").value===""')))throw Error('Preview did not preserve the form');
+    const longStory=('Every gift helps a family recover and rebuild their home. '.repeat(11)).slice(0,600);
+    await ev('window.storyProbe=[];document.getElementById("story").value='+JSON.stringify(longStory)+';');
+    await click('previewPoster');await wait('document.getElementById("posterPreviewDialog").open');
+    const longRows=await ev('window.storyProbe');
+    if(!longRows.length||!(shortStory[0].size>longRows[0].size)||longRows.map(r=>r.t).join('').replace(/^The story: /,'').replace(/\s/gu,'')!==longStory.replace(/\s/gu,''))throw Error('Adaptive story font or full text failed');
+    await ev('window.restoreStoryProbe()');
+    await click('closePosterPreview');await wait('!document.getElementById("posterPreviewDialog").open&&document.getElementById("draftPoster").width===0');
     await ev('document.getElementById("story").value="Edited synthetic story after preview.";');
     await click('previewPoster');await wait('document.getElementById("posterPreviewDialog").open');
     if((await ev('document.getElementById("draftPoster").toDataURL()'))===first.bytes)throw Error('Preview ignored changed story');

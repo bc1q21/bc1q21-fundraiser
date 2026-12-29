@@ -151,12 +151,12 @@ export function renderPoster(canvas,m,photo,brand,{preview=false}={}){
   // Prefer the spacious approved design. Dense/photo posters use a measured
   // compact layout instead of shrinking the whole poster indiscriminately.
   // Never crop the story, photograph, URLs, QR quiet zones or disclosure.
-  function measure(density){
+  function measure(density,storyPx=null){
   const operations=[],links=[];let y=Math.round(48*density);
   const space=n=>Math.round(n*density);
   const fontFor=f=>f.replace(/(\d+)px/,(_m,n)=>Math.max(20,Math.round(Number(n)*density))+'px');
-  const text=(value,font,color='#264b5c',spacing=1.3,maxWidth=available,x=P,link='')=>{
-    const c=canvas.getContext('2d');font=fontFor(font);c.font=font;
+  const text=(value,font,color='#264b5c',spacing=1.3,maxWidth=available,x=P,link='',exactFont=false)=>{
+    const c=canvas.getContext('2d');font=exactFont?font:fontFor(font);c.font=font;
     const rows=lines(c,density<1?value.replace(/\s+/gu,' ').trim():value,maxWidth),size=Number(font.match(/\d+px/)[0].slice(0,-2)),lineH=Math.ceil(size*(density<.66?Math.min(spacing,1.15):spacing)),top=y;
     operations.push(ctx=>{ctx.font=font;ctx.fillStyle=color;ctx.textBaseline='top';rows.forEach((row,i)=>ctx.fillText(row,x,top+i*lineH));});
     y+=rows.length*lineH;
@@ -197,11 +197,12 @@ export function renderPoster(canvas,m,photo,brand,{preview=false}={}){
     ctx.fillStyle='#375b6e';ctx.fillRect(P,storyTop,Math.max(5,space(7)),storyBottom-storyTop);
   });
   y+=storyPad;
+  const storyFont=storyPx===null?'600 31px system-ui':`600 ${storyPx}px system-ui`;
   if(density>.58){
     text('The story','800 32px system-ui','#264b5c',1.15,available-storyInset-storyPad,P+storyInset);gap(8);
-    text(m.story,'600 31px system-ui','#293e48',1.4,available-storyInset-storyPad,P+storyInset);
+    text(m.story,storyFont,'#293e48',1.4,available-storyInset-storyPad,P+storyInset,'',storyPx!==null);
   }else{
-    text('The story: '+m.story,'600 31px system-ui','#293e48',1.25,available-storyInset-storyPad,P+storyInset);
+    text('The story: '+m.story,storyFont,'#293e48',1.25,available-storyInset-storyPad,P+storyInset,'',storyPx!==null);
   }
   y+=storyPad;storyBottom=y;gap(28);
   text('Release: '+m.date+' · 00:00 UTC','700 32px system-ui');gap(8);
@@ -252,14 +253,23 @@ export function renderPoster(canvas,m,photo,brand,{preview=false}={}){
   y=logoTop+logoH+space(32);
   return {height:Math.ceil(y),operations,links};
   }
-  let layout=measure(1);
-  for(const density of [.90,.82,.74,.66,.58,.52,.46]){
+  let density=1,layout=measure(density);
+  for(const candidate of [.90,.82,.74,.66,.58,.52,.46]){
     if(layout.height<=H)break;
-    layout=measure(density);
+    density=candidate;layout=measure(density);
   }
   // One fixed Letter-proportioned canvas. Never silently clip content. If the
   // combined text/photo exceeds the layout budget, shorten before funding.
   if(layout.height>H)fail('Poster does not fit one page. Shorten your story or links.');
+  // Use only spare vertical space at the approved layout density. Fit the
+  // largest readable story font, not a larger QR/photo or a smaller disclosure.
+  // Keep the original compact layout as the lower bound; never crop text.
+  const baseStoryPx=Math.max(20,Math.round(31*density));
+  const maxStoryPx=Math.max(baseStoryPx,Math.min(56,Math.round(66*density)));
+  for(let px=maxStoryPx;px>baseStoryPx;px--){
+    const enlarged=measure(density,px);
+    if(enlarged.height<=H){layout=enlarged;break;}
+  }
   canvas.height=H;const ctx=canvas.getContext('2d');
   ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);
   layout.operations.forEach(draw=>draw(ctx));
