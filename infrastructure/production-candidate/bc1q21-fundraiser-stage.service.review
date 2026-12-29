@@ -1,0 +1,41 @@
+# REVIEW-ONLY candidate. Not installed, enabled, or referenced by CI.
+# Dedicated single manual one-shot: no listener, no writer, no reload/restart
+# of Retail, Professional, Bitcoin Core, or nginx.
+[Unit]
+Description=bc1q21 Fundraiser fixed read-only staging probe
+[Service]
+Type=oneshot
+User=bc1q21-fundraiser
+Group=bc1q21-fundraiser
+WorkingDirectory=/opt/bc1q21-fundraiser/stage/release
+ExecStart=/opt/bc1q21-fundraiser/runtime/bin/node --max-old-space-size=128 /opt/bc1q21-fundraiser/stage/release/tools/run-fixed-mainnet-stage.mjs --owner-approved-fixed-readonly-stage
+LoadCredential=core-reader:/etc/bc1q21-fundraiser/core-reader
+LoadCredential=stage-approval:/etc/bc1q21-fundraiser/stage-approval
+UnsetEnvironment=NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+CapabilityBoundingSet=
+UMask=0077
+MemoryHigh=192M
+MemoryMax=256M
+CPUQuota=25%
+CPUWeight=25
+TasksMax=32
+LimitNOFILE=128
+TimeoutStartSec=70s
+TimeoutStopSec=5s
+Restart=no
+StandardOutput=journal
+StandardError=journal

@@ -1,0 +1,44 @@
+# REVIEW ONLY — never install without owner-approved deployment plan.
+[Unit]
+Description=bc1q21 Fundraiser owner payment gateway (writer IPC only)
+After=network-online.target bitcoind.service
+[Service]
+Type=exec
+User=bc1q21-fundraiser-web
+Group=bc1q21-fundraiser-web
+WorkingDirectory=/opt/bc1q21-fundraiser-web/release
+ExecStart=/opt/bc1q21-fundraiser-web/runtime/bin/node --max-old-space-size=128 /opt/bc1q21-fundraiser-web/release/tools/run-owner-web-reader.mjs --owner-approved-private-web-payment-pilot
+LoadCredential=core-reader:/etc/bc1q21-fundraiser/core-reader
+LoadCredential=owner-web-token-digest:/etc/bc1q21-fundraiser-web/owner-web-token-digest
+RuntimeMaxSec=7200
+TimeoutStartSec=70s
+TimeoutStopSec=5s
+Restart=no
+InaccessiblePaths=/etc/bc1q21-fundraiser /etc/bc1q21-fundraiser-web /opt/bc1q21-fundraiser /var/lib/bc1q21-fundraiser-private /var/lib/bc1q21-fundraiser-pilot-archive /var/lib/bc1q21-fundraiser-web-reconciled /var/lib/bc1q21-fundraiser-web-write /run/bc1q21-fundraiser-web-write-control
+UnsetEnvironment=NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryHigh=192M
+MemoryMax=256M
+CPUQuota=25%
+CPUWeight=25
+TasksMax=32
+LimitNOFILE=128
+LimitCORE=0
+StandardOutput=journal
+StandardError=journal

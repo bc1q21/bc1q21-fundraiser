@@ -1,0 +1,25 @@
+{
+  "version": 2,
+  "baselineCommit": "e01d7841ee71d9a32c148378f31cdd362cd9f444",
+  "files": {
+    "infrastructure/production-candidate/bc1q21-fundraiser-private-pilot.service.review": "063a1841dd09d2105d42b94b53bfa7aeef9bebc4a1eec4901b5a3d2ffcd580a8",
+    "infrastructure/production-candidate/bc1q21-fundraiser-private-reader.service.review": "6b83c65395ace76c12fa3743e1c7e566404a7fa18f4b0c3394796e414437a1a2",
+    "server/corroborated-discovery.mjs": "da58b5250655b377df2bdc5557fbff388a5640f2c27e8fe4b2619b50b653e031",
+    "server/indexed-discovery.mjs": "80e3482f0186962068337adb99c89ff3bffe69385ae6d6142879bf2727dd6f0a",
+    "server/mainnet-pilot-approval.mjs": "e09d404a74b3fd9f6b1e31a47e746256be8058ffa72bc3b677c0429b2d3e6f04",
+    "server/mainnet-readonly-candidate.mjs": "e4292854135bb5f0d08101f3461e2a9f464683d4e40c68d8ffa0371144f68dad",
+    "server/mempool-index.mjs": "d98a89c86543e266f960861b75289a2f98e046055f404b67da7aaa74d9a66696",
+    "server/private-mainnet-reader.mjs": "d30247bd9847666738080f93e1c02403784410ffcf618ca3682a10417dc68696",
+    "server/private-mainnet-submission.mjs": "a3a354d2a05f233047ed04b14117ec6908eccf3a2936bcc18e2665b1a0b5d722",
+    "server/private-pilot-transport.mjs": "5688aa03ca518d61979c630856727d18932fa0b0fd66fcd8be17f2b3cd645833",
+    "server/production-candidate-regtest.mjs": "64327c3ef99d8b4467c8857fbe9782036f55f6da898b3b34d4abc3c703317206",
+    "server/production-submission-regtest.mjs": "d0add17c37964b2a23319dc94d1c4f57c836b0350c0b01215cde97c68c969177",
+    "server/public-request.mjs": "31e914b8105cfde731e6584cbef3cbbf364528a6ed11e82da43264eea5a5da31",
+    "server/regtest-rpc.mjs": "86e9a6195636da948b2f14e5c628bf57197fa6693ccbb045c213ea51522a3fcb",
+    "server/restricted-core-rpc.mjs": "7a29430df104674cdc6516c3a403d1de4b794f4e2b60aaaf36815415ea2e609f",
+    "server/submission-interlock.mjs": "5d05a397c63cadb846784247db4abffcfafeb01447b0e35d6001080d714154a5",
+    "server/systemd-reader-credential.mjs": "1f0e5e5e2c6c1c43ac6822b6d8c2864764eaf9ebbd0e656c2aadbacb85474fb9",
+    "src/core-discovery.mjs": "132518ace3fa18b849b86c926226e6cc5249e42a35016efa8bfc55a112a8333d",
+    "tools/run-private-pilot.mjs": "36dfa68b6f2037bc1dd4d2ae44620f614a77e9b2c61e1b3c27cdcffbfe453296"
+  }
+}
