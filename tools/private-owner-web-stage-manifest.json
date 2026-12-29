@@ -56,11 +56,11 @@
     "web/mainnet-workflow.mjs": "6d933f88d89e72c482a7cb66b2c8c5e8eac2c3f76586d228949ac6bbacfff1ef",
     "web/materials.mjs": "fe8a06b4dada26d32f7cc98ff63ee3ce678417fd6c40969071cfd3d13a72a9ec",
     "web/owner-web-client.mjs": "68f4e7c8432e4c2c0f6e99259cdffc312dd51e570b708bbcc92e74c9b5d3d29b",
-    "web/owner-web-materials.mjs": "e95773bb456f3e70075164364f355252c7dde92398dae230a411f78b9fde5a4e",
-    "web/owner-web-payment-ui.mjs": "2816ff4da3ca4746c5ae69b43da8cc205fc2a008137a75eb95a026733558f3c6",
-    "web/owner-web-payment.html": "a62adf2a31c2aaa4c3f781da9c2b0269f35bd5235e84d30123da967d4a476484",
+    "web/owner-web-materials.mjs": "9b933190fb75e65a1e4083dbf380ad195ea161f49ca0b0cb006f1fed4c70b23f",
+    "web/owner-web-payment-ui.mjs": "7f4a574f31a347cd8783dc1d156f333f4ae9de81d6d259cf5aeeb402c6139146",
+    "web/owner-web-payment.html": "af6569666ca1cd05366b088ed8e5851d441befcbcb91db169d851d087b4a8cde",
     "web/owner-web-readiness.html": "7ec981fc3c55dc8242c705158d87ed69c5334ac794581bc9434c0439545fcbb6",
     "web/owner-web-status.mjs": "fd38fbd8ccbb3a33a67233c7bcbfd28b9017284f3c04c2ebba7bd879297442bc",
-    "web/public-fundraiser.html": "b2878b2eabf9b52b813bea6056db2be5ee4f9848aa905621b5a02318b5bb9b46"
+    "web/public-fundraiser.html": "b1d3b134b33fb2be268044ec71cf64f2813d9424dee9b458e6505f8b8445002f"
   }
 }

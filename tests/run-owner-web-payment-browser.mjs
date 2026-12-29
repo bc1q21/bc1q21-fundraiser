@@ -132,10 +132,20 @@ try{
     await ev('(()=>{const e=document.getElementById("target");e.focus();e.value="20000";e.dispatchEvent(new Event("input",{bubbles:true}));e.dispatchEvent(new Event("change",{bubbles:true}));e.blur();})()');
     if(await ev('document.getElementById("target").value')!=='20,000')throw Error('Incorrect grouped input');
   }
+  if(publicMode){
+    // Synthetic second photo and a narrow probe of the archival canvas only.
+    await ev(`(()=>{const f=document.getElementById('photo'),d=new DataTransfer();for(const item of f.files)d.items.add(item);const c=document.createElement('canvas');c.width=80;c.height=100;const g=c.getContext('2d');g.fillStyle='#c87a31';g.fillRect(0,0,80,100);const b=atob(c.toDataURL('image/png').split(',')[1]);d.items.add(new File([Uint8Array.from(b,x=>x.charCodeAt(0))],'synthetic-second.png',{type:'image/png'}));f.files=d.files;const orig=CanvasRenderingContext2D.prototype.fillText;window.claimProbe=[];window.restoreClaimProbe=()=>{CanvasRenderingContext2D.prototype.fillText=orig;delete window.claimProbe;delete window.restoreClaimProbe;};CanvasRenderingContext2D.prototype.fillText=function(t,x,y,...args){if(this.canvas.id==='claimCard')window.claimProbe.push(t);return orig.call(this,t,x,y,...args);};})()`);
+  }
   await click('generate');await wait(visible('backupPanel'));
   const words=await ev('[...document.querySelectorAll("#recoveryWords li span")].map(e=>e.textContent).join(" ")');
   const address=await ev('document.getElementById("contractAddress").textContent');
   if(words.split(' ').length!==12)throw Error('Missing synthetic words');
+  if(publicMode){
+    const probe=await ev(`(()=>{const c=document.getElementById('claimCard'),pixels=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let green=false,orange=false;for(let i=0;i<pixels.length;i+=4){if(pixels[i]===25&&pixels[i+1]===167&&pixels[i+2]===92)green=true;if(pixels[i]===200&&pixels[i+1]===122&&pixels[i+2]===49)orange=true;if(green&&orange)break;}return {rows:window.claimProbe,green,orange,width:c.width,height:c.height};})()`);
+    const printed=probe.rows.join(' ');
+    if(!probe.green||!probe.orange||probe.width!==1240||probe.height!==Math.round(1240*11/8.5)||!printed.includes('Synthetic test')||!printed.includes('Synthetic beneficiary')||!printed.includes(date+' · 00:00 UTC')||!printed.includes(address)||printed.includes(words)||probe.rows.filter(t=>/^\d+\.$/.test(t)).join(',')!==Array.from({length:12},(_,i)=>String(i+1)+'.').join(','))throw Error('Archival claim card identity, photos, blank words or recovery details failed');
+    await ev('window.restoreClaimProbe()');
+  }
   await click('paperContinue');await click('recoveryYes');await wait(visible('fundPanel'));
   if(await ev('document.getElementById("recoveryWords").children.length')!==0)throw Error('Words retained in DOM');
   const funding=await ev('document.getElementById("fundAddress").textContent');
@@ -156,6 +166,14 @@ try{
   }
   await click('fundContinue');await wait(visible('sharePanel'));await click('posterContinue');await wait(visible('beneficiaryHandoff'));
   const claim=await ev('document.getElementById("claimLink").value');if(!claim.startsWith(OWNER_ORIGIN+'/web/index.html#claim-v1='))throw Error('Invalid public claim link');
+  if(publicMode){
+    const beforeExport=JSON.stringify(count);
+    await click('saveClaimCard');
+    let card=null;for(let i=0;i<50;i++){try{card=await readFile(join(dir,'fundraiser-beneficiary-claim.pdf'));if(card.toString('latin1').endsWith('%%EOF\n'))break;}catch{}await delay(100);}
+    const body=card?.toString('latin1')||'',encoded=Buffer.from(claim).toString('hex');
+    if(!body.startsWith('%PDF-')||!body.includes('/MediaBox [0 0 612 792]')||body.split(encoded).length-1!==2||body.includes(words)||JSON.stringify(count)!==beforeExport)throw Error('Private card PDF or exact claim-link annotations failed');
+    console.log('PASS: archival beneficiary card identity, two photos, blank paper backup, exact clickable local PDF');
+  }
   if(await ev('localStorage.length+sessionStorage.length')!==0)throw Error('Browser storage used');
   if(!automatic)await unlink(join(journalDir,'unresolved.json'));approval=null;await delay(10100);f.mature(address,date);
   // Fake wall clock is injected ONLY in this disposable synthetic browser.

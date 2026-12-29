@@ -132,7 +132,7 @@ run('generate',async guard=>{
   const tip=await node().tip();guard();const created=createContract({date:c.date,network:'mainnet',medianTimePast:tip.medianTimePast});
   const link=ownerClaimLink(created.contract);
   // Render and check both exports before any payable QR exists.
-  posterLinks=renderPoster($('poster'),publicMaterial(c,created.contract),photos,brand);cardLinks=renderOwnerClaimCard($('claimCard'),link,brand,{publicMode});
+  posterLinks=renderPoster($('poster'),publicMaterial(c,created.contract),photos,brand);cardLinks=renderOwnerClaimCard($('claimCard'),link,brand,{publicMode,campaign:c,photos});
   campaign=c;contract=created.contract;recovery=created.recovery;claimLink=link;draft=Object.fromEntries(fields.map(k=>[k,value(k)]));
   $('contractAddress').textContent=contract.address;$('contractDate').textContent=contract.date+' · 00:00 UTC';$('photo').value='';
   for(const id of fields)$(id).value='';$('permission').checked=false;words();step(2);show('cancel',true);status('Write down your recovery words before continuing.');
