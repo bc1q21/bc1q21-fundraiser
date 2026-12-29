@@ -185,3 +185,52 @@ test('Draft poster uses the same layout and a photo without generating a payment
     assert.equal(stack.length,0);
   }finally{globalThis.QRCode=before;}
 });
+
+test('Story font adapts to available space without shrinking photos, QR codes or disclosure',()=>{
+  const calls=[],stack=[];
+  const px=f=>Number(f.match(/(\d+)px/)[1]);
+  const ctx={font:'',textAlign:'start',measureText(t){return {width:[...t].length*px(this.font)*.55};},
+    fillRect(x,y,w,h){calls.push({rect:true,x,y,w,h,color:this.fillStyle});},
+    drawImage(image,x,y,w,h){calls.push({image,x,y,w,h});},
+    fillText(t,x,y){calls.push({t,x,y,font:this.font,color:this.fillStyle,w:this.measureText(t).width});},
+    save(){stack.push({font:this.font,textAlign:this.textAlign,fillStyle:this.fillStyle,textBaseline:this.textBaseline});},
+    restore(){Object.assign(this,stack.pop());}};
+  const canvas={getContext:()=>ctx},brand={naturalWidth:375,naturalHeight:211};
+  const photo={width:1600,height:1200},portrait={width:1200,height:1600};
+  const oldDoc=globalThis.document,oldQR=globalThis.QRCode;
+  globalThis.document={createElement:()=>({replaceChildren(){}})};
+  globalThis.QRCode=class{static CorrectLevel={M:0};constructor(){this._oQRCode={getModuleCount:()=>29,isDark:()=>false};}clear(){}};
+  const stories=['Help a family rebuild.', 'A family needs support to rebuild their home. '.repeat(4).trim(), 'Every gift helps a family recover and rebuild their home. '.repeat(11).slice(0,600), 'a'.repeat(600), 'Please help.\nWe need a home.'];
+  const main=createContract({date:c.date,network:'mainnet',medianTimePast:1800000000,nowMs:1800000000000}).contract;
+  try{
+    for(const photos of [[],[photo],[photo,portrait]]){
+      const sizes=[];
+      for(const story of stories){
+        const draft=campaignData({...raw,story}),material=publicMaterial(draft,main);
+        let previousRows=null;
+        for(const preview of [true,false]){
+          calls.length=0;
+          const links=renderPoster(canvas,preview?draft:material,photos,brand,{preview});
+          const rows=calls.filter(v=>v.t!==undefined&&v.color==='#293e48');
+          const box=calls.find(v=>v.rect&&v.color==='#f0f5f6');
+          const release=calls.find(v=>v.t?.startsWith('Release:'));
+          assert.ok(rows.length&&box&&release.y>box.y+box.h);
+          assert.equal(rows.map(v=>v.t).join('').replace(/^The story: /,'').replace(/\s/gu,''),story.replace(/\s/gu,''));
+          for(const row of rows){
+            assert.ok(px(row.font)>=20&&px(row.font)<=56);
+            assert.ok(row.x>=box.x&&row.x+row.w<=box.x+box.w);
+            assert.ok(row.y>=box.y&&row.y+px(row.font)<=box.y+box.h);
+          }
+          if(preview){assert.deepEqual(links,[]);previousRows=rows; sizes.push(px(rows[0].font));}
+          else{
+            assert.deepEqual(rows,previousRows,'The preview and final poster must use identical story typography');
+            assert.ok(links.every(l=>l.y>=0&&l.y+l.h<=canvas.height&&l.x>=0&&l.x+l.w<=canvas.width));
+            assert.equal(links[0].w,links[1].w);
+            assert.ok(links[0].w>=244&&links[0].y>box.y+box.h);
+          }
+        }
+      }
+      assert.ok(sizes[0]>sizes[1]&&sizes[1]>=sizes[2],`Shorter stories should be larger: ${sizes}`);
+    }
+  }finally{globalThis.document=oldDoc;globalThis.QRCode=oldQR;}
+});

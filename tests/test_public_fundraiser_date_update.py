@@ -12,13 +12,29 @@ m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 class Tests(unittest.TestCase):
     def test_exact_old_and_new_public_release_manifests(self):
         old=(BASE/"tests/fixtures/pre-2105/public-manifest.json").read_bytes()
-        new=(BASE/"tools/private-owner-web-stage-manifest.json").read_bytes()
+        historical=BASE/"tests/fixtures/pre-adaptive-story"
+        new=(historical/"public-manifest.json").read_bytes()
         self.assertEqual(hashlib.sha256(old).hexdigest(),m.OLD)
         self.assertEqual(hashlib.sha256(new).hexdigest(),m.NEW)
         a,b=json.loads(old)["files"],json.loads(new)["files"]
         self.assertEqual(set(a),set(b))
         self.assertEqual({p for p in a if a[p]!=b[p]},m.CHANGED)
-        for p,h in b.items():self.assertEqual(hashlib.sha256((BASE/p).read_bytes()).hexdigest(),h,p)
+        for p,h in b.items():
+            source=historical/p if (historical/p).is_file() else BASE/p
+            self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(),h,p)
+    def test_adaptive_story_static_update(self):
+        spec=importlib.util.spec_from_file_location("story_update",BASE/"tools/update-public-fundraiser-adaptive-story.py")
+        story=importlib.util.module_from_spec(spec);spec.loader.exec_module(story)
+        old=(BASE/"tests/fixtures/pre-adaptive-story/public-manifest.json").read_bytes()
+        new=(BASE/"tools/private-owner-web-stage-manifest.json").read_bytes()
+        self.assertEqual(hashlib.sha256(old).hexdigest(),story.OLD)
+        self.assertEqual(hashlib.sha256(new).hexdigest(),story.NEW)
+        a,b=json.loads(old)["files"],json.loads(new)["files"]
+        self.assertEqual(set(a),set(b))
+        self.assertEqual({p for p in a if a[p]!=b[p]},{"web/materials.mjs"})
+        self.assertEqual(story.CHANGED,{"web/materials.mjs"})
+        for p,h in b.items():
+            self.assertEqual(hashlib.sha256((BASE/p).read_bytes()).hexdigest(),h,p)
     def test_real_atomic_switch_and_health_failure_rollback(self):
         for failure in (False,True):
             with self.subTest(failure=failure),tempfile.TemporaryDirectory() as td:
